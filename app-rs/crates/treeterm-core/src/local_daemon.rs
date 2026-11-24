@@ -55,11 +55,14 @@ pub async fn ensure_running(spec: &LocalDaemonSpec) -> Result<DaemonStart, Local
     // A single try: a stale socket is replaced at once (Electron waited up to 5 s for it).
     match connect_unix(&spec.socket_path).await {
         Ok(_probe) => return Ok(DaemonStart::AlreadyRunning),
-        Err(error) => tracing::info!(%error, "no daemon reachable; starting one"),
+        Err(error) if nobody_listens(&error) => tracing::info!(%error, "no daemon reachable; starting one"),
+        // One that is slow to answer, or not this app's: starting another, or clearing its
+        // socket away, would cost its terminals.
+        Err(error) => return Err(error.into()),
     }
 
-    // A stale pid file whose pid was recycled to a live process would make the new
-    // daemon's own already-running check exit immediately.
+    // A stale pid file whose pid was recycled to a live process would make a daemon from
+    // before they locked their socket exit immediately.
     remove_if_exists(&spec.pid_file)?;
     remove_if_exists(&spec.socket_path)?;
 
@@ -69,6 +72,17 @@ pub async fn ensure_running(spec: &LocalDaemonSpec) -> Result<DaemonStart, Local
     let deadline = tokio::time::Instant::now() + CONNECT_TIMEOUT;
     connect_unix_ready(&spec.socket_path, ByteCounter::default(), deadline).await?;
     Ok(DaemonStart::Spawned { pid })
+}
+
+/// Whether the socket is not there, or left behind by a daemon that is gone.
+fn nobody_listens(error: &ConnectError) -> bool {
+    match error {
+        ConnectError::SocketMissing(_) => true,
+        ConnectError::Io { source, .. } => {
+            matches!(source.kind(), io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound)
+        }
+        ConnectError::Transport { .. } | ConnectError::Timeout(_) => false,
+    }
 }
 
 fn remove_if_exists(path: &Path) -> Result<(), LocalDaemonError> {

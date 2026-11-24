@@ -124,11 +124,28 @@ async fn ensure_running_clears_stale_state_before_spawning() {
         pid_file: dir.path().join("daemon.pid"),
     };
     std::fs::write(&spec.pid_file, "999999").unwrap();
-    std::fs::write(&spec.socket_path, "").unwrap();
+    drop(std::os::unix::net::UnixListener::bind(&spec.socket_path).unwrap());
     let result = ensure_running(&spec).await;
     assert!(matches!(result, Err(LocalDaemonError::BinaryMissing(_))));
     assert!(!spec.pid_file.exists());
     assert!(!spec.socket_path.exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ensure_running_leaves_a_daemon_that_does_not_answer_alone() {
+    let dir = tempfile::Builder::new().prefix("tt").tempdir_in("/tmp").unwrap();
+    let spec = LocalDaemonSpec {
+        socket_path: dir.path().join("d.sock"),
+        binary: dir.path().join("no-such-daemon"),
+        log_path: dir.path().join("daemon.log"),
+        pid_file: dir.path().join("daemon.pid"),
+    };
+    std::fs::write(&spec.pid_file, "999999").unwrap();
+    // It accepts nothing.
+    let _wedged = std::os::unix::net::UnixListener::bind(&spec.socket_path).unwrap();
+    let result = ensure_running(&spec).await;
+    assert!(matches!(result, Ok(DaemonStart::AlreadyRunning)), "{result:?}");
+    assert!(spec.pid_file.exists() && spec.socket_path.exists());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -1,0 +1,255 @@
+//! The daemon binary as a process: its socket and its end.
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use hyper_util::rt::TokioIo;
+use tokio::net::UnixStream;
+use tokio::sync::mpsc;
+use tonic::transport::{Channel, Endpoint, Uri};
+use tonic::Streaming;
+use treeterm_proto::treeterm::tree_term_daemon_client::TreeTermDaemonClient;
+use treeterm_proto::treeterm::*;
+
+type Client = TreeTermDaemonClient<Channel>;
+
+const BINARY: &str = env!("CARGO_BIN_EXE_treeterm-daemon");
+
+struct Daemon {
+    home: tempfile::TempDir,
+    process: Child,
+}
+
+impl Daemon {
+    fn command(home: &Path) -> Command {
+        let mut command = Command::new(BINARY);
+        command
+            .env("HOME", home)
+            .env("ZDOTDIR", home)
+            .env("PS1", "$ ")
+            .env("TREETERM_SOCKET_PATH", home.join("d.sock"))
+            .env_remove("RUST_LOG");
+        command
+    }
+
+    async fn start() -> Self {
+        let home = tempfile::Builder::new().prefix("ttp").tempdir_in("/tmp").unwrap();
+        let log = std::fs::File::create(home.path().join("log")).unwrap();
+        let process = Self::command(home.path())
+            .stdin(Stdio::null())
+            .stdout(log.try_clone().unwrap())
+            .stderr(log)
+            .spawn()
+            .unwrap();
+        let daemon = Self { home, process };
+        daemon.client().await;
+        daemon
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.home.path().join(name)
+    }
+
+    fn log(&self) -> String {
+        std::fs::read_to_string(self.path("log")).unwrap()
+    }
+
+    /// A new connection, once the daemon answers.
+    async fn client(&self) -> Client {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let socket = self.path("d.sock");
+            let channel = Endpoint::try_from("http://daemon.invalid")
+                .unwrap()
+                .connect_with_connector(tower::service_fn(move |_: Uri| {
+                    let socket = socket.clone();
+                    async move { Ok::<_, std::io::Error>(TokioIo::new(UnixStream::connect(socket).await?)) }
+                }))
+                .await;
+            if let Ok(channel) = channel {
+                let mut client = TreeTermDaemonClient::new(channel);
+                if client.list_pty_sessions(Empty {}).await.is_ok() {
+                    return client;
+                }
+            }
+            assert!(Instant::now() < deadline, "no answer; log:\n{}", self.log());
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    fn signal(&self, signal: &str) {
+        let sent = Command::new("kill").args([signal, &self.process.id().to_string()]).status().unwrap();
+        assert!(sent.success());
+    }
+
+    async fn ended(&mut self) -> i32 {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            if let Some(status) = self.process.try_wait().unwrap() {
+                return status.code().unwrap_or_else(|| panic!("{status}; log:\n{}", self.log()));
+            }
+            assert!(Instant::now() < deadline, "still running; log:\n{}", self.log());
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+}
+
+impl Drop for Daemon {
+    /// Its shells end with it, before their home is removed: they write their history there.
+    fn drop(&mut self) {
+        if let Ok(None) = self.process.try_wait() {
+            self.signal("-TERM");
+            let deadline = Instant::now() + Duration::from_secs(8);
+            while matches!(self.process.try_wait(), Ok(None)) && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        self.process.kill().ok();
+        self.process.wait().ok();
+    }
+}
+
+struct Attached {
+    input: mpsc::Sender<PtyInput>,
+    output: Streaming<PtyOutput>,
+    seen: String,
+}
+
+impl Attached {
+    async fn to(client: &mut Client, pty: &str) -> Self {
+        let (input, rx) = mpsc::channel(16);
+        let start = PtyStartData { session_id: pty.to_owned(), kind: PtyAttachKind::Background.into() };
+        input.send(PtyInput { input: Some(pty_input::Input::Start(start)) }).await.unwrap();
+        let output = client.pty_stream(tokio_stream::wrappers::ReceiverStream::new(rx)).await.unwrap().into_inner();
+        Self { input, output, seen: String::new() }
+    }
+
+    async fn send(&self, text: &str) {
+        let write = PtyWriteData { data: text.as_bytes().to_vec() };
+        self.input.send(PtyInput { input: Some(pty_input::Input::Write(write)) }).await.unwrap();
+    }
+
+    /// Read until `done`, or the program exits: its exit code.
+    async fn read(&mut self, done: impl Fn(&str) -> bool) -> Option<i32> {
+        let reading = async {
+            while !done(&self.seen) {
+                match self.output.message().await.unwrap().and_then(|message| message.output) {
+                    Some(pty_output::Output::Data(data)) => self.seen.push_str(&String::from_utf8_lossy(&data.data)),
+                    Some(pty_output::Output::Exit(exit)) => return Some(exit.exit_code),
+                    Some(_) => {}
+                    None => panic!("the stream ended"),
+                }
+            }
+            None
+        };
+        match tokio::time::timeout(Duration::from_secs(30), reading).await {
+            Ok(exit) => exit,
+            Err(_) => panic!("only saw {:?}", &self.seen[self.seen.len().saturating_sub(2000)..]),
+        }
+    }
+
+    async fn until(&mut self, text: &str) {
+        assert_eq!(self.read(|seen| seen.contains(text)).await, None, "exited");
+    }
+}
+
+async fn create(client: &mut Client, daemon: &Daemon) -> String {
+    let request = CreatePtyRequest {
+        cwd: daemon.home.path().to_string_lossy().into_owned(),
+        handle: Some("handle-1".into()),
+        cols: Some(100),
+        rows: Some(30),
+        ..CreatePtyRequest::default()
+    };
+    client.create_pty(request).await.unwrap().into_inner().session_id
+}
+
+fn pid_file(daemon: &Daemon) -> String {
+    std::fs::read_to_string(daemon.path(".treeterm/daemon.pid")).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_second_daemon_leaves_the_first_alone() {
+    let daemon = Daemon::start().await;
+    let session = daemon.client().await.lock_session(LockSessionRequest { ttl_ms: None }).await.unwrap().into_inner();
+    for remove_socket_first in [false, true] {
+        if remove_socket_first {
+            // As the app's script does when it takes the daemon for dead.
+            std::fs::remove_file(daemon.path("d.sock")).unwrap();
+        }
+        let mut second = Daemon::command(daemon.home.path()).stdout(Stdio::piped()).spawn().unwrap();
+        let status = second.wait().unwrap();
+        let mut said = String::new();
+        second.stdout.take().unwrap().read_to_string(&mut said).unwrap();
+        assert!(status.success() && said.contains("already running"), "{status} {said}");
+        assert!(said.contains("launcher"), "{said}");
+        assert_eq!(pid_file(&daemon), daemon.process.id().to_string());
+        // It puts its socket back.
+        let mut client = daemon.client().await;
+        let again = client.lock_session(LockSessionRequest { ttl_ms: None }).await.unwrap().into_inner();
+        assert_eq!(again.session.unwrap().id, session.session.clone().unwrap().id);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_terminated_daemon_says_so_and_cleans_up() {
+    let mut daemon = Daemon::start().await;
+    let mut client = daemon.client().await;
+    create(&mut client, &daemon).await;
+    // A client that keeps watching does not keep the daemon.
+    let mut watch =
+        client.session_watch(SessionWatchRequest { listener_id: "l".into() }).await.unwrap().into_inner();
+    watch.message().await.unwrap().unwrap();
+    // The terminal it was started from going away is no reason to end.
+    daemon.signal("-HUP");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    daemon.client().await;
+
+    daemon.signal("-TERM");
+    assert_eq!(daemon.ended().await, 0);
+    let log = daemon.log();
+    for expected in ["SIGHUP ignored", "asked to stop", "SIGTERM", "daemon exiting", "\"launcher\":"] {
+        assert!(log.contains(expected), "{expected}: {log}");
+    }
+    assert!(!daemon.path("d.sock").exists());
+    assert!(!daemon.path(".treeterm/daemon.pid").exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_daemon_is_started_while_the_one_before_is_still_ending() {
+    let mut daemon = Daemon::start().await;
+    let mut client = daemon.client().await;
+    let pty = create(&mut client, &daemon).await;
+    let mut attached = Attached::to(&mut client, &pty).await;
+    // A program that has to be killed, five seconds after it was asked.
+    attached.send("exec sh -c 'trap \"\" TERM HUP; echo deaf-$((40+2)); while :; do sleep 1; done'\n").await;
+    attached.until("deaf-42").await;
+    let before = client.lock_session(LockSessionRequest { ttl_ms: None }).await.unwrap().into_inner().session.unwrap();
+    daemon.signal("-TERM");
+    let gone = Instant::now() + Duration::from_secs(2);
+    while daemon.path("d.sock").exists() {
+        assert!(Instant::now() < gone);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(daemon.process.try_wait().unwrap().is_none(), "still ending");
+    let next = Daemon::command(daemon.home.path()).stdout(Stdio::null()).spawn().unwrap();
+    assert_eq!(daemon.ended().await, 0);
+    daemon.process = next;
+    let mut client = daemon.client().await;
+    let now = client.lock_session(LockSessionRequest { ttl_ms: None }).await.unwrap().into_inner().session.unwrap();
+    assert_ne!(now.id, before.id);
+    assert_eq!(pid_file(&daemon), daemon.process.id().to_string(), "not removed by the one before");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_daemon_asked_to_shut_down_cleans_up() {
+    let mut daemon = Daemon::start().await;
+    let mut client = daemon.client().await;
+    create(&mut client, &daemon).await;
+    client.shutdown(Empty {}).await.unwrap();
+    assert_eq!(daemon.ended().await, 0);
+    assert!(!daemon.path("d.sock").exists());
+    assert!(!daemon.path(".treeterm/daemon.pid").exists());
+}

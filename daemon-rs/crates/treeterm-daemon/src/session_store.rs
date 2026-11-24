@@ -343,8 +343,9 @@ impl SessionStore {
         });
     }
 
-    /// Shutdown: kill all PTYs owned by this session.
+    /// Shutdown: end every watch, and kill all PTYs owned by this session.
     pub async fn shutdown(&self) {
+        self.inner.lock().await.watchers.clear();
         self.pty_manager.shutdown().await;
     }
 

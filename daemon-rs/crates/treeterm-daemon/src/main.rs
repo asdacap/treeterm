@@ -1,79 +1,83 @@
 use std::fs;
-use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
-use std::process;
+use std::process::ExitCode;
+use std::time::Duration;
 
-use tokio::net::UnixListener;
-use treeterm_daemon::paths::{self, data_dir};
-use treeterm_daemon::{DaemonConfig, serve, socket_path};
+use treeterm_daemon::claim::{Claim, ClaimError, remove_pid, write_pid};
+use treeterm_daemon::paths;
+use treeterm_daemon::process::{self, OwnProcess, Process};
+use treeterm_daemon::session_store::SessionStore;
+use treeterm_daemon::{serve_session, socket_path};
 
-fn check_already_running(data_dir: &std::path::Path) -> bool {
-    let pid_path = data_dir.join("daemon.pid");
-    if let Ok(contents) = fs::read_to_string(&pid_path) {
-        if let Ok(pid) = contents.trim().parse::<i32>() {
-            // Check if process is alive AND the socket exists — a live PID without a socket
-            // means the PID was recycled by the OS to an unrelated process.
-            let alive = unsafe { libc::kill(pid, 0) } == 0;
-            if alive && socket_path::socket_path().exists() {
-                return true;
-            }
-            // Stale PID file (process dead or PID recycled), remove it
-            let _ = fs::remove_file(&pid_path);
-        }
-    }
-    false
-}
+type Error = Box<dyn std::error::Error>;
 
-fn write_pid_file(data_dir: &std::path::Path) {
-    let pid_path = data_dir.join("daemon.pid");
-    let mut f = fs::File::create(&pid_path).expect("failed to create pid file");
-    write!(f, "{}", process::id()).expect("failed to write pid");
-}
+/// How long a daemon that does not answer any more has to be gone.
+const PATIENCE: Duration = Duration::from_secs(8);
 
-fn remove_pid_file(data_dir: &std::path::Path) {
-    let _ = fs::remove_file(data_dir.join("daemon.pid"));
-}
-
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> ExitCode {
     tracing_subscriber::fmt()
         .json()
         .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "info".into()),
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
         .init();
+    let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            tracing::error!(%error, "no runtime");
+            return ExitCode::FAILURE;
+        }
+    };
+    let code = match runtime.block_on(run()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            tracing::error!(%error, "daemon failed");
+            ExitCode::FAILURE
+        }
+    };
+    // A command still running, or a connection nobody ends, does not keep the daemon.
+    runtime.shutdown_background();
+    code
+}
 
-    let data = data_dir();
+async fn run() -> Result<(), Error> {
+    let data = paths::data_dir();
     fs::create_dir_all(&data)?;
     fs::create_dir_all(paths::workspaces_dir())?;
+    let pid_file = data.join("daemon.pid");
 
-    if check_already_running(&data) {
-        tracing::info!("daemon already running, exiting");
-        process::exit(0);
-    }
-
-    write_pid_file(&data);
-
-    let socket_path = socket_path::socket_path();
-    if let Some(parent) = socket_path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let _ = fs::remove_file(&socket_path);
-
-    let listener = UnixListener::bind(&socket_path)?;
-    fs::set_permissions(&socket_path, fs::Permissions::from_mode(0o600))?;
-    tracing::info!(?socket_path, "daemon listening");
-
-    let config = DaemonConfig {
-        workspaces_dir: paths::workspaces_dir(),
+    let claim = match Claim::new(&socket_path::socket_path(), PATIENCE) {
+        Ok(claim) => claim,
+        Err(taken @ ClaimError::Taken(_)) => {
+            tracing::info!(%taken, launcher = %process::launcher(), "daemon already running, exiting");
+            return Ok(());
+        }
+        Err(error) => return Err(error.into()),
     };
-    let shutdown = async {
-        tokio::signal::ctrl_c().await.ok();
-    };
-    serve(config, listener, shutdown).await?;
+    write_pid(&pid_file)?;
+    let store = SessionStore::new(paths::workspaces_dir());
+    tracing::info!(
+        pid = std::process::id(),
+        launcher = %process::launcher(),
+        over_ssh = std::env::var_os("SSH_CONNECTION").is_some(),
+        socket = ?claim.path,
+        "daemon listening"
+    );
 
-    remove_pid_file(&data);
-    let _ = fs::remove_file(&socket_path);
-    Ok(())
+    let own = std::sync::Arc::new(OwnProcess::new(claim));
+    let stop = async {
+        match process::stop_signal().await {
+            Ok(signal) => tracing::info!(signal, "asked to stop"),
+            Err(error) => {
+                tracing::error!(%error, "signals are not watched");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+    let connections = own.connections()?;
+    let served = serve_session(store, connections, Process::Own(own.clone()), stop).await;
+    if let Err(error) = remove_pid(&pid_file) {
+        tracing::warn!(%error, "the pid file is left behind");
+    }
+    tracing::info!("daemon exiting");
+    Ok(served?)
 }

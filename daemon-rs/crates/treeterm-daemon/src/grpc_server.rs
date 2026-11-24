@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
 
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{broadcast, mpsc, Notify};
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status, Streaming};
 use treeterm_proto::treeterm::*;
@@ -11,6 +12,7 @@ use crate::connection_id::ConnectionId;
 use crate::exec_manager;
 use crate::file_watcher::FileWatcher;
 use crate::filesystem;
+use crate::process::Process;
 use crate::pty_manager::BufferEvent;
 use crate::session_store::SessionStore;
 
@@ -103,11 +105,14 @@ async fn forward_live_events(
 pub struct DaemonService {
     session_store: SessionStore,
     file_watcher: FileWatcher,
+    process: Process,
+    /// Told to end the daemon.
+    stop: Arc<Notify>,
 }
 
 impl DaemonService {
-    pub fn new(session_store: SessionStore, file_watcher: FileWatcher) -> Self {
-        Self { session_store, file_watcher }
+    pub fn new(session_store: SessionStore, file_watcher: FileWatcher, process: Process, stop: Arc<Notify>) -> Self {
+        Self { session_store, file_watcher, process, stop }
     }
 }
 
@@ -380,12 +385,11 @@ impl TreeTermDaemon for DaemonService {
 
     async fn shutdown(&self, _req: Request<Empty>) -> Result<Response<Empty>, Status> {
         tracing::info!("shutdown requested via gRPC");
+        if let Process::Own(own) = &self.process {
+            own.stop_listening();
+        }
         self.session_store.shutdown().await;
-        // Schedule process exit after response is sent
-        tokio::spawn(async {
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-            std::process::exit(0);
-        });
+        self.stop.notify_one();
         Ok(Response::new(Empty {}))
     }
 
