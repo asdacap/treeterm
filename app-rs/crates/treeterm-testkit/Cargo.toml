@@ -18,6 +18,7 @@ tonic.workspace = true
 tokio-stream.workspace = true
 
 [dev-dependencies]
+treeterm-term.workspace = true
 treeterm-proto.workspace = true
 # Encoded message sizes, to check the connection's byte counter against.
 prost.workspace = true

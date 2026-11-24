@@ -8,13 +8,14 @@ use tokio::signal::unix::{signal, Signal, SignalKind};
 use tokio::sync::{broadcast, mpsc, Mutex, RwLock};
 use treeterm_proto::treeterm::*;
 
-const SCROLLBACK_LINES: u16 = 10000;
+use crate::terminal_state::{TerminalState, MAX_SEQUENCE};
+
 const RAW_BUFFER_CAP: usize = 500 * 1024;
 const RAW_BUFFER_CHUNK_CAP: usize = 1024;
 /// Per-subscriber data channel capacity (~10MB at 4KB/read).
 const PTY_SUBSCRIBER_CAP: usize = 2560;
 
-#[derive(Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BufferEvent {
     Data(Vec<u8>),
     Resize { cols: u16, rows: u16 },
@@ -38,7 +39,8 @@ pub struct PtySession {
     pub cwd: String,
     pub cols: u16,
     pub rows: u16,
-    pub parser: vt100::Parser,
+    /// What the output that fell out of `raw_buffer` left.
+    pub state: TerminalState,
     pub raw_buffer: VecDeque<BufferEvent>,
     pub raw_buffer_data_bytes: usize,
     pub created_at: i64,
@@ -57,6 +59,52 @@ pub struct PtySession {
     /// The attachment that focused most recently; only it may write (see `write_from`).
     /// None until some attachment focuses, or after the owner detaches — then any may write.
     pub input_owner: Option<u64>,
+}
+
+impl PtySession {
+    /// What an attaching client is sent: the state the older output left, then the recent
+    /// output as it was.
+    fn initial_events(&mut self) -> Vec<BufferEvent> {
+        let mut events = self.state.replay();
+        events.extend(self.raw_buffer.iter().cloned());
+        events
+    }
+
+    /// Keep `output`, folding the oldest of what is kept into the terminal state.
+    fn retain_output(&mut self, output: &[u8]) {
+        // In ≤1KB chunks for fine-grained eviction
+        for sub in output.chunks(RAW_BUFFER_CHUNK_CAP) {
+            self.raw_buffer.push_back(BufferEvent::Data(sub.to_vec()));
+        }
+        self.raw_buffer_data_bytes += output.len();
+        while self.raw_buffer_data_bytes > RAW_BUFFER_CAP {
+            match self.raw_buffer.pop_front() {
+                Some(BufferEvent::Data(data)) => {
+                    self.raw_buffer_data_bytes -= data.len();
+                    self.fold(&data);
+                }
+                Some(BufferEvent::Resize { cols, rows }) => self.state.set_size(rows, cols),
+                None => break,
+            }
+        }
+    }
+
+    /// Fold the oldest kept output. A sequence it ends within goes back to the front, where
+    /// the rest of it is: what a client is sent begins between sequences.
+    fn fold(&mut self, data: &[u8]) {
+        let mut rest = self.state.fold(data);
+        if rest.is_empty() {
+            return;
+        }
+        match self.raw_buffer.front_mut() {
+            Some(BufferEvent::Data(next)) if rest.len() <= MAX_SEQUENCE => {
+                self.raw_buffer_data_bytes += rest.len();
+                rest.append(next);
+                *next = rest;
+            }
+            Some(BufferEvent::Data(_) | BufferEvent::Resize { .. }) | None => self.state.fold_all(&rest),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -263,7 +311,7 @@ impl PtyManager {
             cwd,
             cols,
             rows,
-            parser: vt100::Parser::new(rows, cols, SCROLLBACK_LINES as usize),
+            state: TerminalState::new(rows, cols),
             raw_buffer: VecDeque::new(),
             raw_buffer_data_bytes: 0,
             created_at: now,
@@ -334,6 +382,7 @@ impl PtyManager {
         Ok(id)
     }
 
+    #[cfg(test)]
     pub async fn get_initial_state(&self, session_id: &str) -> Result<Vec<BufferEvent>, String> {
         let session = {
             let sessions = self.sessions.read().await;
@@ -341,26 +390,8 @@ impl PtyManager {
                 .get(session_id)
                 .ok_or_else(|| format!("session {} not found", session_id))?)
         };
-        let session = session.lock().await;
-
-        let mut events = Vec::new();
-
-        // Compacted old state from vt100
-        let state = session.parser.screen().state_formatted();
-        if !state.is_empty() {
-            events.push(BufferEvent::Data(state));
-        }
-
-        // Parser's current size — the size at which state_formatted() was rendered
-        let (rows, cols) = session.parser.screen().size();
-        events.push(BufferEvent::Resize { cols, rows });
-
-        // Buffered recent events (data + resize interleaved)
-        for event in &session.raw_buffer {
-            events.push(event.clone());
-        }
-
-        Ok(events)
+        let mut session = session.lock().await;
+        Ok(session.initial_events())
     }
 
     /// A fresh id for one attachment (PtyStream) to a session.
@@ -505,17 +536,7 @@ impl PtyManager {
                     handles.remove(&h);
                 }
             }
-            // Abort reader task and AWAIT it — abort() only schedules cancellation;
-            // the task (and its AsyncFd) may still be alive until tokio processes it.
-            // Awaiting ensures the AsyncFd is fully dropped and deregistered from epoll
-            // BEFORE we close the fd, preventing fd-reuse corruption in tokio's I/O driver.
-            if let Some(handle) = session.reader_handle.take() {
-                handle.abort();
-                let _ = handle.await;
-            }
-            // Drop the session's AsyncFd ref so tokio deregisters before close.
-            // In-flight writes that still hold their own Arc will observe EBADF.
-            let _ = session.async_fd.take();
+            stop_reader(&mut session).await;
             let pid = session.child_pid;
             let mut exit_rx = session.exit_tx.subscribe();
             unsafe {
@@ -582,20 +603,7 @@ impl PtyManager {
         session.data_subscribers.push(tx);
 
         // Snapshot state — guaranteed no gap between snapshot and subscription
-        let mut events = Vec::new();
-
-        let state = session.parser.screen().state_formatted();
-        if !state.is_empty() {
-            events.push(BufferEvent::Data(state));
-        }
-
-        let (rows, cols) = session.parser.screen().size();
-        events.push(BufferEvent::Resize { cols, rows });
-
-        for event in &session.raw_buffer {
-            events.push(event.clone());
-        }
-
+        let events = session.initial_events();
         Ok((events, rx))
     }
 
@@ -651,11 +659,7 @@ impl PtyManager {
         let mut sigkill_tasks = Vec::new();
         for (id, session) in drained {
             let mut session = session.lock().await;
-            if let Some(handle) = session.reader_handle.take() {
-                handle.abort();
-                let _ = handle.await;
-            }
-            let _ = session.async_fd.take();
+            stop_reader(&mut session).await;
             let pid = session.child_pid;
             let mut exit_rx = session.exit_tx.subscribe();
             unsafe {
@@ -775,25 +779,7 @@ async fn read_pty_loop(
                         tx.try_send(chunk.clone()).is_ok()
                     });
 
-                    // Append to raw buffer in ≤1KB chunks for fine-grained eviction
-                    for sub in chunk.chunks(RAW_BUFFER_CHUNK_CAP) {
-                        session.raw_buffer.push_back(BufferEvent::Data(sub.to_vec()));
-                    }
-                    session.raw_buffer_data_bytes += n;
-
-                    // Flush oldest events to vt100 parser when cap exceeded
-                    while session.raw_buffer_data_bytes > RAW_BUFFER_CAP {
-                        match session.raw_buffer.pop_front() {
-                            Some(BufferEvent::Data(data)) => {
-                                session.raw_buffer_data_bytes -= data.len();
-                                session.parser.process(&data);
-                            }
-                            Some(BufferEvent::Resize { cols, rows }) => {
-                                session.parser.set_size(rows, cols);
-                            }
-                            None => break,
-                        }
-                    }
+                    session.retain_output(&chunk);
                 }
             }
             Ok(Err(e)) => {
@@ -842,6 +828,18 @@ async fn wait_for_exit(child_pid: libc::pid_t, mut sigchld: Signal) -> (i32, Opt
             std::future::pending::<()>().await; // the runtime is ending
         }
     }
+}
+
+/// Stop reading a PTY. abort() only schedules cancellation; the task (and its AsyncFd) may
+/// still be alive until tokio processes it. Awaiting ensures the AsyncFd is fully dropped and
+/// deregistered from epoll BEFORE the fd is closed, preventing fd-reuse corruption in tokio's
+/// I/O driver. In-flight writes that still hold their own Arc will observe EBADF.
+async fn stop_reader(session: &mut PtySession) {
+    if let Some(handle) = session.reader_handle.take() {
+        handle.abort();
+        let _ = handle.await;
+    }
+    let _ = session.async_fd.take();
 }
 
 fn chrono_now_millis() -> i64 {
@@ -1302,31 +1300,60 @@ mod tests {
             let sessions = mgr.sessions.read().await;
             let mut session = sessions.get(&id).unwrap().lock().await;
 
-            // Manually push data exceeding cap
-            let big_chunk = vec![b'A'; RAW_BUFFER_CAP + 100];
-            for sub in big_chunk.chunks(RAW_BUFFER_CHUNK_CAP) {
-                session.raw_buffer.push_back(BufferEvent::Data(sub.to_vec()));
-            }
-            session.raw_buffer_data_bytes += big_chunk.len();
-
-            // Simulate the flush logic from read_pty_loop
-            while session.raw_buffer_data_bytes > RAW_BUFFER_CAP {
-                match session.raw_buffer.pop_front() {
-                    Some(BufferEvent::Data(data)) => {
-                        session.raw_buffer_data_bytes -= data.len();
-                        session.parser.process(&data);
-                    }
-                    Some(BufferEvent::Resize { cols, rows }) => {
-                        session.parser.set_size(rows, cols);
-                    }
-                    None => break,
-                }
-            }
+            session.retain_output(&vec![b'A'; RAW_BUFFER_CAP + 100]);
 
             // After flush, buffer should be within cap
             assert!(session.raw_buffer_data_bytes <= RAW_BUFFER_CAP);
         }
 
+        mgr.kill(&id).await;
+    }
+
+    fn data(events: &[BufferEvent]) -> Vec<u8> {
+        events
+            .iter()
+            .flat_map(|event| match event {
+                BufferEvent::Data(data) => data.clone(),
+                BufferEvent::Resize { .. } => Vec::new(),
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn the_recent_output_begins_between_sequences() {
+        let mgr = PtyManager::new();
+        let id = mgr.create_pty("/tmp".into(), HashMap::new(), 80, 24, None, None).await.unwrap();
+        let session = mgr.get_session(&id).await.unwrap();
+        stop_reader(&mut *session.lock().await).await;
+        let mut session = session.lock().await;
+        session.raw_buffer.clear();
+        session.raw_buffer_data_bytes = 0;
+
+        // Chunks of 1 KB split every sequence somewhere else; the oldest keep falling out.
+        let sequence = "\x1b[38;2;10;20;30mé✓🎉\x1b]0;a title\x07";
+        let output = sequence.repeat((RAW_BUFFER_CAP + 40_000) / sequence.len());
+        for piece in output.as_bytes().chunks(777) {
+            session.retain_output(piece);
+        }
+        assert!(session.raw_buffer_data_bytes <= RAW_BUFFER_CAP);
+        let kept: Vec<BufferEvent> = session.raw_buffer.iter().cloned().collect();
+        let kept = data(&kept);
+        assert_eq!(kept.len(), session.raw_buffer_data_bytes);
+        assert!(output.as_bytes().ends_with(&kept));
+        let at = output.len() - kept.len();
+        let within = at % sequence.len();
+        let bounds: Vec<usize> = [0, "\x1b[38;2;10;20;30m".len()]
+            .into_iter()
+            .chain("é✓🎉".char_indices().map(|(i, c)| "\x1b[38;2;10;20;30m".len() + i + c.len_utf8()))
+            .collect();
+        assert!(bounds.contains(&within), "{within} in {bounds:?}");
+
+        // A resize right after an unfinished sequence: there is nothing to put it back on.
+        session.raw_buffer = VecDeque::from([BufferEvent::Resize { cols: 10, rows: 5 }]);
+        session.raw_buffer_data_bytes = 0;
+        session.fold(b"x\x1b[3");
+        assert!(matches!(session.raw_buffer.front(), Some(BufferEvent::Resize { .. })));
+        drop(session);
         mgr.kill(&id).await;
     }
 

@@ -13,6 +13,7 @@ pub mod paths;
 pub mod pty_manager;
 pub mod session_store;
 pub mod socket_path;
+pub mod terminal_state;
 
 use std::future::Future;
 use std::path::PathBuf;

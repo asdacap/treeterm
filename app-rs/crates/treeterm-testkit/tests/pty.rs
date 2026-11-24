@@ -200,3 +200,67 @@ fn a_daemon_cancelled_with_its_runtime_hangs_up_its_shells() {
     );
     drop(daemon);
 }
+
+/// What the app shows of a PTY whose older output the daemon no longer has as it was.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_attach_brings_back_scrollback_and_the_full_screen_program_over_it() {
+    use treeterm_term::core::{CursorShapeSetting, EmulatorSettings, GridSize, TermCore};
+    use treeterm_term::palette::{DEFAULT_BACKGROUND, Palette};
+    use treeterm_term::view;
+
+    let daemon = TestDaemon::start();
+    let conn = DaemonConnection::open(&rt(), daemon.socket_path()).await.unwrap().unwrap();
+    let pty = spawn_shell(&conn, &daemon).await;
+    let mut attachment = conn.attach_pty(&pty, AttachKind::Background);
+    read_until(&mut attachment, |seen| seen.contains(&PtyEvent::ReplayEnd)).await;
+    // The shell's screen, then a program that fills the whole of what is kept verbatim.
+    let script = "i=0; while [ $i -lt 300 ]; do i=$((i+1)); echo \"shell line $i\"; done; \
+        printf '\\033[?1049h\\033[?1004h\\033[?2004h'; \
+        i=0; while [ $i -lt 9000 ]; do i=$((i+1)); printf '\\033[H\\033[2Jframe %s %0100d' $i 0; done; \
+        printf '\\033[H\\033[2Jlast-frame-%s' $((40+2)); read x; printf '\\033[?1049l'; echo back-$((40+2))";
+    std::fs::write(daemon.root().join("program.sh"), script).unwrap();
+    attachment.input.write(b"sh ./program.sh\r").await.unwrap();
+    read_until(&mut attachment, |seen| output_text(seen).contains("last-frame-42")).await;
+
+    let settings = EmulatorSettings {
+        cursor: CursorShapeSetting::Block,
+        cursor_blink: false,
+        allow_osc52_clipboard: false,
+        scrollback: 10_000,
+    };
+    let mut core = TermCore::new(GridSize { cols: 10, rows: 3 }, settings, Palette::new(DEFAULT_BACKGROUND), None);
+    let mut next = conn.attach_pty(&pty, AttachKind::Background);
+    let feed = |core: &mut TermCore, events: &[PtyEvent]| {
+        for event in events {
+            match event {
+                PtyEvent::Data(data) => drop(core.feed(data)),
+                PtyEvent::Resize { cols, rows } => core.resize(GridSize { cols: *cols, rows: *rows }),
+                PtyEvent::ReplayStart => core.replay_start(),
+                PtyEvent::ReplayEnd => core.replay_end(),
+                PtyEvent::Exit { .. } => {}
+            }
+        }
+    };
+    let replay = read_until(&mut next, |seen| seen.contains(&PtyEvent::ReplayEnd)).await;
+    feed(&mut core, &replay);
+    {
+        let term = core.term().lock();
+        assert!(view::is_alternate_screen(&*term), "the program is still full-screen");
+        assert_eq!(view::screen_text(&*term).trim(), "last-frame-42");
+        let mode = *term.mode();
+        use treeterm_term::alacritty_terminal::term::TermMode;
+        assert!(mode.contains(TermMode::FOCUS_IN_OUT | TermMode::BRACKETED_PASTE), "{mode:?}");
+    }
+
+    // The program leaves: the shell's screen is behind it, and its scrollback.
+    attachment.input.write(b"\r").await.unwrap();
+    let rest = read_until(&mut next, |seen| output_text(seen).contains("back-42")).await;
+    feed(&mut core, &rest);
+    let term = core.term().lock();
+    assert!(!view::is_alternate_screen(&*term));
+    let lines = view::buffer_lines(&*term);
+    for line in ["shell line 1", "shell line 150", "shell line 300", "back-42"] {
+        assert_eq!(lines.iter().filter(|shown| shown.trim() == line).count(), 1, "{line}");
+    }
+    assert!(!lines.iter().any(|line| line.contains("frame")), "nothing of the program is left");
+}
