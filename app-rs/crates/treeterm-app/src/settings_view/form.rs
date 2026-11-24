@@ -11,7 +11,7 @@ use treeterm_core::keybinding::{Os, PrefixAction, format_accelerator};
 use treeterm_core::settings::{
     AiHarnessInstance, AppearanceSettings, BrowserInstance, ClassifiedState, ClassifierCriteria,
     CustomRunnerInstance, DebugSettings, GithubSettings, Instances, Keybindings, LlmSettings,
-    PrefixModeConfig, SandboxSettings, Settings, TerminalAnalyzerSettings, TerminalInstance,
+    NotificationSettings, PrefixModeConfig, SandboxSettings, Settings, TerminalAnalyzerSettings, TerminalInstance,
     TerminalSettings, WebAppInstance,
 };
 use treeterm_model::apps::AppRegistry;
@@ -324,7 +324,7 @@ pub fn apply_owned(edited: Settings, current: &mut Settings) {
         custom_runner,
         web_app,
         browser,
-        notifications: _,
+        notifications,
         appearance,
         prefix_mode,
         keybindings,
@@ -363,6 +363,10 @@ pub fn apply_owned(edited: Settings, current: &mut Settings) {
     current.custom_runner.instances = instances_of(custom_runner);
     current.web_app.instances = instances_of(web_app);
     current.browser.instances = instances_of(browser);
+
+    // The sound is the sidebar toggle's.
+    let NotificationSettings { sound_enabled: _, desktop_enabled, extra: _ } = notifications;
+    current.notifications.desktop_enabled = desktop_enabled;
 
     let AppearanceSettings { theme, extra: _ } = appearance;
     current.appearance.theme = theme;
@@ -837,6 +841,7 @@ mod tests {
         edited.recent_directories = vec!["/edited".into()];
         edited.prefix_mode.enabled = false;
         edited.notifications.sound_enabled = false;
+        edited.notifications.desktop_enabled = false;
         edited.extra.insert("fromDraft".into(), true.into());
 
         let mut current = Settings { recent_directories: vec!["/elsewhere".into()], ..Settings::default() };
@@ -847,7 +852,7 @@ mod tests {
         assert_eq!(current.recent_directories, ["/elsewhere"]);
         assert_eq!(current.daemon.scrollback_lines, 5);
         assert!(current.prefix_mode.enabled);
-        assert!(current.notifications.sound_enabled);
+        assert!(current.notifications.sound_enabled && !current.notifications.desktop_enabled);
         assert!(!current.extra.contains_key("fromDraft"));
         assert_eq!(current.terminal.extra.get("newer"), Some(&1.into()));
 

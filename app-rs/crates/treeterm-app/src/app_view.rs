@@ -356,9 +356,14 @@ impl AppView {
         .detach();
         cx.subscribe_in(&store, window, |view, _, event: &treeterm_model::app_store::AppEvent, window, cx| match event {
             // The attention ding (`playDing`): the system bell, when sound is on.
-            treeterm_model::app_store::AppEvent::Attention { .. } => {
-                if view.settings.read(cx).settings().notifications.sound_enabled {
+            treeterm_model::app_store::AppEvent::Attention { connection, workspace } => {
+                let notifications = &view.settings.read(cx).settings().notifications;
+                let (sound, desktop) = (notifications.sound_enabled, notifications.desktop_enabled);
+                if sound {
                     window.play_system_bell();
+                }
+                if desktop && !window.is_window_active() {
+                    view.notify_attention(connection, workspace, cx);
                 }
             }
             // A connect started from the picker: its session pane, while it connects.
@@ -377,6 +382,19 @@ impl AppView {
             }
         })
         .detach();
+        let (handle, weak) = (window.window_handle(), cx.weak_entity());
+        cx.on_system_notification_response(move |response, cx| {
+            let Some((connection, workspace)) = crate::notify::parse_tag(&response.tag) else {
+                return tracing::warn!(tag = %response.tag, "not one of this app's notifications");
+            };
+            let shown = handle.update(cx, |_, window, cx| {
+                window.activate_window();
+                weak.update(cx, |view, cx| view.select_workspace(&connection, workspace, cx))
+            });
+            if let Err(error) | Ok(Err(error)) = shown {
+                tracing::debug!(%error, "window closed");
+            }
+        });
         cx.observe(&settings, |_, _, cx| cx.notify()).detach();
         cx.observe(&keybindings, |_, _, cx| cx.notify()).detach();
         let mut view = Self {
@@ -541,9 +559,25 @@ impl AppView {
         let Some(connected) = self.sessions.get_mut(id) else {
             return; // the session went with its connection
         };
+        cx.dismiss_system_notification(&crate::notify::tag(id, &workspace));
         connected.session.update(cx, |s, cx| s.set_active_workspace(workspace, cx));
         connected.focus_pending = true;
         self.show_session(id, cx);
+    }
+
+    /// Tell the desktop that `workspace` of connection `id`'s session needs the user.
+    fn notify_attention(&self, id: &ConnectionId, workspace: &str, cx: &mut Context<Self>) {
+        let Some(connected) = self.sessions.get(id) else { return };
+        let Some(slot) = self.store.read(cx).session_slot(id) else { return };
+        let Some(store) = connected.session.read(cx).workspace_store(workspace) else { return };
+        let store = store.read(cx);
+        cx.show_system_notification(crate::notify::attention(
+            id,
+            workspace,
+            store.file().display_name(),
+            &self.names.read(cx).name(&slot.target),
+            store.overall_activity(),
+        ));
     }
 
     /// Show the next workspace that needs the user, on the tab that does.

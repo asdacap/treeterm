@@ -423,7 +423,11 @@ fn read_browser_instance(mut f: Fields) -> BrowserInstance {
 // === small sections =========================================================================
 
 fn read_notifications(mut f: Fields, d: NotificationSettings) -> NotificationSettings {
-    NotificationSettings { sound_enabled: f.take("soundEnabled", d.sound_enabled), extra: f.rest() }
+    NotificationSettings {
+        sound_enabled: f.take("soundEnabled", d.sound_enabled),
+        desktop_enabled: f.take("desktopEnabled", d.desktop_enabled),
+        extra: f.rest(),
+    }
 }
 
 fn read_appearance(mut f: Fields, d: AppearanceSettings) -> AppearanceSettings {

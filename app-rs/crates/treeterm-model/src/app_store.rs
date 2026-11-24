@@ -169,8 +169,9 @@ pub enum IdlePane {
 /// Something the windows should react to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AppEvent {
-    /// A workspace was marked unread: ding if sound is on.
-    Attention { workspace: String },
+    /// A workspace was marked unread: ding if sound is on, and notify a window in the
+    /// background.
+    Attention { connection: ConnectionId, workspace: String },
     /// A connect from the connection picker started (`startRemoteConnect`): the window shows
     /// the connection's session pane while it connects.
     ShowSessionPane(ConnectionId),
@@ -544,7 +545,7 @@ impl AppStore {
                 store.uploads.update(cx, |uploads, _| uploads.forget_workspace(&owned, workspace));
             }
             SessionEvent::AttentionRecorded(workspace) => {
-                cx.emit(AppEvent::Attention { workspace: workspace.clone() });
+                cx.emit(AppEvent::Attention { connection: owned.clone(), workspace: workspace.clone() });
             }
         });
         let Some(slot) = self.sessions.get_mut(id) else {

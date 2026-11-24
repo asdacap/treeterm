@@ -26,6 +26,7 @@ mod keybinding_overlay;
 #[cfg(target_os = "macos")]
 mod macos;
 mod menus;
+mod notify;
 mod number_field;
 mod review_view;
 mod search_panel;

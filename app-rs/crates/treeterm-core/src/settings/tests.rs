@@ -481,6 +481,24 @@ mod merge_settings_migrations {
         assert_eq!(settings.keybindings.close_tab, "x");
     }
 
+    #[test]
+    fn settings_electron_does_not_have_are_written_only_when_changed() {
+        let written = |settings: &Settings| serde_json::to_value(settings).unwrap();
+        let defaults = written(&Settings::default());
+        assert_eq!(defaults["keybindings"].get("nextAttention"), None);
+        assert_eq!(defaults["notifications"].get("desktopEnabled"), None);
+
+        let changed = load_json(json!({
+            "keybindings": { "nextAttention": "g" },
+            "notifications": { "desktopEnabled": false }
+        }));
+        assert_eq!(changed.keybindings.next_attention, "g");
+        assert!(!changed.notifications.desktop_enabled && changed.notifications.sound_enabled);
+        let changed = written(&changed);
+        assert_eq!(changed["keybindings"]["nextAttention"], "g");
+        assert_eq!(changed["notifications"]["desktopEnabled"], false);
+    }
+
     /// Electron's `migrateKeybindings` forgets `workspaceFocus` (it predates it), so Electron
     /// resets it to `w` on every load. We keep what the file says.
     #[test]

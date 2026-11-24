@@ -305,13 +305,21 @@ pub struct BrowserInstance {
 #[serde(rename_all = "camelCase")]
 pub struct NotificationSettings {
     pub sound_enabled: bool,
+    /// A desktop notification when a workspace needs the user while the window is in the
+    /// background. Not in Electron's settings: written only when off.
+    #[serde(skip_serializing_if = "is_on")]
+    pub desktop_enabled: bool,
     #[serde(flatten)]
     pub extra: Extra,
 }
 
+fn is_on(value: &bool) -> bool {
+    *value
+}
+
 impl Default for NotificationSettings {
     fn default() -> Self {
-        Self { sound_enabled: true, extra: Extra::new() }
+        Self { sound_enabled: true, desktop_enabled: true, extra: Extra::new() }
     }
 }
 

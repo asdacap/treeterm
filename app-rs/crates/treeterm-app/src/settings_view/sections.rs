@@ -58,6 +58,15 @@ impl SettingsView {
             }
             menu
         });
+        let desktop = toggle(
+            "desktop-notifications",
+            "Desktop Notifications",
+            self.draft.notifications.desktop_enabled,
+            false,
+            |s, on| s.notifications.desktop_enabled = on,
+            window,
+            cx,
+        );
         section()
             .child(group(
                 "Default Application for New Worktrees",
@@ -66,6 +75,11 @@ impl SettingsView {
                     "The default application to open when creating a new worktree. \
                      Child worktrees can inherit or override this setting.",
                 ),
+                cx,
+            ))
+            .child(unlabeled(
+                desktop,
+                Some("When a workspace needs you while TreeTerm is in the background. Clicking one shows its workspace."),
                 cx,
             ))
             .into_any_element()
