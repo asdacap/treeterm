@@ -846,6 +846,7 @@ mod start_tunnel {
                 .contains(&"ExitOnForwardFailure=yes".to_owned())
         );
         assert_eq!(last_arg(command), "cat");
+        assert!(command.args.contains(&"Compression=yes".to_owned()));
         let log = harness.sink.lines(OutputKind::Tunnel);
         assert_eq!(
             log[0],

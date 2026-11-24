@@ -100,6 +100,9 @@ pub fn tunnel_args(
             "ServerAliveInterval=10",
             "-o",
             "ServerAliveCountMax=3",
+            // Terminal output compresses well, and it is most of what the tunnel carries.
+            "-o",
+            "Compression=yes",
             "cat",
         ]
         .map(str::to_owned),
