@@ -7,8 +7,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use treeterm_proto::LAUNCHER_VARIABLES;
+
 use crate::paths::SOCKET_PATH_ENV;
-use crate::terminal_env::LAUNCHER_VARIABLES;
 use crate::traffic::ByteCounter;
 use crate::transport::{CONNECT_TIMEOUT, ConnectError, connect_unix, connect_unix_ready};
 

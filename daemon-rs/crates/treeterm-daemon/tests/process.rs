@@ -1,5 +1,6 @@
-//! The daemon binary as a process: its socket and its end.
+//! The daemon binary as a process: its socket, its end, and what it starts.
 
+use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -30,6 +31,9 @@ impl Daemon {
             .env("ZDOTDIR", home)
             .env("PS1", "$ ")
             .env("TREETERM_SOCKET_PATH", home.join("d.sock"))
+            .env("CLAUDECODE", "1")
+            .env("TERM_PROGRAM", "Somebody Else")
+            .env("KEPT_VARIABLE", "kept")
             .env_remove("RUST_LOG");
         command
     }
@@ -166,6 +170,32 @@ async fn create(client: &mut Client, daemon: &Daemon) -> String {
     client.create_pty(request).await.unwrap().into_inner().session_id
 }
 
+async fn exec(client: &mut Client, cwd: &Path, script: &str) -> (mpsc::Sender<ExecInput>, Streaming<ExecOutput>) {
+    let (input, rx) = mpsc::channel(4);
+    let start = ExecStart {
+        cwd: cwd.to_string_lossy().into_owned(),
+        command: "sh".into(),
+        args: vec!["-c".into(), script.into()],
+        env: HashMap::new(),
+        timeout_ms: None,
+    };
+    input.send(ExecInput { input: Some(exec_input::Input::Start(start)) }).await.unwrap();
+    let output = client.exec_stream(tokio_stream::wrappers::ReceiverStream::new(rx)).await.unwrap().into_inner();
+    (input, output)
+}
+
+async fn stdout(mut output: Streaming<ExecOutput>) -> String {
+    let mut seen = String::new();
+    while let Some(message) = output.message().await.unwrap() {
+        match message.output {
+            Some(exec_output::Output::Stdout(data)) => seen.push_str(&String::from_utf8_lossy(&data.data)),
+            Some(exec_output::Output::Result(_)) => break,
+            _ => {}
+        }
+    }
+    seen
+}
+
 fn pid_file(daemon: &Daemon) -> String {
     std::fs::read_to_string(daemon.path(".treeterm/daemon.pid")).unwrap()
 }
@@ -252,4 +282,17 @@ async fn a_daemon_asked_to_shut_down_cleans_up() {
     assert_eq!(daemon.ended().await, 0);
     assert!(!daemon.path("d.sock").exists());
     assert!(!daemon.path(".treeterm/daemon.pid").exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn nothing_it_starts_is_its_launchers() {
+    let daemon = Daemon::start().await;
+    let mut client = daemon.client().await;
+    let script = "echo [$CLAUDECODE][$TERM_PROGRAM][$KEPT_VARIABLE]";
+    let (_input, output) = exec(&mut client, daemon.home.path(), script).await;
+    assert_eq!(stdout(output).await.trim(), "[][][kept]");
+    let pty = create(&mut client, &daemon).await;
+    let mut attached = Attached::to(&mut client, &pty).await;
+    attached.send(&format!("{script}\n")).await;
+    attached.until("[][][kept]").await;
 }

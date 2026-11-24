@@ -7,6 +7,7 @@ use treeterm_daemon::paths;
 use treeterm_daemon::process::{self, OwnProcess, Process};
 use treeterm_daemon::session_store::SessionStore;
 use treeterm_daemon::{serve_session, socket_path};
+use treeterm_proto::LAUNCHER_VARIABLES;
 
 type Error = Box<dyn std::error::Error>;
 
@@ -14,6 +15,10 @@ type Error = Box<dyn std::error::Error>;
 const PATIENCE: Duration = Duration::from_secs(8);
 
 fn main() -> ExitCode {
+    for variable in LAUNCHER_VARIABLES {
+        // SAFETY: no other thread runs yet.
+        unsafe { std::env::remove_var(variable) };
+    }
     tracing_subscriber::fmt()
         .json()
         .with_env_filter(
