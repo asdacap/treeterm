@@ -228,15 +228,40 @@ pub async fn write_file_streaming(
         uuid::Uuid::new_v4()
     );
     let tmp_path = resolved.with_file_name(tmp_name);
-    if let Err(e) = fs::write(&tmp_path, &content).await {
+    if let Err(e) = write_synced(&tmp_path, content).await {
+        let _ = fs::remove_file(&tmp_path).await;
         return WriteFileResponse { success: false, error: Some(e.to_string()), conflict: false };
     }
     match fs::rename(&tmp_path, &resolved).await {
-        Ok(_) => WriteFileResponse { success: true, error: None, conflict: false },
+        Ok(_) => {
+            sync_directory(&resolved).await;
+            WriteFileResponse { success: true, error: None, conflict: false }
+        }
         Err(e) => {
             let _ = fs::remove_file(&tmp_path).await;
             WriteFileResponse { success: false, error: Some(e.to_string()), conflict: false }
         }
+    }
+}
+
+/// Write a new file through to the disk: renamed over another before its content is there, a
+/// power cut would leave it empty or torn in that file's place.
+async fn write_synced(path: &Path, content: &[u8]) -> std::io::Result<()> {
+    let mut file = fs::File::create(path).await?;
+    tokio::io::AsyncWriteExt::write_all(&mut file, content).await?;
+    file.sync_all().await
+}
+
+/// Write through that `file` is now in its directory. The file is in place either way, and not
+/// every file system can do this.
+async fn sync_directory(file: &Path) {
+    let Some(directory) = file.parent() else { return };
+    let synced = match fs::File::open(directory).await {
+        Ok(opened) => opened.sync_all().await,
+        Err(error) => Err(error),
+    };
+    if let Err(error) = synced {
+        tracing::debug!(?directory, %error, "directory not synced");
     }
 }
 
@@ -509,6 +534,25 @@ mod tests {
 
         let content = fs::read_to_string(ws.join("new.txt")).await.unwrap();
         assert_eq!(content, "hello");
+    }
+
+    #[tokio::test]
+    async fn a_write_that_fails_leaves_nothing_behind() {
+        let tmp = TempDir::new().unwrap();
+        let ws = tmp.path().canonicalize().unwrap();
+        // A directory in the file's place cannot be renamed over.
+        fs::create_dir(ws.join("taken")).await.unwrap();
+        fs::write(ws.join("taken/inside"), b"x").await.unwrap();
+        let resp = write_file_streaming(&ws, "taken", b"hello", None).await;
+        assert!(!resp.success && resp.error.is_some());
+        let mut names: Vec<_> = std::fs::read_dir(&ws).unwrap().map(|e| e.unwrap().file_name()).collect();
+        names.sort();
+        assert_eq!(names, ["taken"]);
+
+        let error = write_synced(&ws.join("missing/file"), b"x").await.unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+        sync_directory(Path::new("/")).await;
+        sync_directory(&ws.join("missing/file")).await;
     }
 
     #[tokio::test]

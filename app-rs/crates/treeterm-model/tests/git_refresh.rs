@@ -79,6 +79,14 @@ fn publish_empty(h: &Harness) {
         .unwrap();
 }
 
+/// The workspaces the daemon's session has.
+fn published(h: &Harness) -> Vec<String> {
+    use futures::StreamExt as _;
+    let mut watch = h.conn.watch_session(&format!("test-{}", uuid::Uuid::new_v4()));
+    let event = futures::executor::block_on(watch.next()).unwrap().unwrap();
+    event.session.unwrap().workspace_refs.into_iter().map(|r| r.id).collect()
+}
+
 /// A window on the session whose PR lookups fail at once (no `gh`, no network), as when the
 /// GitHub client cannot be built.
 fn open_store(cx: &mut TestAppContext, h: &Harness, client: &str) -> Entity<SessionStore> {
@@ -715,6 +723,8 @@ fn refresh_waiting_for_the_cooldown(
     let repo = new_repo(h);
     let id = open(cx, store, &repo);
     settle(cx, store, &[&id]);
+    // Published, for another window to remove it.
+    wait_until(cx, store, |_| published(h).contains(&id));
     let git = controller(cx, store, &id);
     assert_eq!(status(cx, store, &id).working_tree, WorkingTree::Clean);
     let ran = Rc::new(Cell::new(false));
@@ -821,18 +831,23 @@ fn git_fields(w: &WorkspaceStore) -> GitInfoFields {
 }
 
 /// What the workspace's written body says of git, a key left out as `None` (never `null`).
-fn git_fields_on_disk(h: &Harness, id: &str) -> GitInfoFields {
-    let bytes = std::fs::read(h.daemon.workspaces_dir().join(format!("{id}.json"))).unwrap();
+/// Nothing while it is not written yet.
+fn git_fields_on_disk(h: &Harness, id: &str) -> Option<GitInfoFields> {
+    let bytes = match std::fs::read(h.daemon.workspaces_dir().join(format!("{id}.json"))) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(error) => panic!("{error}"),
+    };
     let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     let text = |key: &str| {
         body.get(key)
             .map(|value| value.as_str().expect("a string, not null").to_owned())
     };
-    (
+    Some((
         body["isGitRepo"].as_bool().unwrap(),
         text("gitBranch"),
         text("gitRootPath"),
-    )
+    ))
 }
 
 fn wait_fields_on_disk(
@@ -842,7 +857,7 @@ fn wait_fields_on_disk(
     id: &str,
     fields: &GitInfoFields,
 ) {
-    wait_until(cx, store, |_| git_fields_on_disk(h, id) == *fields);
+    wait_until(cx, store, |_| git_fields_on_disk(h, id).as_ref() == Some(fields));
 }
 
 /// A folder that is not a repo, in the daemon's temp root.
