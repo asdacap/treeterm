@@ -11,7 +11,9 @@
 //! every 15 s). Attempt `n + 1` starts `1 s · 2ⁿ` (at most [`RECONNECT_MAX_DELAY`]) after the
 //! loss or after attempt `n` failed, with no limit on attempts. "Reconnect now" skips the
 //! wait, "cancel" stops the loop (the connection shows its last error), "force" starts a loop
-//! on a healthy connection. Port forwards are restarted after every successful reconnect.
+//! on a healthy connection. This machine waking from sleep starts the waits over with an attempt
+//! at once, and gives a connection [`WAKE_PROBE_TIMEOUT`] to show it outlived the sleep: its
+//! session is watched anew, which the daemon answers at once. Port forwards are restarted after every successful reconnect.
 //!
 //! A connect the user asked for (the first one, or a retry from the error state) is not done
 //! until the daemon's session loads (Electron's `ssh:connect` awaits it): a session watch that
@@ -37,6 +39,8 @@ use super::types::{
 
 /// Silence on the session watch after which the connection counts as lost.
 pub const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(50);
+/// How long a connection has to answer once this machine woke from sleep.
+pub const WAKE_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Wait before the first reconnect attempt; doubles after each failure.
 pub const RECONNECT_BASE_DELAY: Duration = Duration::from_secs(1);
 pub const RECONNECT_MAX_DELAY: Duration = Duration::from_secs(30);
@@ -459,6 +463,25 @@ impl<C: Clone> ConnectionMachine<C> {
         } = self.state
         {
             self.attempt_reconnect();
+        }
+    }
+
+    /// This machine woke from sleep, which the link may not have survived and which no backoff
+    /// wait was meant to span.
+    pub fn host_woke(&mut self, now: Instant) {
+        match &mut self.state {
+            State::Connected { heartbeat_deadline, .. } => {
+                *heartbeat_deadline = (*heartbeat_deadline).min(now + WAKE_PROBE_TIMEOUT);
+                self.effects.push_back(Effect::WatchHeartbeat);
+            }
+            State::Reconnecting { attempts, step: Step::Waiting { .. }, .. } => {
+                *attempts = 0;
+                self.attempt_reconnect();
+            }
+            State::Reconnecting { step: Step::InFlight(_), .. }
+            | State::Connecting { .. }
+            | State::Failed { .. }
+            | State::Disconnected => {}
         }
     }
 

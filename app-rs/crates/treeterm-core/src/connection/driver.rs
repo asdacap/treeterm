@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use futures::future::{BoxFuture, pending};
 use futures::stream::BoxStream;
@@ -27,6 +27,7 @@ use super::machine::{
 use super::output::{Listeners, OutputLog, Updates, Watch};
 use super::process::{ProcessEvent, ProcessSpawner};
 use super::socket_path::remote_forward_socket_path;
+use super::wake::{WAKE_CHECK, WakeDetector};
 use super::ssh::{BootstrapResult, DaemonBinaries, LogSink, SshConnector, Tunnel};
 use super::types::{
     ConnectPhase, ConnectionError, ConnectionInfo, LogEvent, OutputKind, PortForwardId,
@@ -266,6 +267,9 @@ pub(crate) async fn drive<D: Dialer>(shared: Arc<Shared<D::Daemon>>, deps: Arc<D
     let mut heartbeat: Option<BoxStream<'static, Result<(), WatchFailure>>> = None;
     let mut forwards: StreamMap<PortForwardId, BoxStream<'static, (u64, ProcessEvent)>> =
         StreamMap::new();
+    let mut wake = WakeDetector::new(now(), SystemTime::now());
+    let mut wake_check = tokio::time::interval(WAKE_CHECK);
+    wake_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
     loop {
         for effect in shared.take_effects() {
@@ -312,6 +316,12 @@ pub(crate) async fn drive<D: Dialer>(shared: Arc<Shared<D::Daemon>>, deps: Arc<D
         let deadline = shared.read(ConnectionMachine::poll_timeout);
         tokio::select! {
             () = shared.wake.notified() => {}
+            _ = wake_check.tick() => {
+                if wake.woke(now(), SystemTime::now()) {
+                    tracing::info!(%connection, "this machine woke from sleep");
+                    shared.update(|machine| machine.host_woke(now()));
+                }
+            }
             () = sleep_until(deadline) => shared.update(|machine| machine.handle_timeout(now())),
             (id, result) = finished(&mut attempt) => {
                 attempt = None;

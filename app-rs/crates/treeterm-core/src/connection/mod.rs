@@ -56,6 +56,7 @@ pub mod process;
 pub mod socket_path;
 pub mod ssh;
 mod types;
+mod wake;
 
 #[cfg(test)]
 mod test_support;

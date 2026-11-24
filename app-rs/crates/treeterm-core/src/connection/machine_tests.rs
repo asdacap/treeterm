@@ -600,6 +600,76 @@ fn a_successful_reconnect_resets_attempts_and_rearms_the_heartbeat() {
 }
 
 #[test]
+fn a_connection_shows_it_outlived_this_machines_sleep_or_is_lost() {
+    let t0 = Instant::now();
+    let mut machine = connected(t0);
+    effects(&mut machine);
+
+    machine.host_woke(t0 + secs(1));
+
+    assert!(matches!(effects(&mut machine).as_slice(), [Effect::WatchHeartbeat]));
+    assert_eq!(machine.poll_timeout(), Some(t0 + secs(11)));
+    let mut alive = machine;
+    alive.heartbeat(t0 + secs(2));
+    assert_eq!(alive.poll_timeout(), Some(t0 + secs(52)));
+
+    let mut dead = connected(t0);
+    dead.host_woke(t0 + secs(1));
+    dead.handle_timeout(t0 + secs(11));
+    assert_eq!(dead.status().kind(), StatusKind::Reconnecting);
+
+    // A deadline that is nearer stays.
+    let mut near = connected(t0);
+    near.host_woke(t0 + secs(45));
+    assert_eq!(near.poll_timeout(), Some(t0 + secs(50)));
+}
+
+#[test]
+fn waking_from_sleep_starts_the_backoff_over_at_once() {
+    let t0 = Instant::now();
+    let mut machine = connected(t0);
+    machine.heartbeat_failed(lost("gone"), t0);
+    let mut now = t0;
+    for _ in 0..6 {
+        now = machine.poll_timeout().unwrap();
+        machine.handle_timeout(now);
+        let plan = started_attempt(&mut machine);
+        machine.host_woke(now); // an attempt is under way: let it be
+        assert!(effects(&mut machine).is_empty());
+        let verdict = machine.attempt_finished(plan.id, Err(ConnectionError::HeartbeatLost), now);
+        assert_eq!(verdict, AttemptVerdict::Applied);
+    }
+    assert_eq!(machine.poll_timeout(), Some(now + RECONNECT_MAX_DELAY));
+
+    machine.host_woke(now);
+
+    let plan = started_attempt(&mut machine);
+    assert_eq!(attempt_of(&machine), 1);
+    let verdict = machine.attempt_finished(plan.id, Err(ConnectionError::HeartbeatLost), now);
+    assert_eq!(verdict, AttemptVerdict::Applied);
+    assert_eq!(machine.poll_timeout(), Some(now + reconnect_delay(1)));
+}
+
+#[test]
+fn waking_from_sleep_leaves_other_connections_alone() {
+    let t0 = Instant::now();
+    let mut connecting = local();
+    let before = connecting.status().kind();
+    effects(&mut connecting);
+    connecting.host_woke(t0);
+    assert!(effects(&mut connecting).is_empty());
+    assert_eq!(connecting.status().kind(), before);
+
+    let mut failed = connected(t0);
+    failed.heartbeat_failed(lost("gone"), t0);
+    failed.cancel_reconnect();
+    effects(&mut failed);
+    failed.host_woke(t0);
+    assert!(effects(&mut failed).is_empty());
+    assert_eq!(failed.status().kind(), StatusKind::Error);
+}
+
+#[test]
 fn reconnect_now_skips_the_backoff() {
     let t0 = Instant::now();
     let mut machine = connected(t0);
