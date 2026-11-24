@@ -620,7 +620,9 @@ mod tests {
 
         // Simulates another VM writing over NFS: no RPC intercept, no local inotify
         // guarantee — only the poll loop (or notify, when supported) may catch it.
-        tokio::fs::write(ws.join("a.json"), b"external").await.unwrap();
+        // Renamed into place, as a daemon writes: written there, it is empty for a moment.
+        tokio::fs::write(ws.join("a.json.tmp"), b"external").await.unwrap();
+        tokio::fs::rename(ws.join("a.json.tmp"), ws.join("a.json")).await.unwrap();
 
         let event = tokio::time::timeout(Duration::from_secs(5), rx.recv())
             .await
