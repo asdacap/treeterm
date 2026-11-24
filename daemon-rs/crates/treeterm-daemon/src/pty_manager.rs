@@ -167,6 +167,12 @@ impl PtyManager {
             }
         }
 
+        // A shell in another directory than asked for would run commands in the wrong place.
+        match tokio::fs::metadata(&cwd).await {
+            Ok(meta) if meta.is_dir() => {}
+            Ok(_) => return Err(format!("Working directory {cwd:?} is not a directory")),
+            Err(error) => return Err(format!("Working directory {cwd:?} cannot be used: {error}")),
+        }
         // Timestamped so ids stay unique across daemon restarts — a bare counter
         // restarts at 1 and lets stale persisted references collide with new sessions.
         let id = format!(
@@ -210,9 +216,10 @@ impl PtyManager {
                 return Err(format!("forkpty failed: {}", std::io::Error::last_os_error()));
             }
             if pid == 0 {
-                // Child: async-signal-safe calls only. A missing directory leaves the shell
-                // in the daemon's (as before).
-                libc::chdir(c_cwd.as_ptr());
+                // Child: async-signal-safe calls only.
+                if libc::chdir(c_cwd.as_ptr()) != 0 {
+                    libc::_exit(1);
+                }
                 for fd in 3..max_fd {
                     libc::close(fd);
                 }
@@ -1301,6 +1308,18 @@ mod tests {
         }
 
         mgr.kill(&id).await;
+    }
+
+    #[tokio::test]
+    async fn a_shell_is_not_started_in_another_directory() {
+        let mgr = PtyManager::new();
+        let create = |cwd: &str| mgr.create_pty(cwd.to_owned(), HashMap::new(), 80, 24, None, None);
+        let missing = create("/nonexistent/dir").await.unwrap_err();
+        assert!(missing.contains("/nonexistent/dir") && missing.contains("cannot be used"), "{missing}");
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let file = create(file.path().to_str().unwrap()).await.unwrap_err();
+        assert!(file.contains("is not a directory"), "{file}");
+        assert!(mgr.list_sessions().await.is_empty());
     }
 
     #[tokio::test]

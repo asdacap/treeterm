@@ -132,6 +132,15 @@ async fn ensure_running_clears_stale_state_before_spawning() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_pty_in_a_missing_directory_is_refused() {
+    let daemon = TestDaemon::start();
+    let conn = DaemonConnection::open(&rt(), daemon.socket_path()).await.unwrap().unwrap();
+    let params = treeterm_core::pty::CreatePty { cwd: "/nonexistent/dir".into(), ..Default::default() };
+    let refused = conn.create_pty(params).await.unwrap().unwrap_err();
+    assert!(refused.to_string().contains("/nonexistent/dir"), "{refused}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn body_writes_are_compare_and_swap() {
     use treeterm_core::wire::stable_json::sha256_hex;
     use treeterm_core::workspace_io::{BodyWrite, Expected};
