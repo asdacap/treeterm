@@ -129,6 +129,9 @@ Done (tested against a real in-process daemon unless noted):
   banner, and its workspace stays open; workspace changes whose writes were deferred or failed
   meanwhile are written on the new connection before the session is rebuilt from it; until
   the rebuilt session has loaded, a connection lost again brings back the session as it was. A
+  Waking from sleep, the app checks each connection at once (10 s to answer) and starts a
+  reconnecting one's waits over. The tunnels are compressed. A host that asks for more than a
+  key (MFA) works through a `ControlMaster` connection of your own ssh configuration. A
   connect whose session does not load stops at its error ("Remote daemon is outdated. Retry
   with 'Refresh remote daemon' checked. …" or "Connected but failed to load session: …"),
   without a session; saved port forwards start once the session has loaded, and again when a
@@ -137,6 +140,26 @@ Done (tested against a real in-process daemon unless noted):
   (SSH tested in core with a fake ssh host and contract tests; not yet against a real host.)
 - **AI harness (M5):** per-tab LLM analyzer (classification, auto-approve, titles, branch
   names), activity states with transitions, unread attention markers with the ding.
+- **Agent detection rules:** an AI harness running Claude Code or Codex (by the first word of
+  its command) is read by the rules in `treeterm-core/src/screen_rules/manifests` (herdr's,
+  Apache-2.0: `LICENSE-herdr` beside them), from its screen and its terminal title. Working
+  and transcript views are told without the model; a screen waiting for the user still goes
+  to the model, which tells which state it is, and to the rules when the model cannot be
+  asked. Auto-approve presses Enter only on a screen the rules know to ask for an approval.
+  A herdr rule file put in `agent-detection/<agent>.toml` beside `settings.json` adds an
+  agent or replaces a bundled one, from the next start; one without rules turns an agent's
+  off. The rule that decided shows as the state's reason (Activity History).
+- **Agent control:** `treeterm agent` (`list`, `fork`, `prompt`, `wait`, `read`) asks the
+  running app over `app.sock` beside the daemon's socket. Terminals carry
+  `TREETERM_WORKSPACE_ID` and `TREETERM_TAB_ID`, a local session's also
+  `TREETERM_APP_SOCKET` and `TREETERM_BIN`. An agent that waits for the user, or whose screen
+  its rules do not know, is never written to. `skills/treeterm/SKILL.md` teaches it to an
+  agent; nothing installs it.
+- **Attention:** prefix `a` shows the next workspace, in any session, that waits for you or
+  is unread; a desktop notification when one needs you while the window is in the
+  background (Settings > General; macOS only from the `.app` bundle).
+- **Image paste:** an image on the clipboard is written to `~/.treeterm/pasted-images` on the
+  terminal's host (named by its content, not cleaned up) and its path pasted.
 - **Files / editor (M6):** file tree with favourites (a child worktree inherits its ancestors'),
   highlighted viewer, Markdown preview, images, PDF and 3D models (webview; pdf.js, with its
   CMaps and standard fonts, and three.js bundled by `assets/pdf-viewer/build.sh` and

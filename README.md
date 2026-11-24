@@ -40,10 +40,14 @@ The daemon survives app restarts — terminal sessions and state persist when th
   - **Workspace Settings** - Per-workspace configuration
 - **SSH Connections** - Connect to remote machines with session panel, system monitor, remote directory browser, port forwarding with persistence, and connected session indicator
 - **Terminal Analyzer** - AI-powered terminal state estimation that syncs activity state from terminal buffer content
+- **Agent Detection Rules** - Claude Code's and Codex's screens are read by rules before the model is asked; only a screen the rules know as a permission prompt is approved automatically
+- **Agent Control** - `treeterm agent` lets a program in a terminal fork workspaces, prompt their agents, wait for them and read their screens
+- **Desktop Notifications** - When a workspace needs you while TreeTerm is in the background
+- **Image Paste** - Pasting a screenshot writes it on the terminal's host and pastes its path
 - **Auto Workspace Naming** - Automatically generate workspace titles and descriptions
 - **Squash Merge** - Optional squash merge via dropdown on the merge button
 - **Daemon Persistence** - Terminal sessions survive app restarts via a background Rust daemon process
-- **Process Sandboxing** - Optional sandboxing with macOS sandbox-exec and Linux Bubblewrap
+- **Process Sandboxing** - Settings only: the daemon does not enforce "Enable Sandbox" yet, so nothing runs sandboxed
 - **Prefix Mode Keybindings** - tmux-style prefix key system for workspace and tab navigation
 - **Activity State Tracking** - Real-time indicators showing if applications are idle, working, or waiting for input, with AI-powered analysis
 - **Drag-and-Drop Workspace Reordering** - Reorder workspaces in the sidebar with drag and drop, persisted across sessions
@@ -85,6 +89,7 @@ See [app-rs/README.md](app-rs/README.md) for packaging details, end-to-end tests
 treeterm [directory]           # Open with optional workspace directory
 treeterm ssh user@host[:port]  # Open a remote session
 treeterm shutdown-daemon       # Shutdown the daemon process
+treeterm agent --help          # See and prompt the agents of the running app
 ```
 
 ### Testing
