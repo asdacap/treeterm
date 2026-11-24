@@ -107,6 +107,8 @@ impl MergeOutput {
 
 pub use treeterm_core::activity::ActivityState;
 
+const NO_RUNNING_HARNESS: &str = "No AI harness is running in this workspace";
+
 /// Why a workspace needs the user.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NeedsUser {
@@ -576,17 +578,33 @@ impl WorkspaceStore {
     /// the background writer, and once it landed show that tab. Fails when no harness runs
     /// or the write failed twice.
     pub fn prompt_harness(&mut self, text: &str, cx: &mut Context<Self>) -> Task<Result<(), String>> {
-        let Some((tab_id, pty_id)) = self.running_harness() else {
-            return Task::ready(Err("No AI harness is running in this workspace".to_owned()));
+        let Some((tab_id, _)) = self.running_harness() else {
+            return Task::ready(Err(NO_RUNNING_HARNESS.to_owned()));
         };
-        let write = self.write_to_pty(&pty_id, format!("{text}\r").into_bytes(), cx);
+        let write = self.send_to_harness(text, cx);
         cx.spawn(async move |this, cx| {
-            write.await.map_err(|error| format!("Failed to write to the AI harness: {error}"))?;
+            write.await?;
             match this.update(cx, |store, cx| store.set_active_tab(&tab_id, cx)) {
                 Ok(()) | Err(_) => {} // Err: the workspace left after the prompt landed
             }
             Ok(())
         })
+    }
+
+    /// [`Self::prompt_harness`] without showing the harness's tab.
+    pub fn send_to_harness(&mut self, text: &str, cx: &mut Context<Self>) -> Task<Result<(), String>> {
+        let Some((_, pty_id)) = self.running_harness() else {
+            return Task::ready(Err(NO_RUNNING_HARNESS.to_owned()));
+        };
+        let write = self.write_to_pty(&pty_id, format!("{text}\r").into_bytes(), cx);
+        cx.background_spawn(async move {
+            write.await.map_err(|error| format!("Failed to write to the AI harness: {error}"))
+        })
+    }
+
+    /// An AI-harness tab, running or not.
+    pub fn has_harness_tab(&self) -> bool {
+        self.workspace.file.app_states.values().any(|tab| tab.application_id.starts_with(AI_HARNESS_PREFIX))
     }
 
     /// `findRunningHarness`: an AI-harness tab has a PTY (the prompt buttons show).
@@ -675,7 +693,7 @@ impl WorkspaceStore {
     /// The first AI-harness tab (in tab order) with a PTY: its tab and PTY ids. Found by
     /// its application id's prefix, as Electron does, so a tab whose instance left the
     /// settings is still prompted while its PTY lives.
-    fn running_harness(&self) -> Option<(String, String)> {
+    pub fn running_harness(&self) -> Option<(String, String)> {
         self.workspace.file.app_states.iter().find_map(|(tab_id, tab)| {
             if !tab.application_id.starts_with(AI_HARNESS_PREFIX) || !is_ai_harness_state(&tab.state) {
                 return None;
@@ -1455,6 +1473,7 @@ impl WorkspaceStore {
     ) -> TerminalTab {
         let create = self.conn.create_pty(CreatePty {
             cwd: self.workspace.path.clone(),
+            env: self.control_env(tab_id),
             handle: Some(handle.clone()),
             startup_command,
             sandbox,
@@ -1493,6 +1512,28 @@ impl WorkspaceStore {
             }
         });
         TerminalTab::Creating(PtyCreation { handle, on_created, task })
+    }
+
+    /// What a terminal's programs need to ask this app for things (`treeterm agent`, see
+    /// [`crate::control`]): on a remote host, where the app's socket is not, only where they
+    /// are.
+    fn control_env(&self, tab_id: &str) -> HashMap<String, String> {
+        use treeterm_core::control_socket::{APP_SOCKET_ENV, BIN_ENV, TAB_ENV, WORKSPACE_ENV, socket_path};
+        let mut env = HashMap::from([
+            (WORKSPACE_ENV.to_owned(), self.workspace.id.clone()),
+            (TAB_ENV.to_owned(), tab_id.to_owned()),
+        ]);
+        if self.remote.is_none() {
+            let socket = socket_path(self.conn.socket_path());
+            env.insert(APP_SOCKET_ENV.to_owned(), socket.to_string_lossy().into_owned());
+            match std::env::current_exe() {
+                Ok(program) => {
+                    env.insert(BIN_ENV.to_owned(), program.to_string_lossy().into_owned());
+                }
+                Err(error) => tracing::warn!(%error, "terminals are not told the app's program"),
+            }
+        }
+        env
     }
 
     /// A tab's PTY was created or failed to start. A web app's start-up waiting for it goes

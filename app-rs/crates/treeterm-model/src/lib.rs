@@ -14,6 +14,7 @@ pub mod code_intel;
 pub mod browser_page;
 pub mod apps;
 pub mod child_dialog;
+pub mod control;
 pub mod definition;
 pub mod dir_browser;
 pub mod file_browser;

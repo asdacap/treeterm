@@ -17,7 +17,7 @@ use treeterm_core::git::WorktreeInfo;
 use treeterm_core::github::{HeadRepo, PrListItem};
 use treeterm_core::worktree_registry::WorktreeRegistryEntry;
 
-use crate::session_store::{AdoptOptions, ChildOptions, ChildSource, SessionStore};
+use crate::session_store::{AdoptOptions, ChildOptions, ChildSource, ShowChild, SessionStore};
 
 /// `title` of a disabled branch row.
 pub const IN_WORKTREE_TOOLTIP: &str = "Branch is already in a worktree";
@@ -787,6 +787,7 @@ fn child_options(tab: ChildTab, detached: bool, description: Option<String>, app
             AppChoice::Custom(Some(id)) => Some(id.clone()),
             AppChoice::Custom(None) | AppChoice::Inherited => None,
         },
+        show: ShowChild::Now,
     }
 }
 
@@ -904,7 +905,7 @@ mod tests {
     fn the_pr_tab_sends_no_description() {
         let description = Some("typed on another tab".to_owned());
         let pr = child_options(ChildTab::Pr, true, description.clone(), &AppChoice::Inherited);
-        assert_eq!(pr, ChildOptions { detached: true, description: None, default_application_id: None });
+        assert_eq!(pr, ChildOptions { detached: true, ..ChildOptions::default() });
         let branch = child_options(ChildTab::Branch, false, description.clone(), &AppChoice::Custom(Some("x".into())));
         assert_eq!(branch.description, description);
         assert_eq!(branch.default_application_id.as_deref(), Some("x"));

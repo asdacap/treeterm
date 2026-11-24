@@ -33,7 +33,7 @@ markdown = "1.0.0"
 avif-decode = { version = "3.0.0", default-features = false }
 # `image::Frame`, the pixels of a GPUI `RenderImage`; GPUI's version.
 image = { version = "0.25", default-features = false }
-futures = { workspace = true, optional = true }
+futures.workspace = true
 
 # The AppKit calls GPUI does not wrap (`macos.rs`). GPUI's `gpui-base` already builds these
 # with their default features.
@@ -55,7 +55,7 @@ webkit2gtk = "=2.0.1"
 
 [features]
 # Debug-only control socket (TREETERM_AUTOMATION_SOCKET) for e2e tests and screenshots.
-automation = ["dep:futures", "gpui-kit/test-support"]
+automation = ["gpui-kit/test-support"]
 
 [lints]
 workspace = true
@@ -65,8 +65,6 @@ tempfile.workspace = true
 # avif-decode's image types, to build decoded images of every kind in `avif.rs`'s tests.
 imgref = "1.12"
 rgb = { version = "0.8.53", default-features = false }
-# A scripted `ExecApi` for the editor hooks' tests.
-futures.workspace = true
 # `TestAppContext`, to lay out views in tests.
 gpui-kit = { workspace = true, features = ["test-support"] }
 # A daemon channel that never connects, for views that only need an `FsClient` to exist.

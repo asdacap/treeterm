@@ -14,6 +14,7 @@ Commands:
   [directory]           Open TreeTerm with that directory as a workspace
   ssh user@host[:port]  Connect to a remote host over SSH
   shutdown-daemon       Stop the local daemon (and every terminal it runs)
+  agent <command>       See and prompt the agents of the running app (agent --help)
 
 Options:
   -h, --help            Show this help message";

@@ -568,6 +568,11 @@ impl TerminalModel {
         view::screen_text(&*self.attachment.term.lock())
     }
 
+    /// Every line, oldest scrollback first.
+    pub fn buffer_lines(&self) -> Vec<String> {
+        view::buffer_lines(&*self.attachment.term.lock())
+    }
+
     // ---- input -------------------------------------------------------------------------
 
     /// Typed input or encoded keys. Dropped while replaying or unfocused: keystrokes can only

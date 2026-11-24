@@ -165,6 +165,17 @@ pub struct ChildOptions {
     /// The child's own default application (`WorktreeSettings.defaultApplicationId`, the
     /// dialog's "Use custom default application"); `None` inherits.
     pub default_application_id: Option<String>,
+    pub show: ShowChild,
+}
+
+/// Whether a new child workspace is shown.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ShowChild {
+    /// From its placeholder on (`createChildWithLoading`).
+    #[default]
+    Now,
+    /// The user stays where they are: something else made it.
+    No,
 }
 
 /// What an adopted worktree's workspace starts with (`adoptExistingWorktree`'s `description`,
@@ -1869,7 +1880,7 @@ impl SessionStore {
         self.create_child(
             parent_id,
             ChildSource::NewBranch { name },
-            ChildOptions { detached, description, default_application_id: None },
+            ChildOptions { detached, description, ..ChildOptions::default() },
             cx,
         )
     }
@@ -1904,8 +1915,10 @@ impl SessionStore {
                 output: Vec::new(),
             },
         );
-        // `createChildWithLoading`: the child is active from its placeholder on.
-        self.make_active(id.clone(), cx);
+        match options.show {
+            ShowChild::Now => self.make_active(id.clone(), cx),
+            ShowChild::No => {}
+        }
         cx.notify();
         let lock = self.acquire_lock(cx);
         let git = self.conn.git();
@@ -2004,6 +2017,16 @@ impl SessionStore {
     /// added (it then loads as [`Self::add_child_workspace`] does), or why it was not.
     /// Runs to the end even when the receiver is dropped.
     pub fn quick_fork(&mut self, workspace_id: &str, cx: &mut Context<Self>) -> oneshot::Receiver<Result<String, String>> {
+        self.quick_fork_shown(workspace_id, ShowChild::Now, cx)
+    }
+
+    /// [`Self::quick_fork`], the child shown or not.
+    pub fn quick_fork_shown(
+        &mut self,
+        workspace_id: &str,
+        show: ShowChild,
+        cx: &mut Context<Self>,
+    ) -> oneshot::Receiver<Result<String, String>> {
         let (done, result) = oneshot::channel();
         let root = match self.workspace_store(workspace_id).map(|store| store.read(cx).file().git_root_path.clone()) {
             Some(Some(root)) => root,
@@ -2025,7 +2048,10 @@ impl SessionStore {
                     .find(|candidate| !existing.contains(candidate))
                 {
                     Some(name) => this
-                        .update(cx, |s, cx| s.add_child_workspace(&parent, name, false, None, cx))
+                        .update(cx, |s, cx| {
+                            let options = ChildOptions { show, ..ChildOptions::default() };
+                            s.create_child(&parent, ChildSource::NewBranch { name }, options, cx)
+                        })
                         .unwrap_or_else(|_| Err("session store dropped".to_owned())),
                     None => Err("Failed to generate unique branch name".to_owned()),
                 },
