@@ -611,9 +611,12 @@ mod bootstrap_remote_daemon {
                 .join("treeterm-daemon-x86_64-linux")
                 .to_string_lossy()
         );
+        let start = last_arg(&commands[3]);
+        assert!(start.starts_with("chmod +x '/home/testuser/.treeterm/treeterm-daemon'"));
+        // Through a login shell, for its PATH, as a cached daemon is started.
         assert!(
-            last_arg(&commands[3])
-                .starts_with("chmod +x '/home/testuser/.treeterm/treeterm-daemon'")
+            start.contains(r#""${SHELL:-/bin/sh}" -lc 'exec "$0"' '/home/testuser/.treeterm/treeterm-daemon' >> "#),
+            "{start}"
         );
         let log = harness.sink.lines(OutputKind::Bootstrap);
         let local = &binary_hash()[..12];

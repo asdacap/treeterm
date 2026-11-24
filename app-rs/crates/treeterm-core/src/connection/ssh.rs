@@ -204,7 +204,8 @@ fn start_script(daemon_bin: &str, daemon_log: &str) -> String {
         format!("chmod +x '{daemon_bin}'"),
         r#"DAEMON_SOCKET="/tmp/treeterm-$(id -u)/daemon.sock""#.to_owned(),
         r#"mkdir -p "/tmp/treeterm-$(id -u)""#.to_owned(),
-        format!("'{daemon_bin}' >> '{daemon_log}' 2>&1 &"),
+        // Through a login shell, as `bootstrap_script` starts a cached one.
+        format!(r#""${{SHELL:-/bin/sh}}" -lc 'exec "$0"' '{daemon_bin}' >> '{daemon_log}' 2>&1 &"#),
         "DAEMON_PID=$!".to_owned(),
         "for i in $(seq 1 40); do".to_owned(),
         r#"  [ -S "$DAEMON_SOCKET" ] && break"#.to_owned(),
