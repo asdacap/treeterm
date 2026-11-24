@@ -35,6 +35,7 @@ pub mod pty;
 pub mod review;
 pub mod rt;
 pub mod run_actions;
+pub mod screen_rules;
 pub mod search;
 pub mod settings;
 pub mod system_monitor;

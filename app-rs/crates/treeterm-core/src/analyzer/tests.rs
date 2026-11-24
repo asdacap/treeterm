@@ -87,6 +87,33 @@ fn titled(title: &str, description: &str, branch_name: &str) -> Result<TitleOutc
     })
 }
 
+const AGENT: &str = r#"
+    id = "agent"
+    [[rules]]
+    id = "spinner"
+    state = "working"
+    priority = 9
+    region = "osc_title"
+    contains = ["spin"]
+    [[rules]]
+    id = "viewer"
+    state = "unknown"
+    skip_state_update = true
+    contains = ["transcript"]
+    [[rules]]
+    id = "turn"
+    state = "working"
+    contains = ["esc to interrupt"]
+    [[rules]]
+    id = "question"
+    state = "blocked"
+    contains = ["proceed?"]
+    [[rules]]
+    id = "prompt"
+    state = "idle"
+    contains = ["❯"]
+"#;
+
 type ClassifyResponder = Box<dyn FnMut(&ClassifyRequest) -> Option<Result<AnalyzeOutcome, String>>>;
 type TitleResponder = Box<dyn FnMut(&TitleRequest) -> Result<TitleOutcome, String>>;
 type RenameResponder = Box<dyn FnMut(&str, &str) -> Result<(), String>>;
@@ -129,9 +156,18 @@ impl Harness {
     }
 
     fn with_settings(settings: Settings) -> Self {
+        Self::with_rules(settings, None)
+    }
+
+    /// Running an agent with [`AGENT`]'s rules.
+    fn of_agent(settings: Settings) -> Self {
+        Self::with_rules(settings, Some(crate::screen_rules::ScreenRules::agent(AGENT)))
+    }
+
+    fn with_rules(settings: Settings, rules: Option<Arc<AgentRules>>) -> Self {
         let start = Instant::now();
         let timeout = idle_timeout(&settings.terminal_analyzer, false);
-        let mut analyzer = Analyzer::new("/test", &settings);
+        let mut analyzer = Analyzer::new("/test", &settings, rules);
         analyzer.start();
         Self {
             analyzer,
@@ -229,7 +265,7 @@ impl Harness {
                     let outputs = self.detector.request_idle_edge();
                     self.feed(outputs);
                 }
-                Effect::ConfigurationChanged => {
+                Effect::ScreenChanged => {
                     let timeout = idle_timeout(&self.settings.terminal_analyzer, self.unread);
                     let outputs = self.detector.mark_changed(self.now, timeout);
                     self.feed(outputs);
@@ -323,6 +359,11 @@ impl Harness {
         self.flush();
     }
 
+    fn terminal_title(&mut self, title: &str) {
+        let effects = self.analyzer.set_terminal_title(title, &self.screen.clone());
+        self.apply(effects);
+    }
+
     fn user_input(&mut self, data: &str) {
         self.analyzer.on_user_input(data, self.now);
     }
@@ -407,7 +448,7 @@ fn classification(snapshot: &str, reason: &str) -> TransitionDetail {
 
 #[test]
 fn creates_store_with_initial_state() {
-    let analyzer = Analyzer::new("/test", &settings());
+    let analyzer = Analyzer::new("/test", &settings(), None);
     assert_eq!(analyzer.ai_state(), ActivityState::Idle);
     assert!(!analyzer.analyzing());
     assert_eq!(analyzer.reason(), "");
@@ -417,7 +458,7 @@ fn creates_store_with_initial_state() {
 
 #[test]
 fn set_auto_approve_updates_auto_approve_state() {
-    let mut analyzer = Analyzer::new("/test", &settings());
+    let mut analyzer = Analyzer::new("/test", &settings(), None);
     analyzer.set_auto_approve(true);
     assert!(analyzer.auto_approve());
     analyzer.set_auto_approve(false);
@@ -1756,7 +1797,7 @@ fn reanalyzes_after_a_failed_call_when_an_edge_arrived_meanwhile() {
 
 #[test]
 fn ignores_edges_and_results_while_stopped() {
-    let mut analyzer = Analyzer::new("/test", &settings());
+    let mut analyzer = Analyzer::new("/test", &settings(), None);
     assert!(analyzer.on_activity("x", false).is_empty());
     assert!(analyzer.on_idle("x", Now::current()).is_empty());
     assert!(analyzer.on_exit().is_empty());
@@ -1792,4 +1833,139 @@ fn validates_branch_names_as_lowercase_kebab_case() {
     for invalid in ["", "-a", "a-", "a--b", "Fix", "a_b", "a b", "ü"] {
         assert!(!is_valid_branch_name(invalid), "{invalid}");
     }
+}
+
+// --- screen rules ------------------------------------------------------------------------------
+
+#[test]
+fn a_screen_the_rules_read_as_working_is_not_classified() {
+    let mut h = Harness::of_agent(settings());
+    h.emit("long build, esc to interrupt");
+    h.advance_async(500);
+    assert!(h.classify_calls.is_empty());
+    assert_eq!(h.analyzer.ai_state(), ActivityState::Working);
+    assert_eq!(h.analyzer.reason(), "Screen rule turn");
+
+    h.emit("done ❯");
+    h.advance_async(500);
+    assert_eq!(h.classify_calls.len(), 1, "what it waits for is the model's to tell");
+    assert_eq!(h.analyzer.ai_state(), ActivityState::Idle);
+}
+
+#[test]
+fn a_spinner_in_the_title_alone_marks_the_agent_working_until_it_stops() {
+    let mut h = Harness::of_agent(settings()).answering(classified(ActivityState::Completed, "done"));
+    h.emit("answer ❯");
+    h.advance_async(500);
+    assert_eq!(h.analyzer.ai_state(), ActivityState::Completed);
+
+    h.terminal_title("spin 1");
+    h.advance_async(500);
+    assert_eq!(h.analyzer.ai_state(), ActivityState::Working);
+    assert_eq!(h.classify_calls.len(), 1);
+    h.terminal_title("spin 2");
+    assert!(h.detector.deadline().is_none(), "the rules say the same of it");
+
+    h.terminal_title("");
+    h.advance_async(500);
+    assert_eq!(h.analyzer.ai_state(), ActivityState::Completed);
+    assert_eq!(h.classify_calls.len(), 1, "the screen's answer is remembered");
+}
+
+#[test]
+fn an_answer_for_a_screen_whose_title_says_the_agent_went_on_is_dropped() {
+    let mut h = Harness::of_agent(settings()).manual();
+    h.emit("answer ❯");
+    h.advance_async(500);
+    h.terminal_title("spin");
+    h.resolve(0, classified(ActivityState::Completed, "done"));
+    assert_ne!(h.analyzer.ai_state(), ActivityState::Completed);
+    assert!(!h.analyzer.analyzing());
+    let last = h.analyzer.history().next_back().expect("recorded");
+    assert_eq!(last.error(), Some("[discarded]"));
+}
+
+#[test]
+fn a_view_over_the_agent_keeps_its_state() {
+    let mut h = Harness::of_agent(settings()).answering(classified(ActivityState::Completed, "done"));
+    h.emit("answer ❯");
+    h.advance_async(500);
+    let reported = h.activity.len();
+    h.emit("the transcript");
+    h.advance_async(2000);
+    assert_eq!(h.analyzer.ai_state(), ActivityState::Completed);
+    assert_eq!(h.activity.len(), reported, "neither working nor classified");
+    assert_eq!(h.classify_calls.len(), 1);
+}
+
+#[test]
+fn only_a_known_permission_prompt_is_approved() {
+    for (screen, approved) in [("rm? proceed? ❯ Yes", true), ("menu ❯", false), ("something new", false)] {
+        let mut h = Harness::of_agent(settings()).answering(classified(ActivityState::SafePermissionRequested, "safe"));
+        h.analyzer.set_auto_approve(true);
+        h.emit(screen);
+        h.advance_async(500);
+        assert_eq!(!h.writes.is_empty(), approved, "{screen}");
+        let (state, reason) = if approved {
+            (ActivityState::SafePermissionRequested, "safe")
+        } else {
+            (ActivityState::PermissionRequest, "safe (not a known permission prompt)")
+        };
+        assert_eq!((h.analyzer.ai_state(), h.analyzer.reason()), (state, reason), "{screen}");
+    }
+}
+
+#[test]
+fn the_rules_stand_in_for_a_model_that_cannot_be_asked() {
+    let cases = [
+        ("proceed?", ActivityState::UserInputRequired, "Screen rule question (classifier failed: down)"),
+        ("❯", ActivityState::Idle, "Screen rule prompt (classifier failed: down)"),
+        ("something new", ActivityState::Error, "down"),
+    ];
+    for failure in [Err("down".to_owned()), provider_error("down")] {
+        for (screen, state, reason) in cases {
+            let mut h = Harness::of_agent(settings()).answering(failure.clone());
+            h.emit(screen);
+            h.advance_async(500);
+            assert_eq!((h.analyzer.ai_state(), h.analyzer.reason()), (state, reason), "{screen}");
+        }
+    }
+
+    // The title says working by the time the call fails.
+    let mut h = Harness::of_agent(settings()).manual();
+    h.emit("❯");
+    h.advance_async(500);
+    h.terminal_title("spin");
+    h.resolve(0, provider_error("down"));
+    assert_eq!(h.analyzer.ai_state(), ActivityState::Working);
+}
+
+#[test]
+fn without_a_model_the_rules_tell_the_state_every_time() {
+    let mut settings = settings();
+    settings.terminal_analyzer.model = String::new();
+    let mut h = Harness::of_agent(settings);
+    for (screen, state) in [
+        ("❯", ActivityState::Idle),
+        ("esc to interrupt", ActivityState::Working),
+        ("proceed?", ActivityState::UserInputRequired),
+        ("done ❯", ActivityState::Idle),
+    ] {
+        h.emit(screen);
+        h.advance_async(500);
+        assert_eq!(h.analyzer.ai_state(), state, "{screen}");
+    }
+    assert!(h.classify_calls.is_empty());
+}
+
+#[test]
+fn a_stopped_analyzer_and_an_unknown_program_ignore_the_title() {
+    let mut h = Harness::of_agent(settings());
+    h.exit();
+    h.terminal_title("spin");
+    assert!(h.detector.deadline().is_none());
+
+    let mut h = Harness::new();
+    h.terminal_title("spin");
+    assert!(h.detector.deadline().is_none());
 }

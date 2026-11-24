@@ -238,7 +238,7 @@ impl AppStore {
         cx: &mut Context<Self>,
     ) -> Self {
         let llm = match crate::analyzer::LlmService::http(rt.clone()) {
-            Ok(llm) => Some(llm),
+            Ok(llm) => Some(llm.with_rules(settings.read(cx).screen_rules())),
             Err(error) => {
                 tracing::error!(%error, "no LLM client: AI-harness analysis is off");
                 None

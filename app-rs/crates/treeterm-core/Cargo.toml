@@ -26,6 +26,8 @@ hex.workspace = true
 indexmap = { version = "2", features = ["serde"] }
 uuid = { version = "1", features = ["v4"] }
 regex = "1"
+# Agent detection rule files (`screen_rules`).
+toml = { version = "0.8", default-features = false, features = ["parse"] }
 # HTTP for GitHub REST/GraphQL and OpenAI-compatible chat completions. rustls on ring
 # (already in the tree) with the platform verifier, so the system trust store applies, as it
 # does for Electron's fetch.

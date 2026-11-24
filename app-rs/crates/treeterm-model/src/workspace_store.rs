@@ -1368,6 +1368,7 @@ impl WorkspaceStore {
             | TerminalEvent::Idle(_)
             | TerminalEvent::Clipboard(_)
             | TerminalEvent::Bell
+            | TerminalEvent::TitleChanged
             | TerminalEvent::Input(_)
             | TerminalEvent::Exited(_) => {}
         });
@@ -1387,17 +1388,18 @@ impl WorkspaceStore {
     ) -> Option<(Entity<AnalyzerModel>, Subscription)> {
         let tab = self.workspace.file.app_states.get(tab_id)?;
         let app = self.registry.get(&tab.application_id)?;
-        let AppKind::AiHarness { .. } = app.kind else {
+        let AppKind::AiHarness { command, .. } = &app.kind else {
             return None;
         };
         let llm = self.llm.clone()?;
+        let rules = llm.rules().for_command(command);
         let cwd = self.workspace.path.clone();
         let repo_path = self.workspace.file.git_root_path.clone().unwrap_or_else(|| cwd.clone());
         let pty_id = terminal.read(cx).pty_id().to_owned();
         let (settings, git, terminal, workspace, owned_tab) =
             (self.settings.clone(), self.conn.git(), terminal.clone(), cx.weak_entity(), tab_id.to_owned());
         let analyzer =
-            cx.new(|cx| AnalyzerModel::new(&settings, cwd, repo_path, llm, git, terminal, workspace, owned_tab, cx));
+            cx.new(|cx| AnalyzerModel::new(&settings, rules, cwd, repo_path, llm, git, terminal, workspace, owned_tab, cx));
         let owned_tab = tab_id.to_owned();
         let events = cx.subscribe(&analyzer, move |store, _, event: &AnalyzerEvent, cx| match event {
             AnalyzerEvent::SetActivity { state, detail } => store.set_activity(&owned_tab, *state, detail.clone(), cx),

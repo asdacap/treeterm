@@ -13,7 +13,7 @@
 //!   [`idle_timeout`] for the timeout, snapshotting after output and after a resize. Feed its
 //!   `Activity` to [`Analyzer::on_activity`] and its `Idle` to [`Analyzer::on_idle`];
 //!   [`Effect::RequestIdleEdge`] asks that detector for an edge (`request_idle_edge`), and
-//!   [`Effect::ConfigurationChanged`] tells it the screen changed (`mark_changed`): what
+//!   [`Effect::ScreenChanged`] tells it the screen changed (`mark_changed`): what
 //!   either reports is fed back the same way.
 //! - Run [`Effect::Classify`] with [`crate::llm::Llm::analyze_terminal`] and pass the outcome
 //!   (or why the call itself failed) to [`Analyzer::on_classified`]; likewise
@@ -28,11 +28,23 @@
 //! Inputs that look at the screen take the current viewport text
 //! (`treeterm_term::view::snapshot_viewport`): a response is applied only if the screen it
 //! classified is still the one showing.
+//!
+//! # Screen rules
+//!
+//! An agent with [`AgentRules`] is first read by those, from its screen and its terminal title
+//! ([`Analyzer::set_terminal_title`]):
+//!
+//! - working, or covered by a view of its own: the model is not asked;
+//! - waiting for an answer or a prompt: the model tells which state that is (a safe
+//!   permission, a finished request, an error, ...), and the rules' answer stands when it
+//!   cannot be asked;
+//! - a permission is approved automatically only on a screen the rules know to ask for one.
 
 #[cfg(test)]
 mod tests;
 
 use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::activity::{ActivityState, TransitionDetail};
@@ -40,6 +52,7 @@ use crate::classification::{
     Classification, ClassificationInput, ClassifierSettings, Provider, classification_identity,
 };
 use crate::llm::{AnalyzeOutcome, TitleOutcome, TitleSettings, TitleSuggestion};
+use crate::screen_rules::{AgentRules, Screen, Verdict};
 use crate::settings::{ClassifierCriteria, LlmSettings, Settings, TerminalAnalyzerSettings};
 
 /// Delay after the user presses Enter before capturing the screen for the title model:
@@ -120,11 +133,12 @@ pub enum Effect {
     Write(&'static str),
     /// Ask the tab's idle detector for an idle edge and feed what it reports.
     RequestIdleEdge,
-    /// The classification configuration changed, which in Electron is part of the idle
-    /// detector's snapshot: tell the tab's idle detector its screen changed
-    /// (`mark_changed`) and feed what it reports. The unchanged screen is classified again
-    /// one debounce later, after a Working edge, as after a burst of output.
-    ConfigurationChanged,
+    /// Something the viewport's text does not show changed: the classification configuration
+    /// (in Electron part of the idle detector's snapshot), or what the screen rules make of
+    /// the terminal title. Tell the tab's idle detector its screen changed (`mark_changed`)
+    /// and feed what it reports. The unchanged screen is classified again one debounce later,
+    /// after a Working edge, as after a burst of output.
+    ScreenChanged,
     /// Set a workspace metadata key.
     UpdateMetadata {
         key: &'static str,
@@ -341,6 +355,7 @@ enum RenamePurpose {
 #[derive(Debug)]
 pub struct Analyzer {
     cwd: String,
+    rules: AgentScreen,
     llm: LlmSettings,
     settings: TerminalAnalyzerSettings,
     ai_state: ActivityState,
@@ -353,6 +368,36 @@ pub struct Analyzer {
     renames: HashMap<RequestId, RenamePurpose>,
     history: VecDeque<HistoryEntry>,
     next_id: u64,
+}
+
+/// What the screen rules know of the tab's program.
+#[derive(Debug)]
+enum AgentScreen {
+    /// No rules for it: the model alone tells its state.
+    Unknown,
+    /// Its rules, and its terminal title (empty until it sets one).
+    Known { rules: Arc<AgentRules>, title: String },
+}
+
+impl AgentScreen {
+    fn verdict(&self, text: &str) -> Verdict {
+        match self {
+            AgentScreen::Unknown => Verdict::NoMatch,
+            AgentScreen::Known { rules, title } => rules.verdict(Screen { text, title }),
+        }
+    }
+
+    /// Whether Enter may answer the screen, if the model found its permission safe.
+    fn may_approve(&self, text: &str) -> bool {
+        match self {
+            AgentScreen::Unknown => true,
+            AgentScreen::Known { .. } => matches!(self.verdict(text), Verdict::Blocked { .. }),
+        }
+    }
+}
+
+fn rule_reason(rule: &str) -> String {
+    format!("Screen rule {rule}")
 }
 
 /// The screen as the analyzer reads it: nothing when blank.
@@ -371,10 +416,14 @@ fn is_valid_branch_name(name: &str) -> bool {
 }
 
 impl Analyzer {
-    /// Stopped, idle, auto-approve off.
-    pub fn new(cwd: impl Into<String>, settings: &Settings) -> Self {
+    /// Stopped, idle, auto-approve off. `rules`: the program's, if it is a known agent.
+    pub fn new(cwd: impl Into<String>, settings: &Settings, rules: Option<Arc<AgentRules>>) -> Self {
         Self {
             cwd: cwd.into(),
+            rules: match rules {
+                Some(rules) => AgentScreen::Known { rules, title: String::new() },
+                None => AgentScreen::Unknown,
+            },
             llm: settings.llm.clone(),
             settings: settings.terminal_analyzer.clone(),
             ai_state: ActivityState::Idle,
@@ -455,15 +504,42 @@ impl Analyzer {
         self.llm = settings.llm.clone();
         self.settings = settings.terminal_analyzer.clone();
         if self.is_running() && self.configuration() != before {
-            vec![Effect::ConfigurationChanged]
+            vec![Effect::ScreenChanged]
         } else {
             Vec::new()
+        }
+    }
+
+    /// The program set its terminal title (empty: reset it). One that changes what the rules
+    /// say (a spinner starting or stopping there) counts as a change of screen.
+    pub fn set_terminal_title(&mut self, new_title: &str, viewport: &str) -> Vec<Effect> {
+        let before = self.rules.verdict(viewport);
+        match &mut self.rules {
+            AgentScreen::Unknown => return Vec::new(),
+            AgentScreen::Known { title, .. } => new_title.clone_into(title),
+        }
+        if self.is_running() && self.rules.verdict(viewport) != before {
+            vec![Effect::ScreenChanged]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// What the screen rules say of `viewport`; `None` without rules for the program.
+    pub fn screen_verdict(&self, viewport: &str) -> Option<Verdict> {
+        match &self.rules {
+            AgentScreen::Unknown => None,
+            AgentScreen::Known { .. } => Some(self.rules.verdict(viewport)),
         }
     }
 
     /// The idle detector saw a burst of output begin.
     pub fn on_activity(&mut self, viewport: &str, idle_detector_disabled: bool) -> Vec<Effect> {
         let mut out = Vec::new();
+        // A view over the program (its transcript) being opened is not the program working.
+        if let Verdict::Covered { .. } = self.rules.verdict(viewport) {
+            return out;
+        }
         // The per-tab opt-out: output churn no longer marks the tab Working; idle
         // classification still runs.
         if self.is_running() && !idle_detector_disabled {
@@ -528,7 +604,7 @@ impl Analyzer {
                 }
                 tracing::error!("terminal-analyzer: LLM call failed: {error}");
                 self.analyzing = false;
-                self.update_ai_state(ActivityState::Error, Some(&error), viewport, &mut out);
+                self.classifier_failed(&error, viewport, &mut out);
                 self.record(
                     now,
                     HistoryKind::Analyzer,
@@ -573,6 +649,12 @@ impl Analyzer {
         }
         let response = outcome.to_json();
         let status = match outcome.result {
+            // The same text under another title: the program went on.
+            Ok(analyzed) if matches!(self.rules.verdict(viewport), Verdict::Working { .. } | Verdict::Covered { .. }) => {
+                run.remember(identity, analyzed.classification);
+                self.analyzing = false;
+                ResponseStatus::Discarded
+            }
             Ok(analyzed) => {
                 run.remember(identity, analyzed.classification.clone());
                 self.analyzing = false;
@@ -589,7 +671,7 @@ impl Analyzer {
             Err(error) => {
                 tracing::error!("terminal-analyzer: error: {error}");
                 self.analyzing = false;
-                self.update_ai_state(ActivityState::Error, Some(&error), viewport, &mut out);
+                self.classifier_failed(&error, viewport, &mut out);
                 ResponseStatus::Error(error)
             }
         };
@@ -802,6 +884,18 @@ impl Analyzer {
             self.analyzing = false;
             return self.update_ai_state(ActivityState::Idle, Some(""), viewport, out);
         };
+        let verdict = self.rules.verdict(buffer);
+        let told_by_rules = matches!(verdict, Verdict::Blocked { .. } | Verdict::Idle { .. });
+        match verdict {
+            Verdict::Working { rule } => {
+                return self.update_ai_state(ActivityState::Working, Some(&rule_reason(&rule)), viewport, out);
+            }
+            Verdict::Covered { rule } => {
+                tracing::debug!("terminal-analyzer: {}: state kept", rule_reason(&rule));
+                return;
+            }
+            Verdict::Blocked { .. } | Verdict::Idle { .. } | Verdict::NoMatch => {}
+        }
         // One request at a time: the next edge's work waits for this one.
         if let Request::InFlight(request) = &mut run.request {
             request.reanalyze = true;
@@ -813,15 +907,11 @@ impl Analyzer {
         }
         let model = self.settings.model.clone();
         if model.is_empty() {
-            if !run.model_error_shown {
+            // The error is shown once; what the rules tell, every time.
+            if told_by_rules || !run.model_error_shown {
                 run.model_error_shown = true;
                 self.analyzing = false;
-                self.update_ai_state(
-                    ActivityState::Error,
-                    Some("Terminal analyzer model not configured"),
-                    viewport,
-                    out,
-                );
+                self.classifier_failed("Terminal analyzer model not configured", viewport, out);
             }
             return;
         }
@@ -834,7 +924,7 @@ impl Analyzer {
                 let error = error.to_string();
                 tracing::error!("terminal-analyzer: LLM call failed: {error}");
                 self.analyzing = false;
-                self.update_ai_state(ActivityState::Error, Some(&error), viewport, out);
+                self.classifier_failed(&error, viewport, out);
                 let record = HistoryRecord::CallFailed { error };
                 return self.record(now, HistoryKind::Analyzer, model, buffer.to_owned(), record);
             }
@@ -864,6 +954,22 @@ impl Analyzer {
         })));
     }
 
+    /// The model cannot tell the state (`error`): the rules do, where they can.
+    fn classifier_failed(&mut self, error: &str, viewport: &str, out: &mut Vec<Effect>) {
+        let (state, reason) = match self.rules.verdict(viewport) {
+            Verdict::Working { rule } => (ActivityState::Working, rule_reason(&rule)),
+            Verdict::Blocked { rule } => (
+                ActivityState::UserInputRequired,
+                format!("{} (classifier failed: {error})", rule_reason(&rule)),
+            ),
+            Verdict::Idle { rule } => {
+                (ActivityState::Idle, format!("{} (classifier failed: {error})", rule_reason(&rule)))
+            }
+            Verdict::Covered { .. } | Verdict::NoMatch => (ActivityState::Error, error.to_owned()),
+        };
+        self.update_ai_state(state, Some(&reason), viewport, out);
+    }
+
     /// `reason`: `None` keeps the current one (an activity edge carries none).
     fn update_ai_state(
         &mut self,
@@ -872,6 +978,15 @@ impl Analyzer {
         viewport: &str,
         out: &mut Vec<Effect>,
     ) {
+        // Never approved on a screen the rules do not know to ask for an approval: the user
+        // decides.
+        let (state, reason) = match (state, reason) {
+            (ActivityState::SafePermissionRequested, Some(reason)) if !self.rules.may_approve(viewport) => {
+                (ActivityState::PermissionRequest, Some(format!("{reason} (not a known permission prompt)")))
+            }
+            (state, reason) => (state, reason.map(str::to_owned)),
+        };
+        let reason = reason.as_deref();
         let previous = std::mem::replace(&mut self.ai_state, state);
         if let Some(reason) = reason {
             reason.clone_into(&mut self.reason);

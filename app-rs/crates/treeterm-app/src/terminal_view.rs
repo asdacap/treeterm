@@ -143,6 +143,7 @@ impl TerminalView {
                 }
                 TerminalEvent::CloseRequested { .. }
                 | TerminalEvent::Bell
+                | TerminalEvent::TitleChanged
                 | TerminalEvent::Activity(_)
                 | TerminalEvent::Idle(_)
                 | TerminalEvent::Input(_)

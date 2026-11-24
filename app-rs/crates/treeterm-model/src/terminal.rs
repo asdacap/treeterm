@@ -200,6 +200,8 @@ pub enum TerminalEvent {
     /// settings), or a selection finished with [`SelectionCopy::OnSelect`].
     Clipboard(String),
     Bell,
+    /// The program changed or reset its terminal title ([`TerminalModel::title`]).
+    TitleChanged,
     Activity(String),
     Idle(IdleEdge),
     /// The user typed (text or encoded keys) or pasted, as written to the PTY, for the
@@ -1201,7 +1203,7 @@ impl TerminalModel {
         self.fit.reset();
         self.size_mismatch = None;
         self.exited = None;
-        self.title = None;
+        self.set_title(None, cx);
         self.idle_timer = None;
         let now = cx.background_executor().now();
         self.idle = self
@@ -1269,7 +1271,7 @@ impl TerminalModel {
         for notice in batch.notices {
             match notice {
                 Notice::Clipboard(text) => cx.emit(TerminalEvent::Clipboard(text)),
-                Notice::Title(title) => self.title = title,
+                Notice::Title(title) => self.set_title(title, cx),
                 Notice::Bell => cx.emit(TerminalEvent::Bell),
             }
         }
@@ -1301,6 +1303,15 @@ impl TerminalModel {
             self.detect_activity(cx);
         }
         cx.notify();
+    }
+
+    /// No title and an empty one (a replay sets that) are the same.
+    fn set_title(&mut self, title: Option<String>, cx: &mut Context<Self>) {
+        let changed = self.title.as_deref().unwrap_or_default() != title.as_deref().unwrap_or_default();
+        self.title = title;
+        if changed {
+            cx.emit(TerminalEvent::TitleChanged);
+        }
     }
 
     fn on_exit(&mut self, code: i32, cx: &mut Context<Self>) {

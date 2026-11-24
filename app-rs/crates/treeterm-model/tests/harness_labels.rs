@@ -649,3 +649,55 @@ fn a_pasted_line_starts_the_automatic_labelling_as_a_typed_enter_does(cx: &mut T
     );
     assert!(screens_read(&fake)[0].contains("pasted-line"));
 }
+
+// ---- screen rules ------------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn a_harness_with_screen_rules_is_told_from_its_screen_and_terminal_title(cx: &mut TestAppContext) {
+    let _serial = serial();
+    cx.executor().allow_parking();
+    let h = harness();
+    let rules = tempfile::tempdir().unwrap();
+    let file = r#"
+        id = "sh"
+        [[rules]]
+        id = "spinner"
+        state = "working"
+        priority = 2
+        region = "osc_title"
+        contains = ["spin"]
+        [[rules]]
+        id = "prompt"
+        state = "idle"
+        contains = ["answer-42"]
+    "#;
+    std::fs::write(rules.path().join("sh.toml"), file).unwrap();
+    let (rules, errors) = treeterm_core::screen_rules::ScreenRules::load(rules.path());
+    assert!(errors.is_empty(), "{errors:?}");
+    // No classifier model: what the state becomes is the rules' doing.
+    let (_, llm) = titling(&h, suggestion("new-branch"));
+    let command = r#"sh -c 'stty -echo; echo answer-$((40+2)); read x; printf "\033]0;spin\007"; read x; printf "\033]0;\007"; read x'"#;
+    let store = open_store(cx, &h, bot_settings(command, TITLE_MODEL), llm.with_rules(rules));
+    let workspace = open_workspace(cx, &h, &store, json!({}));
+    let (tab, terminal) = add_harness(cx, &workspace, "answer-42");
+    // Output arrives in real time, its debounce on the test clock.
+    let becomes = |cx: &mut TestAppContext, reason: &str| {
+        for _ in 0..1000 {
+            cx.run_until_parked();
+            let now = workspace.read_with(cx, |w, cx| w.analyzer(&tab).map(|a| a.read(cx).analyzer().reason().to_owned()));
+            if now.is_some_and(|now| now.starts_with(reason)) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+            cx.executor().advance_clock(Duration::from_millis(100));
+        }
+        panic!("never {reason:?}");
+    };
+
+    becomes(cx, "Screen rule prompt");
+    type_into(cx, &terminal, "\r", "answer-42");
+    becomes(cx, "Screen rule spinner");
+    assert_eq!(terminal.read_with(cx, |t, _| t.title().map(str::to_owned)), Some("spin".to_owned()));
+    type_into(cx, &terminal, "\r", "answer-42");
+    becomes(cx, "Screen rule prompt");
+}

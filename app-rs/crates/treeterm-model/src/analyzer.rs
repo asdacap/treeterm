@@ -20,16 +20,19 @@ use treeterm_core::analyzer::{Analyzer, Effect, Now, Refresh, RequestId, Workspa
 use treeterm_core::git::GitApi;
 use treeterm_core::llm::{AnalyzerCache, HttpLlm, Llm, LlmApi, LlmError, RetryPolicy};
 use treeterm_core::rt::Rt;
+use treeterm_core::screen_rules::{AgentRules, ScreenRules, Verdict};
 use treeterm_core::settings::Settings;
 
 use crate::terminal::{IdleSnapshots, TerminalEvent, TerminalModel};
 use crate::workspace_store::WorkspaceStore;
 
-/// The LLM client and the runtime its requests run on, shared by every analyzer.
+/// The LLM client, the runtime its requests run on and the agents' screen rules, shared by
+/// every analyzer.
 #[derive(Clone)]
 pub struct LlmService {
     llm: Llm,
     rt: Rt,
+    rules: ScreenRules,
 }
 
 impl LlmService {
@@ -37,7 +40,14 @@ impl LlmService {
         Self {
             llm: Llm::new(api, AnalyzerCache::default()),
             rt,
+            rules: ScreenRules::bundled(),
         }
+    }
+
+    /// With these rules instead of the bundled ones.
+    pub fn with_rules(mut self, rules: ScreenRules) -> Self {
+        self.rules = rules;
+        self
     }
 
     /// The real HTTP client (OpenAI-compatible endpoints from the settings).
@@ -51,6 +61,10 @@ impl LlmService {
 
     pub fn llm(&self) -> &Llm {
         &self.llm
+    }
+
+    pub fn rules(&self) -> &ScreenRules {
+        &self.rules
     }
 
     /// The runtime the requests run on.
@@ -110,6 +124,7 @@ impl AnalyzerModel {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         settings: &Settings,
+        rules: Option<Arc<AgentRules>>,
         cwd: String,
         repo_path: String,
         llm: LlmService,
@@ -119,7 +134,7 @@ impl AnalyzerModel {
         tab_id: String,
         cx: &mut Context<Self>,
     ) -> Self {
-        let mut analyzer = Analyzer::new(cwd, settings);
+        let mut analyzer = Analyzer::new(cwd, settings, rules);
         analyzer.start();
         // Electron's analyzer snapshots its terminal after a resize too: a reflowed screen is
         // a change to classify (a blank one, at any size, is not).
@@ -161,6 +176,11 @@ impl AnalyzerModel {
         }
         let viewport = self.terminal.read(cx).viewport();
         if viewport.trim().is_empty() { String::new() } else { viewport }
+    }
+
+    /// What the screen rules say of the screen now; `None` without rules for the program.
+    pub fn screen_verdict(&self, cx: &App) -> Option<Verdict> {
+        self.analyzer.screen_verdict(&self.terminal.read(cx).viewport())
     }
 
     pub fn set_auto_approve(&mut self, value: bool, cx: &mut Context<Self>) {
@@ -228,6 +248,10 @@ impl AnalyzerModel {
                 Vec::new()
             }
             TerminalEvent::Exited(_) => self.analyzer.on_exit(),
+            TerminalEvent::TitleChanged => {
+                let terminal = self.terminal.read(cx);
+                self.analyzer.set_terminal_title(terminal.title().unwrap_or_default(), &terminal.viewport())
+            }
             TerminalEvent::CloseRequested { .. } | TerminalEvent::Clipboard(_) | TerminalEvent::Bell => Vec::new(),
         };
         self.apply(effects, cx);
@@ -275,7 +299,7 @@ impl AnalyzerModel {
                 Effect::SetActivity { state, detail } => cx.emit(AnalyzerEvent::SetActivity { state, detail }),
                 Effect::Write(text) => cx.emit(AnalyzerEvent::Write(text)),
                 Effect::RequestIdleEdge => self.terminal.update(cx, |t, cx| t.request_idle_edge(cx)),
-                Effect::ConfigurationChanged => self.terminal.update(cx, |t, cx| t.mark_viewport_changed(cx)),
+                Effect::ScreenChanged => self.terminal.update(cx, |t, cx| t.mark_viewport_changed(cx)),
                 Effect::UpdateMetadata { key, value, reason } => {
                     tracing::debug!(tab = %self.tab_id, key, reason, "analyzer updates metadata");
                     cx.emit(AnalyzerEvent::UpdateMetadata { key, value });

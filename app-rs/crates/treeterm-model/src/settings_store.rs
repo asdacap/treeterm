@@ -17,6 +17,7 @@ use std::time::{Duration, SystemTime};
 
 use futures::channel::oneshot;
 use gpui_kit::{Context, EventEmitter, Task};
+use treeterm_core::screen_rules::ScreenRules;
 use treeterm_core::settings::{self, Settings, SettingsError, SshConnectionConfig};
 
 /// How often the file is checked for edits made elsewhere.
@@ -100,11 +101,27 @@ pub struct SettingsStore {
     _poll: Option<Task<()>>,
 }
 
+/// Beside `settings.json`: agent detection rule files ([`ScreenRules::load`]).
+const SCREEN_RULES_DIR: &str = "agent-detection";
+
 fn modified(dir: &Path) -> Option<SystemTime> {
     std::fs::metadata(settings::settings_path(dir)).and_then(|m| m.modified()).ok()
 }
 
 impl SettingsStore {
+    /// The agents' screen rules: the bundled ones and the user's files over them, read now.
+    /// A file that cannot be used is logged and leaves the bundled rules.
+    pub fn screen_rules(&self) -> ScreenRules {
+        let Some(dir) = &self.user_data_dir else {
+            return ScreenRules::bundled();
+        };
+        let (rules, errors) = ScreenRules::load(&dir.join(SCREEN_RULES_DIR));
+        for error in errors {
+            tracing::error!(%error, "agent detection rules not loaded");
+        }
+        rules
+    }
+
     /// Load from `user_data_dir` and start watching. A missing file is the defaults, written
     /// to disk as Electron's `loadSettings` does; an unreadable or corrupt one keeps the
     /// defaults (and the file, until an explicit save) and records the error.

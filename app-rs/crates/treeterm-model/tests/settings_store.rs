@@ -402,3 +402,22 @@ fn a_saved_ssh_connection_replaces_the_one_for_the_same_destination(cx: &mut Tes
     assert_eq!(saved_json(dir.path())["ssh"]["savedConnections"][0]["label"], "me@box");
     store.read_with(cx, |s, _| assert_eq!(s.settings().ssh.saved_connections, saved));
 }
+
+#[gpui_kit::test]
+fn agent_detection_files_beside_the_settings_replace_the_bundled_rules(cx: &mut TestAppContext) {
+    use treeterm_core::screen_rules::ScreenRules;
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = store_with(cx, dir.path(), &Settings::default());
+    let known = |cx: &mut TestAppContext, command: &str| store.read_with(cx, |s, _| s.screen_rules().for_command(command).is_some());
+    assert!(known(cx, "claude") && !known(cx, "mine"));
+
+    let rules = dir.path().join("agent-detection");
+    std::fs::create_dir(&rules).unwrap();
+    std::fs::write(rules.join("mine.toml"), "id = 'mine'").unwrap();
+    std::fs::write(rules.join("broken.toml"), "id =").unwrap();
+    assert!(known(cx, "claude") && known(cx, "mine"));
+
+    let in_memory = cx.new(|_| SettingsStore::in_memory(Settings::default()));
+    let bundled = in_memory.read_with(cx, |s, _| s.screen_rules());
+    assert_eq!(bundled.for_command("claude").is_some(), ScreenRules::bundled().for_command("claude").is_some());
+}
