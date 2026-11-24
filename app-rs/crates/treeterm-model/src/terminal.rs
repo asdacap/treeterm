@@ -15,6 +15,7 @@ use futures::future::{Either, select};
 use futures::{FutureExt, StreamExt};
 use gpui_kit::{BackgroundExecutor, Context, EventEmitter, Task};
 use treeterm_core::daemon::{ApiError, DaemonConnection};
+use treeterm_core::fs::WriteGuard;
 use treeterm_core::pty::{AttachKind, PtyEvent, PtyInputHandle};
 use treeterm_core::rt::Sub;
 use treeterm_core::settings::{CursorStyle, TerminalSettings};
@@ -79,6 +80,27 @@ pub struct TerminalOptions {
     /// mounts only the shown workspace's terminals, and only a mounted one logs Show Raw
     /// Characters' `[RAW]` lines.
     pub shown: bool,
+    pub image_paste: ImagePaste,
+}
+
+/// What pasting an image (a screenshot on the clipboard) into a terminal does. A program in a
+/// terminal, all the more on a remote host, cannot read the clipboard: it gets the path of a
+/// file to read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ImagePaste {
+    Off,
+    /// The image is written to this directory of the terminal's host.
+    Into(String),
+}
+
+impl ImagePaste {
+    /// Beside the daemon's workspace files (`~/.treeterm/workspaces`): the user's own.
+    pub fn beside_workspaces(workspace_data_dir: &str) -> Self {
+        match std::path::Path::new(workspace_data_dir).parent().and_then(std::path::Path::to_str) {
+            Some(data) if !data.is_empty() => ImagePaste::Into(format!("{data}/pasted-images")),
+            Some(_) | None => ImagePaste::Off,
+        }
+    }
 }
 
 impl TerminalOptions {
@@ -365,6 +387,8 @@ pub struct TerminalModel {
     /// The link a left press went down on, opened if the release comes on it too.
     pressed_link: Option<Link>,
     selection_gesture: Option<SelectionGesture>,
+    /// Images being written for a paste.
+    image_pastes: usize,
 }
 
 /// Where a single click on the scroll badge goes, decided when it is clicked.
@@ -416,6 +440,7 @@ impl TerminalModel {
             pointer: None,
             pressed_link: None,
             selection_gesture: None,
+            image_pastes: 0,
         }
     }
 
@@ -664,6 +689,45 @@ impl TerminalModel {
         })
         .detach();
         self.scroll_to_bottom_quietly();
+    }
+
+    /// Paste an image: write it on the terminal's host, named by its content, and paste that
+    /// file's path. A failure shows as a failed paste's does.
+    pub fn paste_image(&mut self, image: Vec<u8>, extension: &str, cx: &mut Context<Self>) {
+        let ImagePaste::Into(dir) = self.options.image_paste.clone() else {
+            return;
+        };
+        let name = format!("{}.{extension}", &treeterm_core::fs::sha256_hex(&image)[..16]);
+        let write = self.conn.fs_client().write_file(&dir, &name, image, WriteGuard::Unconditional);
+        self.image_pastes += 1;
+        cx.notify();
+        let pty = self.options.pty_id.clone();
+        cx.spawn(async move |this, cx| {
+            let written = match write.await {
+                Ok(Ok(_)) => Ok(()),
+                Ok(Err(error)) => Err(error.to_string()),
+                Err(lost) => Err(lost.to_string()),
+            };
+            match this.update(cx, |model, cx| {
+                model.image_pastes -= 1;
+                match written {
+                    Ok(()) => model.paste(&format!("{dir}/{name}"), cx),
+                    Err(error) => {
+                        tracing::error!(%pty, %error, "pasting an image failed");
+                        model.show_write_failure(format!("Failed to paste the image: {error}"), cx);
+                    }
+                }
+                cx.notify();
+            }) {
+                Ok(()) | Err(_) => {} // Err: model dropped
+            }
+        })
+        .detach();
+    }
+
+    /// An image is being written for a paste.
+    pub fn is_pasting_image(&self) -> bool {
+        self.image_pastes > 0
     }
 
     /// A keystroke or paste the PTY did not take (already logged). A tab shows why as its

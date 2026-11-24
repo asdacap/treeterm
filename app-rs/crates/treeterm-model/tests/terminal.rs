@@ -67,6 +67,7 @@ fn options(pty_id: String) -> TerminalOptions {
         traffic: treeterm_core::traffic::ByteCounter::default(),
         show_debug_badge: false,
         shown: true,
+        image_paste: treeterm_model::terminal::ImagePaste::Off,
     }
 }
 
@@ -1356,4 +1357,50 @@ fn refresh_of_an_unfocused_terminal_claims_nothing(cx: &mut TestAppContext) {
     drain_input(cx, &a);
     type_line(cx, &b, "echo b-$((1+1))");
     wait_until(cx, &b, |m| m.screen_text().contains("b-2"));
+}
+
+#[gpui_kit::test]
+fn a_pasted_image_becomes_a_file_on_the_host_whose_path_is_pasted(cx: &mut TestAppContext) {
+    use treeterm_model::terminal::ImagePaste;
+    cx.executor().allow_parking();
+    let h = harness();
+    let pty = spawn_shell(&h);
+    let dir = h.daemon.root().join("pasted-images");
+    let into = ImagePaste::Into(dir.to_string_lossy().into_owned());
+    let model = open(cx, &h, TerminalOptions { image_paste: into, ..options(pty.clone()) });
+    model.update(cx, |m, cx| {
+        m.set_focused(true, cx);
+        m.paste_image(b"image bytes".to_vec(), "png", cx);
+        assert!(m.is_pasting_image());
+    });
+    let name = format!("{}.png", &treeterm_core::fs::sha256_hex(b"image bytes")[..16]);
+    wait_until(cx, &model, |m| m.screen_text().replace('\n', "").contains(&name));
+    assert!(!model.read_with(cx, |m, _| m.is_pasting_image()));
+    assert_eq!(std::fs::read(dir.join(&name)).unwrap(), b"image bytes");
+
+    // A directory that cannot be made: the failure shows, and nothing is pasted.
+    std::fs::write(h.daemon.root().join("a-file"), "").unwrap();
+    let nowhere = ImagePaste::Into(h.daemon.root().join("a-file/images").to_string_lossy().into_owned());
+    let failing = open(cx, &h, TerminalOptions { image_paste: nowhere, ..options(pty.clone()) });
+    failing.update(cx, |m, cx| m.paste_image(b"image bytes".to_vec(), "png", cx));
+    wait_until(cx, &failing, |m| {
+        matches!(m.overlay(), Overlay::Error(error) if error.starts_with("Failed to paste the image: "))
+    });
+    assert!(!failing.read_with(cx, |m, _| m.is_pasting_image()));
+
+    let off = open(cx, &h, options(pty));
+    off.update(cx, |m, cx| m.paste_image(b"image bytes".to_vec(), "png", cx));
+    assert!(!off.read_with(cx, |m, _| m.is_pasting_image()));
+}
+
+#[test]
+fn pasted_images_go_beside_the_workspace_files() {
+    use treeterm_model::terminal::ImagePaste;
+    assert_eq!(
+        ImagePaste::beside_workspaces("/home/me/.treeterm/workspaces"),
+        ImagePaste::Into("/home/me/.treeterm/pasted-images".to_owned())
+    );
+    for unknown in ["", "workspaces"] {
+        assert_eq!(ImagePaste::beside_workspaces(unknown), ImagePaste::Off, "{unknown:?}");
+    }
 }

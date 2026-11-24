@@ -147,6 +147,7 @@ pub fn attach_viewer(conn: DaemonConnection, id: &str, settings: &TerminalSettin
         show_debug_badge: false,
         // Shown while open.
         shown: true,
+        image_paste: crate::terminal::ImagePaste::Off,
     };
     cx.new(|cx| TerminalModel::new(conn, options, cx))
 }

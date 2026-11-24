@@ -32,7 +32,7 @@ use crate::code_intel::links::Opening;
 use crate::apps::{AI_HARNESS_PREFIX, AppDef, AppKind, AppRegistry};
 use crate::pty_writer::PtyWriter;
 use crate::session_store::ConnectionStatus;
-use crate::terminal::{ScrollbarVisibility, SelectionCopy, TerminalEvent, TerminalModel, TerminalOptions, TerminalRole};
+use crate::terminal::{ImagePaste, ScrollbarVisibility, SelectionCopy, TerminalEvent, TerminalModel, TerminalOptions, TerminalRole};
 
 /// A workspace as the app uses it: the file body joined with its ref.
 #[derive(Debug, Clone, PartialEq)]
@@ -352,6 +352,8 @@ pub struct WorkspaceStore {
     writers: HashMap<String, PtyWriter>,
     /// The session is removing this workspace; runtime only.
     removing: bool,
+    /// What pasting an image into its terminals does.
+    image_paste: ImagePaste,
     _git_refresh: Option<Task<()>>,
 }
 
@@ -399,6 +401,7 @@ impl WorkspaceStore {
         remote: Option<crate::web_app::RemoteHost>,
         traffic: Entity<crate::traffic::TrafficMeter>,
         connection: ConnectionStatus,
+        image_paste: ImagePaste,
         cx: &mut Context<Self>,
     ) -> Self {
         let traffic_counter = traffic.read(cx).counter().clone();
@@ -425,6 +428,7 @@ impl WorkspaceStore {
             merge_output: None,
             writers: HashMap::new(),
             removing: false,
+            image_paste,
             _git_refresh: None,
         };
         let tab_ids: Vec<String> = store.workspace.file.app_states.keys().cloned().collect();
@@ -1361,6 +1365,7 @@ impl WorkspaceStore {
             traffic: self.traffic_counter.clone(),
             show_debug_badge: settings.debug.show_badge,
             shown: self.viewed,
+            image_paste: self.image_paste.clone(),
         }
     }
 

@@ -1039,8 +1039,10 @@ impl SessionStore {
         let remote = self.remote.clone();
         let traffic = self.traffic.update(cx, |traffic, cx| traffic.workspace(&id, cx));
         let connection = self.connection;
-        let store =
-            cx.new(|cx| WorkspaceStore::new(workspace, conn, registry, settings, llm, remote, traffic, connection, cx));
+        let images = crate::terminal::ImagePaste::beside_workspaces(&self.data_dir);
+        let store = cx.new(|cx| {
+            WorkspaceStore::new(workspace, conn, registry, settings, llm, remote, traffic, connection, images, cx)
+        });
         let owned = id.clone();
         let subscription = cx.subscribe(&store, move |session, store, event: &WorkspaceEvent, cx| match event {
             WorkspaceEvent::Changed => session.enqueue_content_sync(&owned, cx),

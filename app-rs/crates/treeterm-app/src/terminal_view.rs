@@ -521,13 +521,20 @@ impl TerminalView {
     }
 
     fn paste(&mut self, _: &input::Paste, _window: &mut Window, cx: &mut Context<Self>) {
-        let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
+        let Some(item) = cx.read_from_clipboard() else {
             return;
         };
-        if text.is_empty() {
-            return;
+        if let Some(text) = item.text().filter(|text| !text.is_empty()) {
+            return self.model.update(cx, |model, cx| model.paste(&text, cx));
         }
-        self.model.update(cx, |model, cx| model.paste(&text, cx));
+        let image = item.into_entries().find_map(|entry| match entry {
+            gpui_kit::ClipboardEntry::Image(image) => Some(image),
+            gpui_kit::ClipboardEntry::String(_) | gpui_kit::ClipboardEntry::ExternalPaths(_) => None,
+        });
+        if let Some(image) = image {
+            let extension = image.format.extension();
+            self.model.update(cx, |model, cx| model.paste_image(image.bytes, extension, cx));
+        }
     }
 
     fn select_all(&mut self, _: &input::SelectAll, _window: &mut Window, cx: &mut Context<Self>) {
@@ -677,6 +684,7 @@ impl Render for TerminalView {
         let alternate = model.is_alternate_screen();
         let mismatch = model.size_mismatch();
         let debug_badge = model.show_debug_badge();
+        let pasting_image = model.is_pasting_image();
         let hovered_link = model.hovered_link();
         // xterm.js's `xterm-cursor-pointer` over a hovered link.
         let pointer_cursor = hovered_link.is_some();
@@ -767,6 +775,18 @@ impl Render for TerminalView {
             );
         }
 
+        if pasting_image {
+            root = root.child(
+                badge(
+                    "image-paste",
+                    "PASTING IMAGE...",
+                    rgba(0x1464b4b3).into(),
+                    gpui_kit::rgb(0x1464b4).into(),
+                    gpui_kit::rgb(0xa0d0ff).into(),
+                )
+                .right(px(400.)),
+            );
+        }
         if debug_badge {
             // `.debug-badge`: after the overlay, which it draws over (both are at z-index 10).
             root = root.child(

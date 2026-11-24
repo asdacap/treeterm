@@ -174,6 +174,7 @@ fn viewer(cx: &mut TestAppContext, h: &Harness, pty_id: &str) -> Entity<Terminal
         traffic: treeterm_core::traffic::ByteCounter::default(),
         show_debug_badge: false,
         shown: true,
+        image_paste: treeterm_model::terminal::ImagePaste::Off,
     };
     let conn = h.conn.clone();
     let model = cx.new(|cx| TerminalModel::new(conn, options, cx));
