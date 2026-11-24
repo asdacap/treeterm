@@ -5,13 +5,16 @@
 //! the cached daemon binary's hash and whether a daemon is listening, starting one if the
 //! binary is there. A missing binary (or a refresh) is uploaded with `scp` and started. A
 //! cached binary that differs from the local build is never replaced silently: that is
+//! [`BootstrapResult::OtherBuild`] (its daemon runs, and may well do) or
 //! [`BootstrapResult::HashMismatch`] unless [`OutdatedDaemon`] says otherwise.
+//! [`SshConnector::place_daemon`] uploads a build for the running daemon to be replaced by in
+//! place.
 //! [`SshConnector::open_tunnel`] then forwards the remote daemon socket to a local one with
 //! `ssh -L local.sock:remote.sock … cat`. Every line goes to a [`LogSink`].
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::Duration;
 
 use futures::StreamExt;
@@ -397,6 +400,8 @@ pub enum RemoteSetupError {
     Upload(#[from] UploadError),
     #[error("Daemon failed to start after upload — check daemon log on remote")]
     DaemonDidNotStart,
+    #[error("Could not detect remote home directory")]
+    NoRemoteHome,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -445,6 +450,14 @@ fn stderr_detail(stderr: &[String]) -> String {
 pub enum BootstrapResult {
     /// A daemon listens on `socket_path` on the host.
     Connected { socket_path: String },
+    /// A daemon listens, with another build on the host's disk than this app's: whether it can
+    /// be used is for its protocol to say ([`crate::daemon::DaemonBuild`]).
+    OtherBuild {
+        socket_path: String,
+        local_hash: String,
+        remote_hash: String,
+    },
+    /// No daemon came up, and the build on the host's disk is another.
     HashMismatch {
         local_hash: String,
         remote_hash: String,
@@ -476,6 +489,14 @@ fn marker(pattern: &Regex, stdout: &str) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
+/// A host as the bootstrap script reports it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteHost {
+    pub platform: RemotePlatform,
+    /// Absolute, as scp over SFTP does not expand `~`; empty when it was not reported.
+    pub home: String,
+}
+
 /// The cached binary's hash as the bootstrap script reports it.
 enum RemoteHash {
     /// No binary, or neither `sha256sum` nor `shasum` on the host (`NONE`).
@@ -498,6 +519,7 @@ pub struct SshConnector {
     outdated: OutdatedDaemon,
     binaries: DaemonBinaries,
     log: Arc<dyn LogSink>,
+    host: OnceLock<RemoteHost>,
 }
 
 impl SshConnector {
@@ -514,7 +536,13 @@ impl SshConnector {
             outdated,
             binaries,
             log,
+            host: OnceLock::new(),
         }
+    }
+
+    /// The host, once [`Self::bootstrap`] reached it.
+    pub fn host(&self) -> Option<&RemoteHost> {
+        self.host.get()
     }
 
     /// Bootstrap, then tunnel to the daemon through `local_socket` (Electron's
@@ -524,6 +552,11 @@ impl SshConnector {
             BootstrapResult::HashMismatch {
                 local_hash,
                 remote_hash,
+            }
+            | BootstrapResult::OtherBuild {
+                local_hash,
+                remote_hash,
+                ..
             } => Ok(TunnelOutcome::HashMismatch {
                 local_hash,
                 remote_hash,
@@ -569,6 +602,11 @@ impl SshConnector {
             .map(|os| os.to_lowercase())
             .ok_or(SshError::NoRemoteOs)?;
         let remote = RemotePlatform { os, arch };
+        // Once: a connector bootstraps one host.
+        self.host.get_or_init(|| RemoteHost {
+            platform: remote.clone(),
+            home: marker(&HOME_MARKER, &stdout).unwrap_or_default(),
+        });
         let remote_hash = match marker(&HASH_MARKER, &stdout) {
             Some(hash) if hash != "NONE" => RemoteHash::Sha256(hash),
             Some(_) | None => RemoteHash::Unavailable,
@@ -617,7 +655,8 @@ impl SshConnector {
                         OutputKind::Bootstrap,
                         format!("Daemon binary hash mismatch ({hashes})."),
                     );
-                    return Ok(BootstrapResult::HashMismatch {
+                    return Ok(BootstrapResult::OtherBuild {
+                        socket_path,
                         local_hash,
                         remote_hash: remote_hash.clone(),
                     });
@@ -695,6 +734,22 @@ impl SshConnector {
             .run_ssh_command(start_script(&daemon_bin, &daemon_log))
             .await?;
         marker(&SOCKET_MARKER, &stdout).ok_or(RemoteSetupError::DaemonDidNotStart)
+    }
+
+    /// Put this app's daemon for `host` in the place of the one on its disk, for a running
+    /// daemon to be replaced by; its path there. The one running keeps its file.
+    pub async fn place_daemon(&self, host: &RemoteHost) -> Result<String, RemoteSetupError> {
+        if host.home.is_empty() {
+            return Err(RemoteSetupError::NoRemoteHome);
+        }
+        let binary = format!("{}/.treeterm/treeterm-daemon", host.home);
+        let next = format!("{binary}.next");
+        let local = self.binaries.find(&host.platform)?;
+        self.log(OutputKind::Bootstrap, format!("Uploading daemon binary to {next}..."));
+        upload_file(&*self.spawner, &self.config, &local, &next).await?;
+        self.run_ssh_command(format!("chmod +x '{next}' && mv -f '{next}' '{binary}'")).await?;
+        self.log(OutputKind::Bootstrap, "Upload complete".to_owned());
+        Ok(binary)
     }
 
     /// Run `script` on the host; its output goes to the bootstrap log. Returns stdout.

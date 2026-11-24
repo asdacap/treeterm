@@ -9,9 +9,10 @@ use tokio::sync::watch;
 use treeterm_proto::treeterm::{
     CreatePtyRequest, Empty, FileWatchEvent, ForceUnlockSessionRequest, KillPtyRequest,
     LockSessionRequest, PtySessionInfo, SandboxConfig, Session, SessionWatchEvent,
-    SessionWatchRequest, UnlockSessionRequest, UpdateSessionRequest, WatchFileRequest,
-    WorkspaceRef,
+    SessionWatchRequest, UnlockSessionRequest, UpdateSessionRequest, UpgradeRequest,
+    WatchFileRequest, WorkspaceRef,
 };
+use treeterm_proto::PROTOCOL_GENERATION;
 
 use crate::connection::ConnectionId;
 use crate::pty::{AttachKind, CreatePty, PtyAttachment};
@@ -49,6 +50,29 @@ pub enum SessionLockResult {
 /// Unary calls fail after this long instead of hanging on a wedged daemon. Streams have no
 /// deadline: they are meant to stay open.
 pub const UNARY_DEADLINE: Duration = Duration::from_secs(30);
+
+/// The daemon lets running commands finish first (10 s), then has the other build read its
+/// state (20 s).
+pub const UPGRADE_DEADLINE: Duration = Duration::from_secs(60);
+
+/// Which build of the daemon a connection reached.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DaemonBuild {
+    /// From before daemons told: its protocol is unknown, and it cannot be replaced in place.
+    BeforeGenerations,
+    /// `binary_sha256` is empty for a daemon inside another program (tests).
+    Known { generation: u32, binary_sha256: String },
+}
+
+impl DaemonBuild {
+    /// Whether this app and the daemon understand each other, whatever else differs.
+    pub fn is_compatible(&self) -> bool {
+        match self {
+            DaemonBuild::BeforeGenerations => false,
+            DaemonBuild::Known { generation, .. } => *generation == PROTOCOL_GENERATION,
+        }
+    }
+}
 
 /// Run a unary call with [`UNARY_DEADLINE`].
 pub(crate) async fn unary<T>(
@@ -196,6 +220,36 @@ impl DaemonConnection {
         let mut client = self.session.clone();
         self.rt.run(async move {
             unary(client.force_unlock_session(ForceUnlockSessionRequest {})).await
+        })
+    }
+
+    /// Which build of the daemon this is.
+    pub fn daemon_build(&self) -> Fut<Result<DaemonBuild, ApiError>> {
+        let mut client = self.main.clone();
+        self.rt.run(async move {
+            match unary(client.get_daemon_info(Empty {})).await {
+                Ok(info) => Ok(DaemonBuild::Known {
+                    generation: info.protocol_generation,
+                    binary_sha256: info.binary_sha256,
+                }),
+                Err(ApiError::Status(status)) if status.code() == tonic::Code::Unimplemented => {
+                    Ok(DaemonBuild::BeforeGenerations)
+                }
+                Err(error) => Err(error),
+            }
+        })
+    }
+
+    /// Replace the daemon by the build at `binary_path` on its host, in place: its terminals
+    /// go on. Once this succeeds, every connection to it ends.
+    pub fn upgrade_daemon(&self, binary_path: &str) -> Fut<Result<(), ApiError>> {
+        let mut client = self.main.clone();
+        let request = UpgradeRequest { binary_path: binary_path.to_owned() };
+        self.rt.run(async move {
+            match tokio::time::timeout(UPGRADE_DEADLINE, client.upgrade(request)).await {
+                Ok(response) => response.map(|_| ()).map_err(ApiError::from),
+                Err(_elapsed) => Err(ApiError::DeadlineExceeded(UPGRADE_DEADLINE)),
+            }
         })
     }
 

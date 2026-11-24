@@ -1,8 +1,10 @@
 use std::fs;
+use std::os::fd::RawFd;
 use std::process::ExitCode;
 use std::time::Duration;
 
 use treeterm_daemon::claim::{Claim, ClaimError, remove_pid, write_pid};
+use treeterm_daemon::handoff::{self, CHECK_ARG, RESUME_ARG};
 use treeterm_daemon::paths;
 use treeterm_daemon::process::{self, OwnProcess, Process};
 use treeterm_daemon::session_store::SessionStore;
@@ -14,7 +16,28 @@ type Error = Box<dyn std::error::Error>;
 /// How long a daemon that does not answer any more has to be gone.
 const PATIENCE: Duration = Duration::from_secs(8);
 
+/// Where a daemon begins.
+enum Start {
+    Fresh,
+    /// From the state in this descriptor, as another build did not end but became this one.
+    Resumed(RawFd),
+}
+
 fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let start = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        [CHECK_ARG] => return check_handoff(),
+        [RESUME_ARG, fd] => match fd.parse() {
+            Ok(fd) => Start::Resumed(fd),
+            Err(error) => {
+                eprintln!("{RESUME_ARG} {fd}: {error}");
+                return ExitCode::FAILURE;
+            }
+        },
+        // Electron's launcher passed arguments nobody reads.
+        _ => Start::Fresh,
+    };
+
     for variable in LAUNCHER_VARIABLES {
         // SAFETY: no other thread runs yet.
         unsafe { std::env::remove_var(variable) };
@@ -32,7 +55,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let code = match runtime.block_on(run()) {
+    let code = match runtime.block_on(run(start)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             tracing::error!(%error, "daemon failed");
@@ -44,31 +67,55 @@ fn main() -> ExitCode {
     code
 }
 
-async fn run() -> Result<(), Error> {
+fn check_handoff() -> ExitCode {
+    match handoff::check_stdin() {
+        Ok(answer) => {
+            println!("{answer}");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run(start: Start) -> Result<(), Error> {
     let data = paths::data_dir();
     fs::create_dir_all(&data)?;
     fs::create_dir_all(paths::workspaces_dir())?;
     let pid_file = data.join("daemon.pid");
 
-    let claim = match Claim::new(&socket_path::socket_path(), PATIENCE) {
-        Ok(claim) => claim,
-        Err(taken @ ClaimError::Taken(_)) => {
-            tracing::info!(%taken, launcher = %process::launcher(), "daemon already running, exiting");
-            return Ok(());
+    let (claim, store) = match start {
+        Start::Fresh => {
+            let claim = match Claim::new(&socket_path::socket_path(), PATIENCE) {
+                Ok(claim) => claim,
+                Err(taken @ ClaimError::Taken(_)) => {
+                    tracing::info!(%taken, launcher = %process::launcher(), "daemon already running, exiting");
+                    return Ok(());
+                }
+                Err(error) => return Err(error.into()),
+            };
+            write_pid(&pid_file)?;
+            (claim, SessionStore::new(paths::workspaces_dir()))
         }
-        Err(error) => return Err(error.into()),
+        Start::Resumed(fd) => {
+            // SAFETY: the daemon before this one left them open for it.
+            let handed = unsafe { handoff::resume(fd) }?;
+            let claim = unsafe { handed.claim() };
+            (claim, process::take_over(handed, paths::workspaces_dir()).await?)
+        }
     };
-    write_pid(&pid_file)?;
-    let store = SessionStore::new(paths::workspaces_dir());
     tracing::info!(
         pid = std::process::id(),
         launcher = %process::launcher(),
         over_ssh = std::env::var_os("SSH_CONNECTION").is_some(),
+        resumed = matches!(start, Start::Resumed(_)),
         socket = ?claim.path,
         "daemon listening"
     );
 
-    let own = std::sync::Arc::new(OwnProcess::new(claim));
+    let own = std::sync::Arc::new(OwnProcess::new(claim, data)?);
     let stop = async {
         match process::stop_signal().await {
             Ok(signal) => tracing::info!(signal, "asked to stop"),

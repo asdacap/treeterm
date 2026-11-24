@@ -1,4 +1,4 @@
-//! The daemon binary as a process: its socket, its end, and what it starts.
+//! The daemon binary as a process: its socket, its end, and its replacement in place.
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -10,7 +10,8 @@ use hyper_util::rt::TokioIo;
 use tokio::net::UnixStream;
 use tokio::sync::mpsc;
 use tonic::transport::{Channel, Endpoint, Uri};
-use tonic::Streaming;
+use tonic::{Code, Streaming};
+use treeterm_proto::PROTOCOL_GENERATION;
 use treeterm_proto::treeterm::tree_term_daemon_client::TreeTermDaemonClient;
 use treeterm_proto::treeterm::*;
 
@@ -74,7 +75,7 @@ impl Daemon {
                 .await;
             if let Ok(channel) = channel {
                 let mut client = TreeTermDaemonClient::new(channel);
-                if client.list_pty_sessions(Empty {}).await.is_ok() {
+                if client.get_daemon_info(Empty {}).await.is_ok() {
                     return client;
                 }
             }
@@ -97,6 +98,21 @@ impl Daemon {
             assert!(Instant::now() < deadline, "still running; log:\n{}", self.log());
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+    }
+
+    /// Replace it by a copy of itself, and connect to that.
+    async fn upgrade(&self, name: &str) -> Client {
+        let copy = self.path(name);
+        std::fs::copy(BINARY, &copy).unwrap();
+        let before = self.log().matches("\"resumed\":true").count();
+        let request = UpgradeRequest { binary_path: copy.to_string_lossy().into_owned() };
+        self.client().await.upgrade(request).await.unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while self.log().matches("\"resumed\":true").count() == before {
+            assert!(Instant::now() < deadline, "not replaced; log:\n{}", self.log());
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        self.client().await
     }
 }
 
@@ -295,4 +311,96 @@ async fn nothing_it_starts_is_its_launchers() {
     let mut attached = Attached::to(&mut client, &pty).await;
     attached.send(&format!("{script}\n")).await;
     attached.until("[][][kept]").await;
+    let info = client.get_daemon_info(Empty {}).await.unwrap().into_inner();
+    assert_eq!(info.protocol_generation, PROTOCOL_GENERATION);
+    assert_eq!(info.binary_sha256.len(), 64);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_replaced_daemon_goes_on_with_its_terminals() {
+    let mut daemon = Daemon::start().await;
+    let mut client = daemon.client().await;
+    let refs = vec![WorkspaceRef { id: "w1".into(), path: "/w1".into() }];
+    let update = UpdateSessionRequest { sender_id: Some("test".into()), expected_version: None, workspace_refs: refs };
+    let session = client.update_session(update).await.unwrap().into_inner();
+    let pty = create(&mut client, &daemon).await;
+    let mut attached = Attached::to(&mut client, &pty).await;
+    // More than is kept verbatim, and a full-screen program's screen.
+    attached.send("KEPT=forty-two; i=0; while [ $i -lt 9000 ]; do i=$((i+1)); echo \"old $i 0123456789012345678901234567890123456789012345678901234567890123456789\"; done; echo old-$((40+2))\n").await;
+    attached.until("old-42").await;
+    // Output goes on while the daemon is replaced, and none of it is lost.
+    attached.send("(i=0; while [ $i -lt 400 ]; do i=$((i+1)); echo \"new <$i>\"; sleep 0.005; done; echo new-$((40+2))) & \n").await;
+    attached.until("new <40>").await;
+
+    let pid = daemon.process.id();
+    // The socket it hands over is one it had to put back.
+    std::fs::remove_file(daemon.path("d.sock")).unwrap();
+    let mut client = daemon.upgrade("one").await;
+    assert_eq!(pid_file(&daemon), pid.to_string());
+    let mut attached = Attached::to(&mut client, &pty).await;
+    attached.until("new-42").await;
+    let seen = std::mem::take(&mut attached.seen);
+    let mut at = 0;
+    for i in 1..=400 {
+        let line = format!("new <{i}>");
+        at += seen[at..].find(&line).unwrap_or_else(|| panic!("{line} is lost"));
+    }
+    assert!(seen.contains("old 100 01"), "its scrollback goes back beyond what is kept verbatim");
+    attached.send("echo it-is-$KEPT\n").await;
+    attached.until("it-is-forty-two").await;
+
+    let mut watch =
+        client.session_watch(SessionWatchRequest { listener_id: "l".into() }).await.unwrap().into_inner();
+    let now = watch.message().await.unwrap().unwrap().session.unwrap();
+    assert_eq!((&now.id, now.version, &now.workspace_refs), (&session.id, session.version, &session.workspace_refs));
+    // The handle finds the same PTY, and a new one gets an id of its own.
+    assert_eq!(create(&mut client, &daemon).await, pty);
+    let request = CreatePtyRequest { cwd: "/tmp".into(), ..CreatePtyRequest::default() };
+    let other = client.create_pty(request).await.unwrap().into_inner().session_id;
+    assert!(other.ends_with("-2"), "{other}");
+
+    // Once more, then its program exits: this daemon is its parent still.
+    drop(watch);
+    let mut client = daemon.upgrade("two").await;
+    let mut attached = Attached::to(&mut client, &pty).await;
+    attached.until("it-is-forty-two").await;
+    attached.send("exit 3\n").await;
+    assert_eq!(attached.read(|_| false).await, Some(3));
+
+    // It still is the only one, and ends as one started fresh.
+    let second = Daemon::command(daemon.home.path()).stdout(Stdio::null()).status().unwrap();
+    assert!(second.success());
+    daemon.client().await;
+    daemon.signal("-TERM");
+    assert_eq!(daemon.ended().await, 0);
+    assert!(!daemon.path("d.sock").exists() && !daemon.path(".treeterm/daemon.pid").exists());
+    let left: Vec<_> = std::fs::read_dir(daemon.path(".treeterm"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.contains("handoff"))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_replacement_that_cannot_go_on_changes_nothing() {
+    let daemon = Daemon::start().await;
+    let mut client = daemon.client().await;
+    let pty = create(&mut client, &daemon).await;
+    let mut attached = Attached::to(&mut client, &pty).await;
+    for (binary, why) in [("/nonexistent/daemon", "cannot be run"), ("/usr/bin/true", "cannot go on")] {
+        let refused = client.upgrade(UpgradeRequest { binary_path: binary.into() }).await.unwrap_err();
+        assert_eq!(refused.code(), Code::FailedPrecondition);
+        assert!(refused.message().contains(why), "{}", refused.message());
+    }
+    attached.send("echo still-$((40+2))\n").await;
+    attached.until("still-42").await;
+
+    // Nor while a command runs.
+    let (_input, output) = exec(&mut client, daemon.home.path(), "sleep 14; echo done").await;
+    let refused = client.upgrade(UpgradeRequest { binary_path: BINARY.into() }).await.unwrap_err();
+    assert!(refused.message().contains("still running"), "{}", refused.message());
+    assert_eq!(stdout(output).await.trim(), "done");
+    attached.send("echo and-$((40+2))\n").await;
+    attached.until("and-42").await;
 }

@@ -7,7 +7,7 @@
 //! which kills their ssh processes; daemons and their PTYs are left running.
 
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
@@ -15,16 +15,18 @@ use std::task::{Context, Poll};
 use futures::StreamExt;
 use indexmap::IndexMap;
 
+use crate::daemon::DaemonBuild;
 use crate::rt::{Fut, Rt};
 use crate::settings::{PortForwardSpec, SshConnectionConfig};
 
 use super::dialer::Dialer;
-use super::driver::{Deps, Shared, SshEnvironment, drive, lock, now};
+use super::driver::{Deps, HubSink, Shared, SshEnvironment, drive, lock, now};
 use super::machine::ConnectionMachine;
 use super::output::{self, Listeners, Updates, Watch};
 use super::process::ProcessSpawner;
-use super::ssh::{UploadError, upload_file};
+use super::ssh::{RemoteSetupError, SshConnector, UploadError, upload_file};
 use super::types::{
+    DialFailure,
     ConnectionError, ConnectionId, ConnectionInfo, ConnectionStatus, ConnectionTarget, LogEvent,
     OutdatedDaemon, OutputKind, Persistence, PortForwardConfig, PortForwardId, PortForwardInfo,
     StatusKind, WatchFailure,
@@ -116,6 +118,36 @@ enum SavedForwards {
     NotStarted,
     /// Started; the connection restarts them itself after each reconnect.
     Started,
+}
+
+/// How a running daemon compares with the one this app ships.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DaemonUpdate {
+    Current,
+    /// Another build, which can be replaced in place.
+    Available,
+    /// From before daemons could be replaced in place.
+    NotInPlace,
+}
+
+#[derive(Debug, Clone, thiserror::Error)]
+pub enum UpdateError {
+    #[error("{0}")]
+    Daemon(DialFailure),
+    #[error(transparent)]
+    Setup(#[from] RemoteSetupError),
+    #[error("cannot read {}: {source}", .path.display())]
+    ReadBinary { path: PathBuf, source: Arc<std::io::Error> },
+    #[error("the host's platform is not known: reconnect first")]
+    UnknownHost,
+}
+
+async fn file_sha256(path: &Path) -> Result<String, UpdateError> {
+    let bytes = tokio::fs::read(path).await.map_err(|source| UpdateError::ReadBinary {
+        path: path.to_owned(),
+        source: Arc::new(source),
+    })?;
+    Ok(crate::fs::sha256_hex(&bytes))
 }
 
 /// All connections (local + remotes), each with its reconnect loop and port forwards.
@@ -290,6 +322,52 @@ impl<D: Dialer> ConnectionManager<D> {
         if let Some(entry) = self.connections.get(id) {
             entry.shared.update(ConnectionMachine::reconnect_now);
         }
+    }
+
+    /// How the daemon of connected `id` compares with the one this app ships.
+    pub fn daemon_update(&self, id: &ConnectionId) -> Result<Fut<Result<DaemonUpdate, UpdateError>>, ClientError> {
+        let daemon = self.client(id)?;
+        let shared = self.entry(id)?.shared.clone();
+        let deps = self.deps.clone();
+        Ok(self.rt.run(async move {
+            let build = deps.dialer.build(&daemon).await.map_err(UpdateError::Daemon)?;
+            let DaemonBuild::Known { binary_sha256, .. } = build else {
+                return Ok(DaemonUpdate::NotInPlace);
+            };
+            let shipped = match shared.read(|machine| machine.target().clone()) {
+                ConnectionTarget::Local => file_sha256(deps.dialer.local_binary()).await?,
+                ConnectionTarget::Remote(_) => {
+                    let host = shared.host().ok_or(UpdateError::UnknownHost)?;
+                    deps.ssh.daemon_binaries.checksum(&host.platform).await?
+                }
+            };
+            Ok(if binary_sha256 == shipped { DaemonUpdate::Current } else { DaemonUpdate::Available })
+        }))
+    }
+
+    /// Replace the daemon of connected `id` in place by the one this app ships: its terminals
+    /// go on. Once this succeeds the connection is lost, and reconnects.
+    pub fn update_daemon(&self, id: &ConnectionId) -> Result<Fut<Result<(), UpdateError>>, ClientError> {
+        let daemon = self.client(id)?;
+        let shared = self.entry(id)?.shared.clone();
+        let deps = self.deps.clone();
+        Ok(self.rt.run(async move {
+            let binary = match shared.read(|machine| machine.target().clone()) {
+                ConnectionTarget::Local => deps.dialer.local_binary().to_string_lossy().into_owned(),
+                ConnectionTarget::Remote(config) => {
+                    let host = shared.host().ok_or(UpdateError::UnknownHost)?;
+                    let connector = SshConnector::new(
+                        deps.spawner.clone(),
+                        SshConnectionConfig::clone(&config),
+                        OutdatedDaemon::Accept,
+                        deps.ssh.daemon_binaries.clone(),
+                        Arc::new(HubSink(shared.clone())),
+                    );
+                    connector.place_daemon(&host).await?
+                }
+            };
+            deps.dialer.upgrade(&daemon, &binary).await.map_err(UpdateError::Daemon)
+        }))
     }
 
     /// Reconnect even though nothing looks wrong (e.g. after the network changed).

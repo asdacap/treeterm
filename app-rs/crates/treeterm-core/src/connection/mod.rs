@@ -63,8 +63,8 @@ mod test_support;
 
 pub use driver::SshEnvironment;
 pub use manager::{
-    ClientError, ConnectionGone, ConnectionManager, ConnectionNotFound, NotRemoteConnection,
-    PortForwardNotFound, Settled, StatusWatch,
+    ClientError, ConnectionGone, ConnectionManager, ConnectionNotFound, DaemonUpdate, NotRemoteConnection,
+    PortForwardNotFound, Settled, StatusWatch, UpdateError,
 };
 pub use types::{
     ConnectPhase, ConnectionError, ConnectionErrorKind, ConnectionId, ConnectionInfo,

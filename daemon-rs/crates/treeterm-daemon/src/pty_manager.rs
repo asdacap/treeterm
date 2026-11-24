@@ -107,6 +107,24 @@ impl PtySession {
     }
 }
 
+/// A PTY as one daemon hands it to the next.
+pub struct HandedPty {
+    pub id: String,
+    /// `None` once killed.
+    pub master: Option<RawFd>,
+    pub child_pid: libc::pid_t,
+    pub cwd: String,
+    pub cols: u16,
+    pub rows: u16,
+    /// [`TerminalState::replay`].
+    pub state: Vec<BufferEvent>,
+    pub recent: Vec<BufferEvent>,
+    pub created_at: i64,
+    pub last_activity: i64,
+    pub exit_code: Option<i32>,
+    pub handle: Option<String>,
+}
+
 #[derive(Clone)]
 pub struct PtyManager {
     sessions: Arc<RwLock<HashMap<String, Arc<Mutex<PtySession>>>>>,
@@ -280,32 +298,19 @@ impl PtyManager {
             }
             (OwnedFd::from_raw_fd(master), pid)
         };
-        let master_fd = master.as_raw_fd();
-
-        // Non-blocking, and close-on-exec so processes the daemon runs later (exec
-        // requests) don't hold this PTY open either.
-        unsafe {
-            let flags = libc::fcntl(master_fd, libc::F_GETFL);
-            libc::fcntl(master_fd, libc::F_SETFL, flags | libc::O_NONBLOCK);
-            let fd_flags = libc::fcntl(master_fd, libc::F_GETFD);
-            libc::fcntl(master_fd, libc::F_SETFD, fd_flags | libc::FD_CLOEXEC);
-        }
-
-        // Register the non-blocking fd with tokio's I/O driver once. Both the
-        // reader loop and PtyManager::write share this registration via Arc —
-        // a second AsyncFd::new on the same fd would fail with EEXIST.
-        let async_fd = Arc::new(
-            AsyncFd::new(FdWrapper(master_fd))
-                .map_err(|e| format!("AsyncFd::new failed: {}", e))?,
-        );
-
-        let (exit_tx, _) = broadcast::channel(4);
-        let (resize_tx, _) = broadcast::channel(16);
+        // Subscribed before the reader starts, to see the shell's first output.
+        let has_startup = startup_command.as_deref().is_some_and(|s| !s.trim().is_empty());
+        let (data_subscribers, startup_rx) = if has_startup {
+            let (tx, rx) = mpsc::channel(256);
+            (vec![tx], Some(rx))
+        } else {
+            (vec![], None)
+        };
 
         let now = chrono_now_millis();
         let session = PtySession {
             id: id.clone(),
-            async_fd: Some(Arc::clone(&async_fd)),
+            async_fd: None,
             master: Some(master),
             child_pid,
             cwd,
@@ -317,50 +322,14 @@ impl PtyManager {
             created_at: now,
             last_activity: now,
             exit_code: None,
-            data_subscribers: vec![],
-            exit_tx: exit_tx.clone(),
-            resize_tx: resize_tx.clone(),
+            data_subscribers,
+            exit_tx: broadcast::channel(4).0,
+            resize_tx: broadcast::channel(16).0,
             reader_handle: None,
-            handle: handle.clone(),
+            handle,
             input_owner: None,
         };
-
-        let session = Arc::new(Mutex::new(session));
-        self.sessions.write().await.insert(id.clone(), Arc::clone(&session));
-        if let Some(h) = &handle {
-            self.handles.write().await.insert(h.clone(), id.clone());
-        }
-
-        // Subscribe for startup command detection
-        let startup_rx = if startup_command.as_deref().map_or(false, |s| !s.trim().is_empty()) {
-            let (tx, rx) = mpsc::channel(256);
-            session.lock().await.data_subscribers.push(tx);
-            Some(rx)
-        } else {
-            None
-        };
-
-        // Spawn background reader task
-        let reader_session = Arc::clone(&session);
-        let reader_id = id.clone();
-        let reader_fd = Arc::clone(&async_fd);
-        let reader_handle = tokio::spawn(async move {
-            if let Err(e) = read_pty_loop(reader_fd, reader_session).await {
-                tracing::debug!(session_id = %reader_id, error = %e, "pty reader ended");
-            }
-        });
-        session.lock().await.reader_handle = Some(reader_handle);
-
-        // Spawn waitpid task
-        let wait_session = Arc::clone(&session);
-        let wait_id = id.clone();
-        tokio::spawn(async move {
-            let (exit_code, signal) = wait_for_exit(child_pid, sigchld).await;
-            tracing::info!(session_id = %wait_id, exit_code, ?signal, "pty child exited");
-            let mut session = wait_session.lock().await;
-            session.exit_code = Some(exit_code);
-            let _ = session.exit_tx.send((exit_code, signal));
-        });
+        self.install(session, sigchld).await?;
 
         // Execute startup command once the shell is ready to accept input.
         // Uses PtyManager::write() instead of raw libc::write() to avoid writing
@@ -380,6 +349,113 @@ impl PtyManager {
 
         tracing::info!(session_id = %id, "pty session created");
         Ok(id)
+    }
+
+    /// Take `session` in: read its PTY, and wait for its process to exit.
+    async fn install(&self, session: PtySession, sigchld: Signal) -> Result<(), String> {
+        let (id, handle, child_pid, running) =
+            (session.id.clone(), session.handle.clone(), session.child_pid, session.exit_code.is_none());
+        let session = Arc::new(Mutex::new(session));
+        start_reader(&session).await?;
+        self.sessions.write().await.insert(id.clone(), Arc::clone(&session));
+        if let Some(h) = handle {
+            self.handles.write().await.insert(h, id.clone());
+        }
+        if running {
+            tokio::spawn(async move {
+                let (exit_code, signal) = wait_for_exit(child_pid, sigchld).await;
+                tracing::info!(session_id = %id, exit_code, ?signal, "pty child exited");
+                let mut session = session.lock().await;
+                session.exit_code = Some(exit_code);
+                let _ = session.exit_tx.send((exit_code, signal));
+            });
+        }
+        Ok(())
+    }
+
+    // ---- handing over to the next daemon ----
+
+    /// Stop reading every PTY, so that what it outputs from now on waits for the next daemon,
+    /// and say what that needs to go on. The masters stay this process's.
+    pub async fn hand_over(&self) -> Vec<HandedPty> {
+        let sessions: Vec<_> = self.sessions.read().await.values().cloned().collect();
+        let mut handed = Vec::with_capacity(sessions.len());
+        for session in sessions {
+            let mut session = session.lock().await;
+            stop_reader(&mut session).await;
+            handed.push(HandedPty {
+                id: session.id.clone(),
+                master: session.master.as_ref().map(AsRawFd::as_raw_fd),
+                child_pid: session.child_pid,
+                cwd: session.cwd.clone(),
+                cols: session.cols,
+                rows: session.rows,
+                state: session.state.replay(),
+                recent: session.raw_buffer.iter().cloned().collect(),
+                created_at: session.created_at,
+                last_activity: session.last_activity,
+                exit_code: session.exit_code,
+                handle: session.handle.clone(),
+            });
+        }
+        handed
+    }
+
+    /// The hand-over failed: read every PTY again.
+    pub async fn take_back(&self) {
+        let sessions: Vec<_> = self.sessions.read().await.values().cloned().collect();
+        for session in sessions {
+            if let Err(error) = start_reader(&session).await {
+                tracing::error!(%error, "a PTY is not read any more");
+            }
+        }
+    }
+
+    /// Go on with a PTY the daemon before this one handed over.
+    pub async fn take_over(&self, handed: HandedPty) -> Result<(), String> {
+        let sigchld = signal(SignalKind::child()).map_err(|e| format!("cannot watch child processes: {e}"))?;
+        let mut state = TerminalState::new(handed.rows, handed.cols);
+        state.restore(&handed.state);
+        let raw_buffer_data_bytes = handed
+            .recent
+            .iter()
+            .map(|event| match event {
+                BufferEvent::Data(data) => data.len(),
+                BufferEvent::Resize { .. } => 0,
+            })
+            .sum();
+        let session = PtySession {
+            id: handed.id,
+            async_fd: None,
+            // SAFETY: the master the daemon before this one left open for it, owned by nobody.
+            master: handed.master.map(|fd| unsafe { OwnedFd::from_raw_fd(fd) }),
+            child_pid: handed.child_pid,
+            cwd: handed.cwd,
+            cols: handed.cols,
+            rows: handed.rows,
+            state,
+            raw_buffer: handed.recent.into(),
+            raw_buffer_data_bytes,
+            created_at: handed.created_at,
+            last_activity: handed.last_activity,
+            exit_code: handed.exit_code,
+            data_subscribers: vec![],
+            exit_tx: broadcast::channel(4).0,
+            resize_tx: broadcast::channel(16).0,
+            reader_handle: None,
+            handle: handed.handle,
+            input_owner: None,
+        };
+        self.install(session, sigchld).await
+    }
+
+    /// How many PTYs were started, so that the next daemon's ids go on from there.
+    pub fn started(&self) -> usize {
+        self.counter.load(Ordering::Relaxed)
+    }
+
+    pub fn set_started(&self, count: usize) {
+        self.counter.store(count, Ordering::Relaxed);
     }
 
     #[cfg(test)]
@@ -807,7 +883,7 @@ fn try_wait(child_pid: libc::pid_t) -> Option<(i32, Option<i32>)> {
             if error.kind() == std::io::ErrorKind::Interrupted {
                 return None;
             }
-            // Reaped already.
+            // Reaped already, by the daemon before this one as it handed over.
             tracing::warn!(child_pid, %error, "a process's exit status is lost");
             Some((-1, None))
         }
@@ -828,6 +904,38 @@ async fn wait_for_exit(child_pid: libc::pid_t, mut sigchld: Signal) -> (i32, Opt
             std::future::pending::<()>().await; // the runtime is ending
         }
     }
+}
+
+/// Read `session`'s PTY, if it has one and is not read yet.
+async fn start_reader(session: &Arc<Mutex<PtySession>>) -> Result<(), String> {
+    let mut locked = session.lock().await;
+    let Some(master) = &locked.master else {
+        return Ok(()); // killed
+    };
+    if locked.async_fd.is_some() {
+        return Ok(());
+    }
+    let master_fd = master.as_raw_fd();
+    // Non-blocking, and close-on-exec so processes the daemon runs later (exec
+    // requests) don't hold this PTY open either.
+    unsafe {
+        let flags = libc::fcntl(master_fd, libc::F_GETFL);
+        libc::fcntl(master_fd, libc::F_SETFL, flags | libc::O_NONBLOCK);
+        let fd_flags = libc::fcntl(master_fd, libc::F_GETFD);
+        libc::fcntl(master_fd, libc::F_SETFD, fd_flags | libc::FD_CLOEXEC);
+    }
+    // Register the non-blocking fd with tokio's I/O driver once. Both the
+    // reader loop and PtyManager::write share this registration via Arc —
+    // a second registration of the same fd would fail with EEXIST.
+    let async_fd = Arc::new(AsyncFd::new(FdWrapper(master_fd)).map_err(|e| format!("AsyncFd::new failed: {e}"))?);
+    locked.async_fd = Some(Arc::clone(&async_fd));
+    let (reader_session, reader_id) = (Arc::clone(session), locked.id.clone());
+    locked.reader_handle = Some(tokio::spawn(async move {
+        if let Err(e) = read_pty_loop(async_fd, reader_session).await {
+            tracing::debug!(session_id = %reader_id, error = %e, "pty reader ended");
+        }
+    }));
+    Ok(())
 }
 
 /// Stop reading a PTY. abort() only schedules cancellation; the task (and its AsyncFd) may
@@ -1396,6 +1504,84 @@ mod tests {
         running.kill().unwrap();
         let sigchld = signal(SignalKind::child()).unwrap();
         assert_eq!(wait_for_exit(running.id() as libc::pid_t, sigchld).await, (-1, Some(libc::SIGKILL)));
+    }
+
+    #[tokio::test]
+    async fn a_handed_over_pty_goes_on() {
+        let first = PtyManager::new();
+        let env = HashMap::from([("PS1".to_owned(), "$ ".to_owned())]);
+        let id = first.create_pty("/tmp".into(), env, 90, 30, None, Some("h1".into())).await.unwrap();
+        let (_, mut rx) = first.subscribe_with_initial_state(&id).await.unwrap();
+        first.write(&id, b"KEPT=forty-two; echo first-$((40+2))\n").await.unwrap();
+        wait_for(&mut rx, "first-42").await;
+
+        let mut handed = first.hand_over().await;
+        assert_eq!(handed.len(), 1);
+        // Nothing reads it now, and it goes on for the first daemon if that has to.
+        assert!(first.write(&id, b"x").await.is_err());
+        first.take_back().await;
+        first.take_back().await; // once is enough
+        first.write(&id, b"echo second-$((40+2))\n").await.unwrap();
+        wait_for(&mut rx, "second-42").await;
+
+        // The next daemon has the same descriptors; here it gets copies.
+        handed = first.hand_over().await;
+        let mut pty = handed.remove(0);
+        // SAFETY: duplicates a descriptor the first manager keeps open.
+        pty.master = pty.master.map(|fd| unsafe { libc::dup(fd) });
+        let second = PtyManager::new();
+        second.set_started(first.started());
+        second.take_over(pty).await.unwrap();
+        assert_eq!(second.started(), 1);
+        let (events, mut rx) = second.subscribe_with_initial_state(&id).await.unwrap();
+        let seen = String::from_utf8_lossy(&data(&events)).into_owned();
+        assert!(seen.contains("first-42") && seen.contains("second-42"), "{seen:?}");
+        assert!(matches!(events[0], BufferEvent::Resize { cols: 90, rows: 30 }));
+        second.write(&id, b"echo third-$KEPT\n").await.unwrap();
+        wait_for(&mut rx, "third-forty-two").await;
+        // Its handle still finds it.
+        let same = second.create_pty("/tmp".into(), HashMap::new(), 80, 24, None, Some("h1".into())).await.unwrap();
+        assert_eq!(same, id);
+        second.kill(&id).await;
+        first.kill(&id).await;
+    }
+
+    #[tokio::test]
+    async fn an_exited_pty_is_handed_over_as_exited() {
+        let mgr = PtyManager::new();
+        let handed = HandedPty {
+            id: "pty-1-1".into(),
+            master: None,
+            child_pid: 0,
+            cwd: "/tmp".into(),
+            cols: 80,
+            rows: 24,
+            state: vec![],
+            recent: vec![BufferEvent::Data(b"bye".to_vec()), BufferEvent::Resize { cols: 1, rows: 1 }],
+            created_at: 1,
+            last_activity: 2,
+            exit_code: Some(7),
+            handle: None,
+        };
+        mgr.take_over(handed).await.unwrap();
+        assert_eq!(mgr.get_exit_code("pty-1-1").await.unwrap(), Some(7));
+        let (events, _) = mgr.subscribe_with_initial_state("pty-1-1").await.unwrap();
+        assert!(data(&events).ends_with(b"bye"));
+        let handed = mgr.hand_over().await;
+        assert_eq!((handed[0].exit_code, handed[0].master), (Some(7), None));
+        mgr.take_back().await;
+    }
+
+    async fn wait_for(rx: &mut mpsc::Receiver<Vec<u8>>, text: &str) {
+        let mut seen = String::new();
+        let found = async {
+            while !seen.contains(text) {
+                seen.push_str(&String::from_utf8_lossy(&rx.recv().await.expect("the PTY is read")));
+            }
+        };
+        if tokio::time::timeout(std::time::Duration::from_secs(20), found).await.is_err() {
+            panic!("no {text:?} in {seen:?}");
+        }
     }
 
     #[tokio::test]

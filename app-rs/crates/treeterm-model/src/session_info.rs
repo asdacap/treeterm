@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use futures::StreamExt as _;
-use gpui_kit::{App, Context, Entity, Task, WeakEntity};
+use gpui_kit::{App, Context, Entity, Subscription, Task, WeakEntity};
 use treeterm_core::connection::{
     ConnectPhase, ConnectionId, ConnectionTarget, LogEvent, OutputKind, Persistence, PortForwardConfig,
     PortForwardId, PortForwardInfo,
@@ -13,6 +13,7 @@ use treeterm_core::connection::{
 use treeterm_core::settings::PortForwardSpec;
 
 use crate::app_store::{AppStore, ConnState};
+use crate::daemon_update::UpdateState;
 
 /// Lines kept per log.
 const MAX_LINES: usize = 2000;
@@ -21,6 +22,7 @@ const FORWARD_POLL: Duration = Duration::from_millis(500);
 
 pub struct SessionInfo {
     id: ConnectionId,
+    _update: Option<Subscription>,
     app: WeakEntity<AppStore>,
     logs: HashMap<OutputKind, Vec<String>>,
     /// Follows each log of the connection's current manager entry ([`Self::follow`]).
@@ -104,9 +106,12 @@ impl SessionInfo {
                 executor.timer(FORWARD_POLL).await;
             }
         });
+        let update = app.read(cx).session_slot(&id).map(|slot| slot.update().clone());
+        let _update = update.map(|update| cx.observe(&update, |_, _, cx| cx.notify()));
         let mut info = Self {
             id,
             app: app.downgrade(),
+            _update,
             logs: HashMap::new(),
             log_tasks: HashMap::new(),
             forwards: Vec::new(),
@@ -160,6 +165,19 @@ impl SessionInfo {
     }
 
     /// The Info tab: session id, how the connection is made, and its status.
+    /// Whether the connection's daemon is the build this app ships.
+    pub fn daemon_update(&self, cx: &App) -> UpdateState {
+        let app = self.app.upgrade();
+        let state = app.as_ref().and_then(|app| app.read(cx).session_slot(&self.id));
+        state.map_or(UpdateState::Unknown, |slot| slot.update().read(cx).state().clone())
+    }
+
+    pub fn update_daemon(&self, cx: &mut App) {
+        if let Some(app) = self.app.upgrade() {
+            app.update(cx, |app, cx| app.update_daemon(&self.id, cx));
+        }
+    }
+
     pub fn info_lines(&self, cx: &App) -> Vec<String> {
         let Some(app) = self.app.upgrade() else {
             return Vec::new();

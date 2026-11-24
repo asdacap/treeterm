@@ -17,6 +17,7 @@ use super::fake::{FakeProcess, FakeResponse, FakeSpawner};
 use super::process::ProcessCommand;
 use super::ssh::{DaemonBinaries, RemotePlatform};
 use super::types::{ConnectionId, DialFailure, WatchFailure};
+use crate::daemon::DaemonBuild;
 use super::{ConnectionInfo, ConnectionManager, OutdatedDaemon, SshEnvironment};
 use crate::rt::Rt;
 use crate::settings::{ConnectionLabel, Extra, IdentityFile, SshConnectionConfig};
@@ -51,7 +52,6 @@ pub(crate) enum WatchStart {
     Fail(WatchFailure),
 }
 
-#[derive(Default)]
 struct DialerState {
     serial: u32,
     dials: Vec<PathBuf>,
@@ -63,6 +63,27 @@ struct DialerState {
     watch_starts: VecDeque<WatchStart>,
     /// `connection_lost` calls, in order.
     losses: Vec<(FakeDaemon, ConnectionId)>,
+    /// What every daemon says it is, or why it does not answer.
+    build: Result<DaemonBuild, String>,
+    upgrades: Vec<(FakeDaemon, String)>,
+    upgrade_result: Result<(), String>,
+}
+
+impl Default for DialerState {
+    fn default() -> Self {
+        Self {
+            serial: 0,
+            dials: Vec::new(),
+            plans: VecDeque::new(),
+            always_fail: None,
+            watches: Vec::new(),
+            watch_starts: VecDeque::new(),
+            losses: Vec::new(),
+            build: Ok(DaemonBuild::BeforeGenerations),
+            upgrades: Vec::new(),
+            upgrade_result: Ok(()),
+        }
+    }
 }
 
 pub(crate) const LOCAL_SOCKET: &str = "/fake/local.sock";
@@ -70,11 +91,26 @@ pub(crate) const LOCAL_SOCKET: &str = "/fake/local.sock";
 #[derive(Clone, Default)]
 pub(crate) struct FakeDialer {
     state: Arc<Mutex<DialerState>>,
+    /// Set before the manager gets its clone.
+    pub(crate) local_binary: PathBuf,
 }
 
 impl FakeDialer {
     fn state(&self) -> std::sync::MutexGuard<'_, DialerState> {
         self.state.lock().unwrap()
+    }
+
+    pub(crate) fn set_build(&self, build: Result<DaemonBuild, String>) {
+        self.state().build = build;
+    }
+
+    pub(crate) fn set_upgrade_result(&self, result: Result<(), String>) {
+        self.state().upgrade_result = result;
+    }
+
+    /// `upgrade` calls, in order.
+    pub(crate) fn upgrades(&self) -> Vec<(FakeDaemon, String)> {
+        self.state().upgrades.clone()
     }
 
     /// The next dial fails with `message`.
@@ -220,6 +256,22 @@ impl Dialer for FakeDialer {
         rx.boxed()
     }
 
+    fn build(&self, _daemon: &FakeDaemon) -> BoxFuture<'static, Result<DaemonBuild, DialFailure>> {
+        let build = self.state().build.clone();
+        async move { build.map_err(|message| DialFailure::new(FakeDialError(message))) }.boxed()
+    }
+
+    fn upgrade(&self, daemon: &FakeDaemon, binary_path: &str) -> BoxFuture<'static, Result<(), DialFailure>> {
+        let mut state = self.state();
+        state.upgrades.push((daemon.clone(), binary_path.to_owned()));
+        let result = state.upgrade_result.clone();
+        async move { result.map_err(|message| DialFailure::new(FakeDialError(message))) }.boxed()
+    }
+
+    fn local_binary(&self) -> &Path {
+        &self.local_binary
+    }
+
     fn connection_lost(&self, daemon: &FakeDaemon, connection: &ConnectionId) {
         self.state()
             .losses
@@ -349,6 +401,11 @@ pub(crate) fn remote_id() -> ConnectionId {
 impl Harness {
     /// Must be created on the (paused) test runtime.
     pub(crate) fn new() -> Self {
+        Self::shipping(PathBuf::from("/fake/treeterm-daemon"))
+    }
+
+    /// An app that ships `local_binary` as the local daemon.
+    fn shipping(local_binary: PathBuf) -> Self {
         let dir = tempfile::Builder::new()
             .prefix("tt")
             .tempdir_in("/tmp")
@@ -357,7 +414,7 @@ impl Harness {
         let host = FakeHost::default();
         let responder_host = host.clone();
         let spawner = FakeSpawner::with_responder(move |command| responder_host.respond(command));
-        let dialer = FakeDialer::default();
+        let dialer = FakeDialer { local_binary, ..FakeDialer::default() };
         let ssh = SshEnvironment {
             daemon_binaries: DaemonBinaries::with_local_platform(
                 dir.path().to_owned(),
@@ -386,6 +443,13 @@ impl Harness {
     /// A harness with one connected local connection (the TS suite's `beforeEach`).
     pub(crate) async fn with_local() -> (Self, ConnectionId) {
         let mut harness = Self::new();
+        let info = harness.manager.connect_local().await.unwrap();
+        (harness, info.id)
+    }
+
+    /// [`Self::with_local`], shipping `binary` as the local daemon.
+    pub(crate) async fn with_local_binary(binary: PathBuf) -> (Self, ConnectionId) {
+        let mut harness = Self::shipping(binary);
         let info = harness.manager.connect_local().await.unwrap();
         (harness, info.id)
     }

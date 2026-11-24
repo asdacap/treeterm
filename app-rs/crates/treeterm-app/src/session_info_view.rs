@@ -200,7 +200,40 @@ impl SessionInfoView {
         for line in self.info.read(cx).info_lines(cx) {
             list = list.child(div().child(line));
         }
-        list.into_any_element()
+        list.child(self.daemon_update(cx)).into_any_element()
+    }
+
+    /// Whether the daemon is this app's build, with a button to make it so.
+    fn daemon_update(&self, cx: &mut Context<Self>) -> AnyElement {
+        use treeterm_model::daemon_update::UpdateState;
+        let c = colors(cx);
+        let (secondary, accent) = (c.text_secondary, c.accent);
+        let state = self.info.read(cx).daemon_update(cx);
+        let line = div().child(state.line()).when(matches!(state, UpdateState::UpdateFailed(_)), |line| {
+            line.text_color(rgb(RED))
+        });
+        let button = state.can_update().then(|| {
+            h_flex()
+                .flex_wrap()
+                .gap(px(10.))
+                .child(
+                    pane_button("daemon-update", "Update daemon", false, accent)
+                        .on_click(cx.listener(|view, _, _, cx| view.info.update(cx, |info, cx| info.update_daemon(cx)))),
+                )
+                .child(div().text_size(px(12.)).text_color(secondary).child("Its terminals keep running."))
+        });
+        v_flex()
+            .gap(px(8.))
+            .child(
+                h_flex()
+                    .gap(px(8.))
+                    .when(matches!(state, UpdateState::Updating | UpdateState::Checking), |row| {
+                        row.child(Spinner::new().with_size(px(14.)).color(secondary))
+                    })
+                    .child(line),
+            )
+            .children(button)
+            .into_any_element()
     }
 
     fn log_view(&mut self, kind: OutputKind, cx: &mut Context<Self>) -> AnyElement {

@@ -657,12 +657,42 @@ mod bootstrap_remote_daemon {
             .unwrap();
         assert_eq!(
             result,
-            BootstrapResult::HashMismatch {
+            BootstrapResult::OtherBuild {
+                socket_path: "/tmp/treeterm-1000/daemon.sock".to_owned(),
                 local_hash: binary_hash(),
                 remote_hash: "remotehash999".to_owned()
             }
         );
         assert_eq!(harness.spawner.processes().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn places_a_build_beside_the_running_one_and_moves_it_over() {
+        let harness = Harness::new();
+        harness.spawner.respond(exits_with(
+            "TREETERM_OS:Linux\nTREETERM_ARCH:x86_64\nTREETERM_HOME:/home/testuser\nTREETERM_REMOTE_HASH:remotehash999\nTREETERM_SOCKET:/tmp/treeterm-1000/daemon.sock\n",
+        ));
+        let connector = harness.connector(OutdatedDaemon::Accept);
+        assert_eq!(connector.host(), None);
+        connector.bootstrap().await.unwrap();
+        let host = connector.host().unwrap().clone();
+        assert_eq!((host.platform.target().as_str(), host.home.as_str()), ("x86_64-linux", "/home/testuser"));
+
+        assert_eq!(connector.place_daemon(&host).await.unwrap(), "/home/testuser/.treeterm/treeterm-daemon");
+        let commands: Vec<ProcessCommand> =
+            harness.spawner.processes().iter().map(|process| process.command().clone()).collect();
+        assert_eq!(commands[1].program, "scp");
+        assert!(last_arg(&commands[1]).ends_with(":/home/testuser/.treeterm/treeterm-daemon.next"));
+        assert_eq!(
+            last_arg(&commands[2]),
+            "chmod +x '/home/testuser/.treeterm/treeterm-daemon.next' && mv -f '/home/testuser/.treeterm/treeterm-daemon.next' '/home/testuser/.treeterm/treeterm-daemon'"
+        );
+
+        let homeless = RemoteHost { home: String::new(), ..host };
+        assert_eq!(
+            connector.place_daemon(&homeless).await.unwrap_err().to_string(),
+            "Could not detect remote home directory"
+        );
     }
 
     #[tokio::test]

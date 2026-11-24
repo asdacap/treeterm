@@ -149,6 +149,22 @@ async fn ensure_running_leaves_a_daemon_that_does_not_answer_alone() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_daemon_tells_its_protocol_and_one_inside_a_program_is_not_replaced() {
+    use treeterm_core::daemon::DaemonBuild;
+    let daemon = TestDaemon::start();
+    let conn = DaemonConnection::open(&rt(), daemon.socket_path()).await.unwrap().unwrap();
+    let build = conn.daemon_build().await.unwrap().unwrap();
+    assert_eq!(
+        build,
+        DaemonBuild::Known { generation: treeterm_proto::PROTOCOL_GENERATION, binary_sha256: String::new() }
+    );
+    assert!(build.is_compatible());
+    assert!(!DaemonBuild::BeforeGenerations.is_compatible());
+    let refused = conn.upgrade_daemon("/usr/bin/true").await.unwrap().unwrap_err();
+    assert!(refused.to_string().contains("inside another program"), "{refused}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_pty_in_a_missing_directory_is_refused() {
     let daemon = TestDaemon::start();
     let conn = DaemonConnection::open(&rt(), daemon.socket_path()).await.unwrap().unwrap();

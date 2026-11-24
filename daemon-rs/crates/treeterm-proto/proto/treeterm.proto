@@ -393,6 +393,23 @@ message WriteFileResponse {
 }
 
 // ============================================
+// Daemon Control Messages
+// ============================================
+
+message DaemonInfo {
+  // Raised when clients of an older generation could not work with the daemon, or it with
+  // them. A daemon of another build but the same generation is fine to use.
+  uint32 protocol_generation = 1;
+  // Lowercase-hex SHA-256 of the binary the daemon runs, which the one on disk may have
+  // replaced since. Empty for a daemon inside another program.
+  string binary_sha256 = 2;
+}
+
+message UpgradeRequest {
+  string binary_path = 1;  // Absolute, on the daemon's host
+}
+
+// ============================================
 // Service Definition
 // ============================================
 
@@ -419,6 +436,12 @@ service TreeTermDaemon {
 
   // Daemon Control
   rpc Shutdown(Empty) returns (Empty);
+  // Daemons older than protocol generation 1 answer UNIMPLEMENTED.
+  rpc GetDaemonInfo(Empty) returns (DaemonInfo);
+  // Replace the running daemon by another build of it, in place: its terminals, session and
+  // process id stay. Every connection is dropped. Refused, changing nothing, when that build
+  // cannot go on from here or commands (ExecStream) keep running.
+  rpc Upgrade(UpgradeRequest) returns (Empty);
 
   // Filesystem Operations
   rpc ReadDirectory(ReadDirectoryRequest) returns (ReadDirectoryResponse);

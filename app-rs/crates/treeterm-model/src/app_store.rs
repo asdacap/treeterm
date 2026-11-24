@@ -34,6 +34,7 @@ use treeterm_core::settings::SshConnectionConfig;
 use treeterm_core::wire::workspace_file::WorktreeSettings;
 
 use crate::session_store::{ConnectionStatus as SessionConnection, Restore, SessionEvent, SessionState, SessionStore};
+use crate::daemon_update::DaemonUpdateModel;
 use crate::settings_store::SettingsStore;
 use crate::tool_tabs::ssh_upload::UploadTabs;
 use crate::traffic::ConnectionTraffic;
@@ -63,6 +64,8 @@ pub struct SessionSlot {
     /// The connection's download meters: they outlive its generations, and a failed
     /// connection replaced by a new connect keeps them.
     traffic: Entity<ConnectionTraffic>,
+    /// Whether its daemon is the build this app ships.
+    update: Entity<DaemonUpdateModel>,
     _events: Option<Subscription>,
 }
 
@@ -99,6 +102,10 @@ enum Previous {
 }
 
 impl SessionSlot {
+    pub fn update(&self) -> &Entity<DaemonUpdateModel> {
+        &self.update
+    }
+
     /// "LOCAL", or the ssh label / `user@host`.
     pub fn name(&self) -> String {
         crate::session_names::default_name(&self.target)
@@ -280,8 +287,19 @@ impl AppStore {
             previous: Previous::Nothing,
             landing: Landing::Stay,
             traffic: cx.new(ConnectionTraffic::new),
+            update: cx.new(|_| DaemonUpdateModel::default()),
             _events: None,
         });
+    }
+
+    /// Replace the connection's daemon in place by the build this app ships.
+    pub fn update_daemon(&self, id: &ConnectionId, cx: &mut Context<Self>) {
+        let Some(slot) = self.sessions.get(id) else { return };
+        match self.manager.update_daemon(id) {
+            Ok(update) => slot.update.update(cx, |model, cx| model.start(update, cx)),
+            // Only offered while connected.
+            Err(error) => tracing::warn!(%id, %error, "daemon not updated"),
+        }
     }
 
     /// Connections in sidebar order (local first, then remotes as connected).
@@ -469,6 +487,11 @@ impl AppStore {
             ConnectionStatus::Connecting { phase } => slot.state = ConnState::Connecting(phase),
             ConnectionStatus::Connected { daemon } => {
                 tracing::info!(%id, "connected");
+                match self.manager.daemon_update(&id) {
+                    Ok(check) => slot.update.update(cx, |update, cx| update.connected(check, cx)),
+                    // Already lost again.
+                    Err(error) => tracing::debug!(%id, %error, "daemon build not checked"),
+                }
                 let received = daemon.received().clone();
                 slot.traffic.update(cx, |traffic, cx| traffic.attach_generation(received, cx));
                 match std::mem::replace(&mut slot.previous, Previous::Nothing) {

@@ -7,9 +7,9 @@ use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use futures::{FutureExt, StreamExt};
 
-use crate::daemon::DaemonConnection;
+use crate::daemon::{ApiError, DaemonBuild, DaemonConnection};
 use crate::local_daemon::{LocalDaemonSpec, ensure_running};
-use crate::rt::Rt;
+use crate::rt::{Fut, Rt};
 
 use super::types::{ConnectionId, DialFailure, WatchFailure};
 
@@ -33,9 +33,27 @@ pub trait Dialer: Send + Sync + 'static {
         listener_id: &str,
     ) -> BoxStream<'static, Result<(), WatchFailure>>;
 
+    /// Which build of the daemon `daemon` is.
+    fn build(&self, daemon: &Self::Daemon) -> BoxFuture<'static, Result<DaemonBuild, DialFailure>>;
+
+    /// Replace `daemon` in place by the build at `binary_path` on its host.
+    fn upgrade(&self, daemon: &Self::Daemon, binary_path: &str) -> BoxFuture<'static, Result<(), DialFailure>>;
+
+    /// The daemon this app would start on this machine.
+    fn local_binary(&self) -> &Path;
+
     /// `connection` lost `daemon` (it went from connected to reconnecting): fail the
     /// commands still running on it.
     fn connection_lost(&self, daemon: &Self::Daemon, connection: &ConnectionId);
+}
+
+fn flat<T: Send + 'static>(call: Fut<Result<T, ApiError>>) -> BoxFuture<'static, Result<T, DialFailure>> {
+    call.map(|result| match result {
+        Ok(Ok(value)) => Ok(value),
+        Ok(Err(error)) => Err(DialFailure::new(error)),
+        Err(lost) => Err(DialFailure::new(lost)),
+    })
+    .boxed()
 }
 
 /// The daemon over gRPC: [`ensure_running`] + [`DaemonConnection::connect`] locally,
@@ -89,6 +107,18 @@ impl Dialer for GrpcDialer {
                     .map_err(|error| WatchFailure::from_api_error(&error))
             })
             .boxed()
+    }
+
+    fn build(&self, daemon: &DaemonConnection) -> BoxFuture<'static, Result<DaemonBuild, DialFailure>> {
+        flat(daemon.daemon_build())
+    }
+
+    fn upgrade(&self, daemon: &DaemonConnection, binary_path: &str) -> BoxFuture<'static, Result<(), DialFailure>> {
+        flat(daemon.upgrade_daemon(binary_path))
+    }
+
+    fn local_binary(&self) -> &Path {
+        &self.local.binary
     }
 
     fn connection_lost(&self, daemon: &DaemonConnection, connection: &ConnectionId) {

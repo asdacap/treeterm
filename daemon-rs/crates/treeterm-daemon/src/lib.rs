@@ -10,6 +10,7 @@ mod exec_manager;
 pub mod file_watcher;
 pub mod filesystem;
 mod grpc_server;
+pub mod handoff;
 pub mod paths;
 pub mod process;
 pub mod pty_manager;
@@ -55,7 +56,7 @@ pub async fn serve(
     serve_session(store, UnixListenerStream::new(listener), Process::Embedded, shutdown).await
 }
 
-/// [`serve`], for a session store, and what its connections come from.
+/// [`serve`], for a session that may be another daemon's handed over.
 pub async fn serve_session(
     session_store: SessionStore,
     connections: impl Stream<Item = std::io::Result<UnixStream>>,

@@ -1,5 +1,7 @@
 //! Where a daemon runs: in a process of its own, or inside another program (a test).
 
+use std::os::fd::AsRawFd;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -10,6 +12,9 @@ use tokio_stream::Stream;
 use tokio_stream::wrappers::ReceiverStream;
 
 use crate::claim::Claim;
+use crate::filesystem::sha256_hex;
+use crate::handoff::{Handed, Pty};
+use crate::session_store::SessionStore;
 
 /// How often the socket's file is looked for.
 const SOCKET_CHECK: Duration = Duration::from_secs(2);
@@ -20,16 +25,20 @@ pub enum Process {
     Own(Arc<OwnProcess>),
 }
 
-/// The daemon's own process.
+/// The daemon's own process, which another build can take over ([`crate::handoff`]).
 pub struct OwnProcess {
     claim: Mutex<Claim>,
+    /// The SHA-256 of the binary it runs, as it was when the process started.
+    pub binary_sha256: String,
+    /// Where the state goes while it is handed over.
+    pub state_dir: PathBuf,
     /// No more connections: the daemon is ending.
     stopped: Notify,
 }
 
 impl OwnProcess {
-    pub fn new(claim: Claim) -> Self {
-        Self { claim: Mutex::new(claim), stopped: Notify::new() }
+    pub fn new(claim: Claim, state_dir: PathBuf) -> std::io::Result<Self> {
+        Ok(Self { claim: Mutex::new(claim), binary_sha256: sha256_of(&std::env::current_exe()?)?, state_dir, stopped: Notify::new() })
     }
 
     /// Give the socket up, before the terminals end: they may take a while, and another daemon
@@ -38,6 +47,27 @@ impl OwnProcess {
         self.stopped.notify_one();
         if let Err(error) = self.claim().release() {
             tracing::warn!(%error, "the socket is left behind");
+        }
+    }
+
+    /// What the next daemon needs to go on from here. PTYs are not read from now on
+    /// ([`crate::pty_manager::PtyManager::take_back`]).
+    pub async fn hand_over(&self, store: &SessionStore) -> Handed {
+        let ptys = store.pty_manager();
+        let handed = ptys.hand_over().await;
+        let session = store.session().await;
+        let claim = self.claim();
+        Handed {
+            ptys: handed.into_iter().map(Pty::from_pty).collect(),
+            session: Some(session),
+            ptys_started: ptys.started() as u64,
+            listener: claim.listener.as_raw_fd(),
+            lock: claim.lock.as_raw_fd(),
+            socket_path: claim.path.to_string_lossy().into_owned(),
+            socket_device: claim.identity.device,
+            socket_inode: claim.identity.inode,
+            socket_changed: claim.identity.changed,
+            socket_changed_nanos: claim.identity.changed_nanos,
         }
     }
 
@@ -98,6 +128,31 @@ impl OwnProcess {
     }
 }
 
+fn sha256_of(path: &Path) -> std::io::Result<String> {
+    Ok(sha256_hex(&std::fs::read(path)?))
+}
+
+/// Go on from what the daemon before this one handed over: its session, with its PTYs.
+pub async fn take_over(handed: Handed, workspaces_dir: PathBuf) -> Result<SessionStore, String> {
+    let session = handed.session.ok_or("no session")?;
+    let store = SessionStore::restore(session, workspaces_dir);
+    let ptys = store.pty_manager();
+    ptys.set_started(usize::try_from(handed.ptys_started).map_err(|error| error.to_string())?);
+    for pty in handed.ptys {
+        let id = pty.id.clone();
+        // One that cannot be taken over must not cost the others.
+        let taken = match pty.into_pty() {
+            Ok(pty) => ptys.take_over(pty).await,
+            Err(error) => Err(error),
+        };
+        match taken {
+            Ok(()) => tracing::info!(session_id = %id, "pty session taken over"),
+            Err(error) => tracing::error!(session_id = %id, %error, "pty session lost"),
+        }
+    }
+    Ok(store)
+}
+
 /// Resolves with the signal that asks the process to end. A hang-up does not: the daemon
 /// outlives the terminal or ssh session it was started from.
 pub async fn stop_signal() -> std::io::Result<&'static str> {
@@ -127,6 +182,45 @@ pub fn launcher() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pty_manager::BufferEvent;
+    use treeterm_proto::treeterm::{Session, SessionLock, WorkspaceRef};
+
+    #[tokio::test]
+    async fn a_session_goes_on_without_the_lock_and_without_what_cannot() {
+        let session = Session {
+            id: "session-1".into(),
+            version: 9,
+            lock: Some(SessionLock { acquired_at: 1, expires_at: i64::MAX }),
+            workspace_refs: vec![WorkspaceRef { id: "w".into(), path: "/w".into() }],
+            workspace_data_dir: "/old".into(),
+            ..Session::default()
+        };
+        let pty = |id: &str, cols: u32| Pty {
+            id: id.into(),
+            cols,
+            rows: 24,
+            exit_code: Some(0),
+            recent: vec![],
+            ..Pty::default()
+        };
+        let handed = Handed {
+            session: Some(session),
+            ptys: vec![pty("lost", 70_000), pty("kept", 80)],
+            ptys_started: 12,
+            ..Handed::default()
+        };
+        let store = take_over(handed, "/new".into()).await.unwrap();
+        let session = store.session().await;
+        assert_eq!((session.id.as_str(), session.version, session.lock), ("session-1", 9, None));
+        assert_eq!((session.workspace_data_dir.as_str(), session.workspace_refs.len()), ("/new", 1));
+        let ids: Vec<String> = store.pty_manager().list_sessions().await.into_iter().map(|s| s.id).collect();
+        assert_eq!(ids, ["kept"]);
+        assert_eq!(store.pty_manager().started(), 12);
+        // Not read: it has no PTY any more.
+        let (events, _) = store.pty_manager().subscribe_with_initial_state("kept").await.unwrap();
+        assert!(matches!(events[0], BufferEvent::Resize { .. }));
+        assert!(take_over(Handed::default(), "/new".into()).await.is_err());
+    }
 
     #[test]
     fn the_launcher_is_named() {

@@ -9,6 +9,8 @@ use std::time::Duration;
 
 use futures::StreamExt;
 
+use treeterm_proto::PROTOCOL_GENERATION;
+
 use super::*;
 use crate::connection::fake::FakeResponse;
 use crate::connection::machine::HEARTBEAT_TIMEOUT;
@@ -501,9 +503,83 @@ mod connect_remote {
                 .to_string()
                 .ends_with("The remote daemon is outdated. Refresh it to re-upload (drops running processes), or connect anyway.")
         );
-        // No tunnel and no gRPC client for a mismatch.
-        assert!(harness.spawned(SpawnKind::Tunnel).is_empty());
-        assert_eq!(harness.dialer.dials().len(), dials);
+        // Its daemon was asked what it is, and is from before they could say; the tunnel and
+        // the connection for that are gone.
+        assert_eq!(harness.dialer.dials().len(), dials + 1);
+        assert!(harness.latest(SpawnKind::Tunnel).is_killed());
+    }
+
+    fn known(generation: u32, binary_sha256: &str) -> Result<DaemonBuild, String> {
+        Ok(DaemonBuild::Known { generation, binary_sha256: binary_sha256.to_owned() })
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn another_build_of_the_same_protocol_is_used() {
+        let (mut harness, _) = Harness::with_local().await;
+        harness.host.set_remote_hash("remotehash9999");
+        harness.dialer.set_build(known(PROTOCOL_GENERATION, "remotehash9999"));
+        assert_eq!(kind(&harness.connect_remote().await), StatusKind::Connected);
+        harness.manager.disconnect(&remote_id());
+
+        harness.dialer.set_build(known(PROTOCOL_GENERATION + 1, "remotehash9999"));
+        let info = harness.connect_remote().await;
+        assert_eq!(info.status.error().unwrap().kind(), ConnectionErrorKind::DaemonHashMismatch);
+        harness.manager.disconnect(&remote_id());
+
+        harness.dialer.set_build(Err("cannot say".to_owned()));
+        let info = harness.connect_remote().await;
+        let error = info.status.error().unwrap();
+        assert_eq!(error.kind(), ConnectionErrorKind::Generic);
+        assert!(error.to_string().contains("cannot say"), "{error}");
+    }
+
+    async fn update(harness: &Harness, id: &ConnectionId) -> Result<DaemonUpdate, String> {
+        harness.manager.daemon_update(id).unwrap().await.unwrap().map_err(|error| error.to_string())
+    }
+
+    async fn run_update(harness: &Harness, id: &ConnectionId) -> Result<(), String> {
+        harness.manager.update_daemon(id).unwrap().await.unwrap().map_err(|error| error.to_string())
+    }
+
+    #[tokio::test]
+    async fn a_remote_daemon_is_replaced_in_place_by_an_uploaded_build() {
+        let (mut harness, _) = Harness::with_local().await;
+        harness.connect_remote().await;
+        assert_eq!(update(&harness, &remote_id()).await, Ok(DaemonUpdate::NotInPlace));
+        harness.dialer.set_build(known(PROTOCOL_GENERATION, &binary_hash()));
+        assert_eq!(update(&harness, &remote_id()).await, Ok(DaemonUpdate::Current));
+        harness.dialer.set_build(known(PROTOCOL_GENERATION, "another"));
+        assert_eq!(update(&harness, &remote_id()).await, Ok(DaemonUpdate::Available));
+
+        let scps = harness.spawned(SpawnKind::Scp).len();
+        assert_eq!(run_update(&harness, &remote_id()).await, Ok(()));
+        assert_eq!(harness.spawned(SpawnKind::Scp).len(), scps + 1);
+        let upgrades = harness.dialer.upgrades();
+        assert_eq!(upgrades.len(), 1);
+        assert!(upgrades[0].1.ends_with("/.treeterm/treeterm-daemon"), "{}", upgrades[0].1);
+
+        harness.dialer.set_upgrade_result(Err("commands run".to_owned()));
+        assert_eq!(run_update(&harness, &remote_id()).await, Err("commands run".to_owned()));
+        harness.dialer.set_build(Err("gone".to_owned()));
+        assert_eq!(update(&harness, &remote_id()).await, Err("gone".to_owned()));
+        assert!(harness.manager.daemon_update(&ConnectionId::new("none")).is_err());
+        assert!(harness.manager.update_daemon(&ConnectionId::new("none")).is_err());
+    }
+
+    #[tokio::test]
+    async fn the_local_daemon_is_replaced_by_the_binary_the_app_ships() {
+        let dir = tempfile::tempdir().unwrap();
+        let binary = dir.path().join("treeterm-daemon");
+        let (harness, id) = Harness::with_local_binary(binary.clone()).await;
+        harness.dialer.set_build(known(PROTOCOL_GENERATION, &crate::fs::sha256_hex(b"a build")));
+        let missing = update(&harness, &id).await.unwrap_err();
+        assert!(missing.contains("cannot read"), "{missing}");
+        std::fs::write(&binary, "a build").unwrap();
+        assert_eq!(update(&harness, &id).await, Ok(DaemonUpdate::Current));
+        std::fs::write(&binary, "the next build").unwrap();
+        assert_eq!(update(&harness, &id).await, Ok(DaemonUpdate::Available));
+        assert_eq!(run_update(&harness, &id).await, Ok(()));
+        assert_eq!(harness.dialer.upgrades()[0].1, binary.to_string_lossy());
     }
 
     #[tokio::test(start_paused = true)]

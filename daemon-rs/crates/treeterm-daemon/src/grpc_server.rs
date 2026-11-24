@@ -2,19 +2,24 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use tokio::sync::{broadcast, mpsc, Notify};
+use tokio::sync::{broadcast, mpsc, Notify, RwLock};
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status, Streaming};
 use treeterm_proto::treeterm::*;
 use treeterm_proto::treeterm::tree_term_daemon_server::TreeTermDaemon;
+use treeterm_proto::PROTOCOL_GENERATION;
 
 use crate::connection_id::ConnectionId;
 use crate::exec_manager;
 use crate::file_watcher::FileWatcher;
 use crate::filesystem;
+use crate::handoff::Ready;
 use crate::process::Process;
 use crate::pty_manager::BufferEvent;
 use crate::session_store::SessionStore;
+
+/// How long running commands have to finish before the daemon is replaced.
+const COMMANDS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 fn connection_id<T>(req: &Request<T>) -> Result<String, Status> {
     req.extensions()
@@ -108,11 +113,13 @@ pub struct DaemonService {
     process: Process,
     /// Told to end the daemon.
     stop: Arc<Notify>,
+    /// Held by every running command, and alone while the daemon is replaced.
+    commands: Arc<RwLock<()>>,
 }
 
 impl DaemonService {
     pub fn new(session_store: SessionStore, file_watcher: FileWatcher, process: Process, stop: Arc<Notify>) -> Self {
-        Self { session_store, file_watcher, process, stop }
+        Self { session_store, file_watcher, process, stop, commands: Arc::default() }
     }
 }
 
@@ -262,8 +269,10 @@ impl TreeTermDaemon for DaemonService {
     ) -> Result<Response<Self::ExecStreamStream>, Status> {
         let in_stream = req.into_inner();
         let (tx, rx) = mpsc::channel(256);
+        let commands = self.commands.clone();
 
         tokio::spawn(async move {
+            let _running = commands.read().await;
             exec_manager::handle_exec_stream(in_stream, tx).await;
         });
 
@@ -390,6 +399,50 @@ impl TreeTermDaemon for DaemonService {
         }
         self.session_store.shutdown().await;
         self.stop.notify_one();
+        Ok(Response::new(Empty {}))
+    }
+
+    async fn get_daemon_info(&self, _req: Request<Empty>) -> Result<Response<DaemonInfo>, Status> {
+        Ok(Response::new(DaemonInfo {
+            protocol_generation: PROTOCOL_GENERATION,
+            binary_sha256: match &self.process {
+                Process::Embedded => String::new(),
+                Process::Own(own) => own.binary_sha256.clone(),
+            },
+        }))
+    }
+
+    async fn upgrade(&self, req: Request<UpgradeRequest>) -> Result<Response<Empty>, Status> {
+        let binary = req.into_inner().binary_path;
+        let Process::Own(own) = &self.process else {
+            return Err(Status::failed_precondition("This daemon runs inside another program"));
+        };
+        tracing::info!(%binary, "replacement requested via gRPC");
+        // New commands wait meanwhile.
+        let commands = tokio::time::timeout(COMMANDS_TIMEOUT, self.commands.clone().write_owned())
+            .await
+            .map_err(|_| Status::failed_precondition("Commands are still running: try again once they are done"))?;
+        let ptys = self.session_store.pty_manager();
+        let handed = own.hand_over(&self.session_store).await;
+        let ready = match Ready::check(Path::new(&binary), &handed, &own.state_dir).await {
+            Ok(ready) => ready,
+            Err(error) => {
+                ptys.take_back().await;
+                tracing::warn!(%error, "not replaced");
+                return Err(Status::failed_precondition(error));
+            }
+        };
+        let ptys = ptys.clone();
+        tokio::spawn(async move {
+            // Once the response is sent, and no file is being written.
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            let _writes = filesystem::no_writes().await;
+            tracing::info!(%binary, "handing over");
+            let error = ready.replace_this_process();
+            tracing::error!(%error, %binary, "not replaced");
+            ptys.take_back().await;
+            drop(commands);
+        });
         Ok(Response::new(Empty {}))
     }
 

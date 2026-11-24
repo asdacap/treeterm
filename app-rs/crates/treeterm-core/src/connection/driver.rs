@@ -28,7 +28,7 @@ use super::output::{Listeners, OutputLog, Updates, Watch};
 use super::process::{ProcessEvent, ProcessSpawner};
 use super::socket_path::remote_forward_socket_path;
 use super::wake::{WAKE_CHECK, WakeDetector};
-use super::ssh::{BootstrapResult, DaemonBinaries, LogSink, SshConnector, Tunnel};
+use super::ssh::{BootstrapResult, DaemonBinaries, LogSink, RemoteHost, SshConnector, Tunnel};
 use super::types::{
     ConnectPhase, ConnectionError, ConnectionInfo, LogEvent, OutputKind, PortForwardId,
     PortForwardInfo, WatchFailure,
@@ -70,6 +70,8 @@ pub(crate) struct Hub<C> {
     forward_status: HashMap<PortForwardId, Listeners<PortForwardInfo>>,
     forward_output: HashMap<PortForwardId, Listeners<String>>,
     global: Arc<Mutex<Listeners<ConnectionInfo<C>>>>,
+    /// The ssh host, once a bootstrap reached it.
+    host: Option<RemoteHost>,
 }
 
 impl<C: Clone> Hub<C> {
@@ -142,6 +144,7 @@ impl<C: Clone + Send + 'static> Shared<C> {
             forward_status: HashMap::new(),
             forward_output: HashMap::new(),
             global,
+            host: None,
         };
         hub.dispatch();
         Arc::new(Self {
@@ -179,6 +182,15 @@ impl<C: Clone + Send + 'static> Shared<C> {
         let stream = hub.stream(kind);
         stream.log.clear();
         stream.listeners.send(&LogEvent::Cleared);
+    }
+
+    /// The ssh host, as the last bootstrap reported it.
+    fn set_host(&self, host: RemoteHost) {
+        lock(&self.hub).host = Some(host);
+    }
+
+    pub(crate) fn host(&self) -> Option<RemoteHost> {
+        lock(&self.hub).host.clone()
     }
 
     pub(crate) fn watch_status(&self) -> Watch<ConnectionInfo<C>, ConnectionInfo<C>> {
@@ -235,7 +247,7 @@ impl<C: Clone + Send + 'static> Shared<C> {
 }
 
 /// Attempt output into the connection's logs.
-struct HubSink<C>(Arc<Shared<C>>);
+pub(crate) struct HubSink<C>(pub(crate) Arc<Shared<C>>);
 
 impl<C: Clone + Send + 'static> LogSink for HubSink<C> {
     fn line(&self, kind: OutputKind, line: String) {
@@ -444,8 +456,23 @@ fn connect<D: Dialer>(
                     deps.ssh.daemon_binaries.clone(),
                     Arc::new(HubSink(shared.clone())),
                 );
-                let remote_socket = match connector.bootstrap().await? {
-                    BootstrapResult::Connected { socket_path } => socket_path,
+                let bootstrap = connector.bootstrap().await;
+                if let Some(host) = connector.host() {
+                    shared.set_host(host.clone());
+                }
+                let (remote_socket, other_build) = match bootstrap? {
+                    BootstrapResult::Connected { socket_path } => (socket_path, None),
+                    BootstrapResult::OtherBuild {
+                        socket_path,
+                        local_hash,
+                        remote_hash,
+                    } => (
+                        socket_path,
+                        Some(ConnectionError::DaemonHashMismatch {
+                            local_hash,
+                            remote_hash,
+                        }),
+                    ),
                     BootstrapResult::HashMismatch {
                         local_hash,
                         remote_hash,
@@ -468,6 +495,16 @@ fn connect<D: Dialer>(
                 match deps.dialer.dial(tunnel.local_socket()).await {
                     Ok(daemon) => {
                         shared.log(OutputKind::Daemon, "Connected to daemon".to_owned());
+                        if let Some(mismatch) = other_build {
+                            let build = deps.dialer.build(&daemon).await.map_err(ConnectionError::RemoteDaemon)?;
+                            if !build.is_compatible() {
+                                return Err(mismatch);
+                            }
+                            shared.log(
+                                OutputKind::Daemon,
+                                "The daemon is another build, of the same protocol".to_owned(),
+                            );
+                        }
                         Ok(Transport {
                             daemon,
                             link: Link::Ssh(tunnel),

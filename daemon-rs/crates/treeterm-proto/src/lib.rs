@@ -2,6 +2,9 @@ pub mod treeterm {
     tonic::include_proto!("treeterm");
 }
 
+/// See `DaemonInfo.protocol_generation`.
+pub const PROTOCOL_GENERATION: u32 = 1;
+
 /// Variables that name the terminal, multiplexer pane or AI agent session a process runs in.
 /// A daemon outlives all of those, and every shell and command it starts inherits its
 /// environment, so it runs without them: a shell is no pane of theirs, nor a child of that

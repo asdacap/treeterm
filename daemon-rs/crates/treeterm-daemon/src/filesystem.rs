@@ -244,6 +244,11 @@ pub async fn write_file_streaming(
     }
 }
 
+/// Holds every write off while it is kept.
+pub async fn no_writes() -> tokio::sync::MutexGuard<'static, ()> {
+    write_lock().lock().await
+}
+
 /// Write a new file through to the disk: renamed over another before its content is there, a
 /// power cut would leave it empty or torn in that file's place.
 async fn write_synced(path: &Path, content: &[u8]) -> std::io::Result<()> {

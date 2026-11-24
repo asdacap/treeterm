@@ -71,6 +71,19 @@ impl SessionStore {
             workspace_data_dir: workspace_data_dir.to_string_lossy().into_owned(),
         };
         tracing::info!(session_id = %session.id, "session created");
+        Self::with_session(session)
+    }
+
+    /// Go on with the session the daemon before this one handed over. Its connections are
+    /// gone, and so is a lock one of them held.
+    pub fn restore(mut session: Session, workspace_data_dir: PathBuf) -> Self {
+        session.lock = None;
+        session.workspace_data_dir = workspace_data_dir.to_string_lossy().into_owned();
+        tracing::info!(session_id = %session.id, version = session.version, "session taken over");
+        Self::with_session(session)
+    }
+
+    fn with_session(session: Session) -> Self {
         Self {
             inner: Arc::new(Mutex::new(Inner {
                 session,
