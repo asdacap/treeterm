@@ -21,13 +21,21 @@ The daemon is a standalone Rust binary. Build it with `cargo build --release` in
 
 | Module | Path | Responsibility |
 |--------|------|---------------|
-| PTY Manager | `pty_manager.rs` | PTY lifecycle via `forkpty()`, async I/O, scrollback compaction |
+| PTY Manager | `pty_manager.rs` | PTY lifecycle via `forkpty()`, async I/O, recent output kept verbatim |
+| Terminal State | `terminal_state.rs` | Older output folded into scrollback, screens and modes, replayed on attach |
 | Exec Manager | `exec_manager.rs` | One-shot command execution with streaming I/O |
 | Filesystem | `filesystem.rs` | Secure file I/O scoped to workspace boundaries |
 | Session Store | `session_store.rs` | In-memory session persistence + watch broadcasting |
 | gRPC Server | `grpc_server.rs` | Exposes the operations of `treeterm.proto` via gRPC (tonic) |
+| Claim | `claim.rs` | One daemon per socket: the lock beside it, taking it over, giving it up |
+| Process, Hand-over | `process.rs`, `handoff.rs` | Signals; replacing the running daemon in place by another build (`exec`) |
 
 The protocol is `crates/treeterm-proto/proto/treeterm.proto`. The `treeterm-proto` crate compiles it for both the daemon and the app.
+
+A daemon outlives the app builds that use it, so a newer app meets older daemons:
+
+- `PROTOCOL_GENERATION` (`treeterm-proto/src/lib.rs`) says whether they understand each other; another build of the same generation is used as it is. Raise it only for a change that an older client or daemon could not work with. Adding an RPC or an optional field is not one: let the action that needs it fail on its own (`UNIMPLEMENTED`).
+- `Upgrade` replaces a running daemon by another build without ending its terminals. What one build hands the next is `handoff::Handed`: only ever add fields, with new tags.
 
 **Git ops are NOT in the daemon.** They live in the app and run through `ExecStream`.
 
@@ -184,7 +192,7 @@ Prefer to validate data at the last minute. Eg: do not check for a valid parent 
 
 ## Testing
 
-- Daemon: `cargo test` in `daemon-rs/`. Coverage: `cargo llvm-cov --lcov --output-path ../coverage/daemon-lcov.info` there (requires `cargo-llvm-cov` and `llvm-tools-preview`).
+- Daemon: `cargo test` in `daemon-rs/` (`crates/treeterm-daemon/tests/process.rs` runs the real binary: its socket, its end, its replacement in place). Coverage: `cargo llvm-cov --lcov --output-path ../coverage/daemon-lcov.info` there (requires `cargo-llvm-cov` and `llvm-tools-preview`).
 - App: `cargo test --workspace` and `cargo clippy --workspace --all-targets` in `app-rs/`. CI also runs clippy with `--features treeterm-app/automation`.
 - App end-to-end tests launch the real binary in a sandbox and open windows, so they only run when asked: build the daemon (`cargo build -p treeterm-daemon` in `daemon-rs/`), then `cargo test -p treeterm-app --features automation --test e2e -- --ignored --test-threads=1` in `app-rs/`.
 - ALWAYS run the tests (and clippy) and check coverage before committing.

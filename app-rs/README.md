@@ -129,6 +129,11 @@ Done (tested against a real in-process daemon unless noted):
   banner, and its workspace stays open; workspace changes whose writes were deferred or failed
   meanwhile are written on the new connection before the session is rebuilt from it; until
   the rebuilt session has loaded, a connection lost again brings back the session as it was. A
+  A daemon of another build but the same protocol generation is used as it is; the session
+  pane's Info tab says so and offers Update daemon, which replaces it in place by this app's
+  build (uploaded first on a remote): its terminals keep running. One from before that
+  (protocol generation 1) still needs a refresh, once, which ends its terminals. A socket the
+  local daemon does not answer on in time is left alone.
   Waking from sleep, the app checks each connection at once (10 s to answer) and starts a
   reconnecting one's waits over. The tunnels are compressed. A host that asks for more than a
   key (MFA) works through a `ControlMaster` connection of your own ssh configuration. A
