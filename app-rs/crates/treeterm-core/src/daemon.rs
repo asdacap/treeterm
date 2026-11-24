@@ -315,11 +315,12 @@ impl DaemonConnection {
     }
 }
 
-/// The `CreatePty` call Electron's `createPtySession` makes for `params`.
+/// The `CreatePty` call Electron's `createPtySession` makes for `params`, with the terminal's
+/// identity in its environment.
 fn create_pty_request(params: CreatePty) -> CreatePtyRequest {
     CreatePtyRequest {
         cwd: params.cwd,
-        env: params.env,
+        env: crate::terminal_env::with_terminal_identity(params.env),
         cols: params.size.map(|(cols, _)| i32::from(cols)),
         rows: params.size.map(|(_, rows)| i32::from(rows)),
         sandbox: params.sandbox.map(|sandbox| SandboxConfig {
@@ -450,6 +451,7 @@ mod tests {
             ..CreatePty::default()
         });
         assert_eq!(plain.sandbox, None);
+        assert_eq!(plain.env["TERM_PROGRAM"], "treeterm");
         assert_eq!((plain.cols, plain.rows), (Some(80), Some(24)));
     }
 

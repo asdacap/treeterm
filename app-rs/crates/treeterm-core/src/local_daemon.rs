@@ -8,6 +8,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use crate::paths::SOCKET_PATH_ENV;
+use crate::terminal_env::LAUNCHER_VARIABLES;
 use crate::traffic::ByteCounter;
 use crate::transport::{CONNECT_TIMEOUT, ConnectError, connect_unix, connect_unix_ready};
 
@@ -104,8 +105,7 @@ fn spawn_detached(spec: &LocalDaemonSpec) -> Result<u32, LocalDaemonError> {
                 source,
             })
     };
-    let mut child = Command::new(&spec.binary)
-        .env(SOCKET_PATH_ENV, &spec.socket_path)
+    let mut child = daemon_command(spec)
         .stdin(Stdio::null())
         .stdout(open_log()?)
         .stderr(open_log()?)
@@ -132,6 +132,16 @@ fn spawn_detached(spec: &LocalDaemonSpec) -> Result<u32, LocalDaemonError> {
     Ok(pid)
 }
 
+/// The daemon's program and environment.
+fn daemon_command(spec: &LocalDaemonSpec) -> Command {
+    let mut command = Command::new(&spec.binary);
+    for variable in LAUNCHER_VARIABLES {
+        command.env_remove(variable);
+    }
+    command.env(SOCKET_PATH_ENV, &spec.socket_path);
+    command
+}
+
 async fn wait_for_socket(path: &Path) -> Result<(), LocalDaemonError> {
     for _ in 0..SOCKET_POLL_ATTEMPTS {
         if path.exists() {
@@ -140,4 +150,24 @@ async fn wait_for_socket(path: &Path) -> Result<(), LocalDaemonError> {
         tokio::time::sleep(SOCKET_POLL_INTERVAL).await;
     }
     Err(LocalDaemonError::SocketTimeout(path.to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_daemon_is_started_without_the_launchers_terminal_and_agent() {
+        let command = daemon_command(&LocalDaemonSpec {
+            socket_path: "/s".into(),
+            binary: "/b".into(),
+            log_path: "/l".into(),
+            pid_file: "/p".into(),
+        });
+        let envs: Vec<_> = command.get_envs().collect();
+        for variable in LAUNCHER_VARIABLES {
+            assert!(envs.contains(&(variable.as_ref(), None)), "{variable}");
+        }
+        assert!(envs.contains(&(SOCKET_PATH_ENV.as_ref(), Some("/s".as_ref()))));
+    }
 }

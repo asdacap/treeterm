@@ -38,6 +38,7 @@ pub mod run_actions;
 pub mod search;
 pub mod settings;
 pub mod system_monitor;
+pub mod terminal_env;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_logs;
 pub mod traffic;
