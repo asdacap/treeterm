@@ -16,17 +16,20 @@ pub enum PrefixAction {
     OpenSettings,
     /// Start keyboard navigation of the workspace tree.
     WorkspaceFocus,
+    /// Show the next workspace that needs the user, in any session.
+    NextAttention,
 }
 
 impl PrefixAction {
     /// Settings order, which is also the matching order when two actions share a key.
-    pub const ALL: [PrefixAction; 6] = [
+    pub const ALL: [PrefixAction; 7] = [
         PrefixAction::NewTab,
         PrefixAction::CloseTab,
         PrefixAction::NextTab,
         PrefixAction::PrevTab,
         PrefixAction::OpenSettings,
         PrefixAction::WorkspaceFocus,
+        PrefixAction::NextAttention,
     ];
 
     /// The key under `keybindings` in `settings.json`.
@@ -38,6 +41,7 @@ impl PrefixAction {
             PrefixAction::PrevTab => "prevTab",
             PrefixAction::OpenSettings => "openSettings",
             PrefixAction::WorkspaceFocus => "workspaceFocus",
+            PrefixAction::NextAttention => "nextAttention",
         }
     }
 
@@ -49,6 +53,7 @@ impl PrefixAction {
             PrefixAction::PrevTab => "Previous Tab",
             PrefixAction::OpenSettings => "Open Settings",
             PrefixAction::WorkspaceFocus => "Workspace Focus",
+            PrefixAction::NextAttention => "Next Needing Attention",
         }
     }
 
@@ -61,6 +66,7 @@ impl PrefixAction {
             PrefixAction::PrevTab => &keys.prev_tab,
             PrefixAction::OpenSettings => &keys.open_settings,
             PrefixAction::WorkspaceFocus => &keys.workspace_focus,
+            PrefixAction::NextAttention => &keys.next_attention,
         }
     }
 }
@@ -118,10 +124,11 @@ pub struct ActionKeys {
     pub prev_tab: Binding<Key>,
     pub open_settings: Binding<Key>,
     pub workspace_focus: Binding<Key>,
+    pub next_attention: Binding<Key>,
 }
 
 impl Default for ActionKeys {
-    /// Electron's: `c`, `x`, `n`, `p`, `,`, `w`.
+    /// Electron's: `c`, `x`, `n`, `p`, `,`, `w`; and `a`.
     fn default() -> Self {
         Self::from_settings(&StoredKeys::default())
     }
@@ -144,6 +151,7 @@ impl ActionKeys {
             prev_tab: binding(PrefixAction::PrevTab),
             open_settings: binding(PrefixAction::OpenSettings),
             workspace_focus: binding(PrefixAction::WorkspaceFocus),
+            next_attention: binding(PrefixAction::NextAttention),
         }
     }
 
@@ -155,6 +163,7 @@ impl ActionKeys {
             PrefixAction::PrevTab => &self.prev_tab,
             PrefixAction::OpenSettings => &self.open_settings,
             PrefixAction::WorkspaceFocus => &self.workspace_focus,
+            PrefixAction::NextAttention => &self.next_attention,
         }
     }
 
@@ -257,7 +266,7 @@ mod tests {
         assert_eq!(settings.prefix_key.parsed().as_ref().unwrap().to_gpui(Os::MacOs), "ctrl-b");
         assert_eq!(settings.timeout, Duration::from_millis(1500));
         let keys: Vec<&str> = PrefixAction::ALL.iter().map(|a| settings.actions.key(*a).text()).collect();
-        assert_eq!(keys, ["c", "x", "n", "p", ",", "w"]);
+        assert_eq!(keys, ["c", "x", "n", "p", ",", "w", "a"]);
         assert_eq!(settings.problems(), []);
     }
 
@@ -268,7 +277,7 @@ mod tests {
                 "prefixMode": { "enabled": true, "prefixKey": "CommandOrControl+A", "timeout": 900 },
                 "keybindings": {
                     "newTab": "t", "closeTab": "Q", "nextTab": "ArrowRight", "prevTab": "ArrowLeft",
-                    "openSettings": " ", "workspaceFocus": "F2"
+                    "openSettings": " ", "workspaceFocus": "F2", "nextAttention": "g"
                 }
             }),
             Os::MacOs,
@@ -290,6 +299,7 @@ mod tests {
                 (" ", Key::Space),
                 // Electron's loader drops this one (see `migrateKeybindings`); read it anyway.
                 ("F2", Key::F(2)),
+                ("g", Key::Char('g')),
             ]
         );
         assert_eq!(settings.problems(), []);
@@ -422,6 +432,7 @@ mod tests {
             rows(&ActionKeys::default()),
             [
                 (",".to_owned(), "Open Settings"),
+                ("A".to_owned(), "Next Needing Attention"),
                 ("C".to_owned(), "New Tab"),
                 ("N".to_owned(), "Next Tab"),
                 ("P".to_owned(), "Previous Tab"),
@@ -436,6 +447,7 @@ mod tests {
             prev_tab: Binding::action("["),
             open_settings: Binding::action("0"),
             workspace_focus: Binding::action("CapsLock"),
+            next_attention: Binding::action("z"),
         };
         // `localeCompare`, not code point order (`0` < `C` < `[` < `_`).
         assert_eq!(
@@ -447,6 +459,7 @@ mod tests {
                 ("0".to_owned(), "Open Settings"),
                 ("ARROWRIGHT".to_owned(), "New Tab"),
                 ("CAPSLOCK".to_owned(), "Workspace Focus"),
+                ("Z".to_owned(), "Next Needing Attention"),
             ]
         );
     }

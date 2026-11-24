@@ -546,6 +546,24 @@ impl AppView {
         self.show_session(id, cx);
     }
 
+    /// Show the next workspace that needs the user, on the tab that does.
+    fn show_next_attention(&mut self, cx: &mut Context<Self>) {
+        use treeterm_model::workspace_store::NeedsUser;
+        let sessions: Vec<_> = self.sessions.iter().map(|(id, c)| (id.clone(), c.session.clone())).collect();
+        let viewed = self.current().and_then(|c| c.session.read(cx).viewed_workspace().map(str::to_owned));
+        let shown = self.active.as_ref().zip(viewed.as_deref());
+        let Some(place) = treeterm_model::attention_nav::next_place(&sessions, shown, cx) else {
+            return; // nothing needs them
+        };
+        if let NeedsUser::Tab(tab) = &place.needs
+            && let Some(connected) = self.sessions.get(&place.connection)
+            && let Some(workspace) = connected.session.read(cx).workspace_store(&place.workspace).cloned()
+        {
+            workspace.update(cx, |w, cx| w.set_active_tab(tab, cx));
+        }
+        self.select_workspace(&place.connection, place.workspace, cx);
+    }
+
     /// Connection `id`'s sidebar section, with its download meter `traffic`; [`Self::sync`]
     /// gives it the session to show.
     fn new_tree(
@@ -1488,6 +1506,7 @@ impl AppView {
                 }
             }
             Action::Prefix(PrefixAction::OpenSettings) => self.open_settings(window, cx),
+            Action::Prefix(PrefixAction::NextAttention) => self.show_next_attention(cx),
         }
     }
 }

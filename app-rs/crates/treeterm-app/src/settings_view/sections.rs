@@ -472,7 +472,8 @@ fn action_label(action: PrefixAction) -> &'static str {
         | PrefixAction::CloseTab
         | PrefixAction::NextTab
         | PrefixAction::PrevTab
-        | PrefixAction::OpenSettings => action.label(),
+        | PrefixAction::OpenSettings
+        | PrefixAction::NextAttention => action.label(),
     }
 }
 

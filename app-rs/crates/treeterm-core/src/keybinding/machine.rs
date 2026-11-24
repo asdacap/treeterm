@@ -588,6 +588,7 @@ mod tests {
                         ("p", PrefixAction::PrevTab),
                         (",", PrefixAction::OpenSettings),
                         ("w", PrefixAction::WorkspaceFocus),
+                        ("a", PrefixAction::NextAttention),
                     ] {
                         let t0 = Instant::now();
                         let mut kb = active(t0);

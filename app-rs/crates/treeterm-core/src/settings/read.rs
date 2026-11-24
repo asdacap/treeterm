@@ -447,6 +447,7 @@ fn read_keybindings(mut f: Fields, d: Keybindings) -> Keybindings {
         prev_tab: keybinding(&mut f, "prevTab", d.prev_tab),
         open_settings: keybinding(&mut f, "openSettings", d.open_settings),
         workspace_focus: keybinding(&mut f, "workspaceFocus", d.workspace_focus),
+        next_attention: keybinding(&mut f, "nextAttention", d.next_attention),
         extra: f.rest(),
     }
 }

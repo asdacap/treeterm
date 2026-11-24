@@ -701,3 +701,75 @@ fn a_harness_with_screen_rules_is_told_from_its_screen_and_terminal_title(cx: &m
     type_into(cx, &terminal, "\r", "answer-42");
     becomes(cx, "Screen rule prompt");
 }
+
+#[gpui_kit::test]
+fn the_next_workspace_needing_the_user_is_found_round_the_sidebar(cx: &mut TestAppContext) {
+    use treeterm_core::connection::ConnectionId;
+    use treeterm_model::attention_nav::{Place, next_place};
+    use treeterm_model::workspace_store::NeedsUser;
+    let _serial = serial();
+    cx.executor().allow_parking();
+    let h = harness();
+    let dir = tempfile::tempdir().unwrap();
+    let file = "id = 'sh'\n[[rules]]\nid = 'question'\nstate = 'blocked'\ncontains = ['proceed-42']";
+    std::fs::write(dir.path().join("sh.toml"), file).unwrap();
+    let (rules, _) = treeterm_core::screen_rules::ScreenRules::load(dir.path());
+    let (_, llm) = titling(&h, suggestion("new-branch"));
+    let command = r#"sh -c 'echo proceed-$((40+2)); read x'"#;
+    let store = open_store(cx, &h, bot_settings(command, TITLE_MODEL), llm.with_rules(rules));
+    // All three published at once: a ref list replaces the one before.
+    let refs: Vec<WorkspaceRef> = (0..3)
+        .map(|place: usize| {
+            let (id, dir) = workspace_dir(&h);
+            let body = json!({
+                "name": id, "status": "active", "isGitRepo": false, "isWorktree": false, "appStates": {},
+                "metadata": { "sortOrder": place.to_string() }, "createdAt": 1, "lastActivity": 1, "parentHash": ""
+            });
+            std::fs::write(h.daemon.workspaces_dir().join(format!("{id}.json")), body.to_string()).unwrap();
+            WorkspaceRef { id, path: dir.to_string_lossy().into_owned() }
+        })
+        .collect();
+    let [quiet_id, waiting_id, unread_id]: [String; 3] =
+        refs.iter().map(|r| r.id.clone()).collect::<Vec<_>>().try_into().unwrap();
+    futures::executor::block_on(h.conn.update_session(refs, None, "test-writer")).unwrap().unwrap();
+    let loaded = |s: &SessionStore, id: &str| s.workspace_store(id).cloned();
+    wait_until(cx, &store, |s| {
+        [&quiet_id, &waiting_id, &unread_id].iter().all(|id| loaded(s, id).is_some())
+    });
+    let (waiting, unread) =
+        store.read_with(cx, |s, _| (loaded(s, &waiting_id).unwrap(), loaded(s, &unread_id).unwrap()));
+    let (one, two) = (ConnectionId::new("one"), ConnectionId::new("two"));
+    let sessions = [(one.clone(), store.clone())];
+    let next = |cx: &mut TestAppContext, shown: Option<(&ConnectionId, &str)>| cx.read(|cx| next_place(&sessions, shown, cx));
+
+    assert_eq!(next(cx, None), None, "nothing needs the user yet");
+    let (tab, _) = add_harness(cx, &waiting, "proceed-42");
+    for _ in 0..1000 {
+        cx.run_until_parked();
+        if waiting.read_with(cx, |w, _| matches!(w.needs_user(), Some(NeedsUser::Tab(_)))) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+        cx.executor().advance_clock(Duration::from_millis(100));
+    }
+    unread.update(cx, |w, cx| w.record_attention(cx));
+    let on_waiting = Some(Place { connection: one.clone(), workspace: waiting_id.clone(), needs: NeedsUser::Tab(tab) });
+    let on_unread = Some(Place { connection: one.clone(), workspace: unread_id.clone(), needs: NeedsUser::Unread });
+    assert_eq!(next(cx, None), on_waiting);
+    assert_eq!(next(cx, Some((&one, &quiet_id))), on_waiting);
+    assert_eq!(next(cx, Some((&one, &waiting_id))), on_unread);
+    assert_eq!(next(cx, Some((&one, &unread_id))), on_waiting, "round to the top");
+    assert_eq!(next(cx, Some((&two, &unread_id))), on_waiting, "a session no longer there");
+
+    // Into the next session.
+    let both = [(one.clone(), store.clone()), (two.clone(), store.clone())];
+    let from_last = cx.read(|cx| next_place(&both, Some((&one, &unread_id)), cx)).unwrap();
+    assert_eq!((from_last.connection, from_last.workspace), (two, waiting_id.clone()));
+
+    // Never the one shown.
+    unread.update(cx, |w, cx| {
+        let attention = treeterm_core::attention::workspace_attention(&w.file().metadata).unwrap();
+        w.acknowledge_attention(&attention.revision, cx);
+    });
+    assert_eq!(next(cx, Some((&one, &waiting_id))), None);
+}

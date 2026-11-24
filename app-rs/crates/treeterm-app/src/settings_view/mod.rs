@@ -112,7 +112,7 @@ struct Inputs {
     prefix_key: Entity<InputState>,
     prefix_timeout: Entity<InputState>,
     /// As `prefix_key`.
-    action_keys: [Entity<InputState>; 6],
+    action_keys: [Entity<InputState>; treeterm_core::keybinding::PrefixAction::ALL.len()],
     github_pat: Entity<InputState>,
     /// Re-render on typing a criterion, for its "Reset to default".
     _criteria_changes: Vec<Subscription>,

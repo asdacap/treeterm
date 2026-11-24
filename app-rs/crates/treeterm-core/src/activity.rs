@@ -68,6 +68,19 @@ impl ActivityState {
     }
 }
 
+impl ActivityState {
+    /// The program stopped for an answer, an approval or a retry of the user's.
+    pub fn waits_for_user(self) -> bool {
+        match self {
+            ActivityState::UserInputRequired
+            | ActivityState::PermissionRequest
+            | ActivityState::SafePermissionRequested
+            | ActivityState::ApplicationError => true,
+            ActivityState::Idle | ActivityState::Working | ActivityState::Completed | ActivityState::Error => false,
+        }
+    }
+}
+
 impl From<ClassifiedState> for ActivityState {
     fn from(state: ClassifiedState) -> Self {
         match state {

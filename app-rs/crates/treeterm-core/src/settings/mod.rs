@@ -365,6 +365,12 @@ impl Default for PrefixModeConfig {
     }
 }
 
+const DEFAULT_NEXT_ATTENTION: &str = "a";
+
+fn is_default_next_attention(key: &str) -> bool {
+    key == DEFAULT_NEXT_ATTENTION
+}
+
 /// The key pressed after the prefix for each action.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -375,6 +381,9 @@ pub struct Keybindings {
     pub prev_tab: String,
     pub open_settings: String,
     pub workspace_focus: String,
+    /// Not in Electron's settings: written only when changed.
+    #[serde(skip_serializing_if = "is_default_next_attention")]
+    pub next_attention: String,
     #[serde(flatten)]
     pub extra: Extra,
 }
@@ -388,6 +397,7 @@ impl Default for Keybindings {
             prev_tab: "p".to_owned(),
             open_settings: ",".to_owned(),
             workspace_focus: "w".to_owned(),
+            next_attention: DEFAULT_NEXT_ATTENTION.to_owned(),
             extra: Extra::new(),
         }
     }

@@ -113,7 +113,7 @@ pub struct Texts {
     /// Milliseconds.
     pub prefix_timeout: String,
     /// In [`PrefixAction::ALL`] order.
-    pub action_keys: [String; 6],
+    pub action_keys: [String; PrefixAction::ALL.len()],
     pub github_pat: String,
 }
 
@@ -267,6 +267,7 @@ fn action_key_mut(keybindings: &mut Keybindings, action: PrefixAction) -> &mut S
         PrefixAction::PrevTab => &mut keybindings.prev_tab,
         PrefixAction::OpenSettings => &mut keybindings.open_settings,
         PrefixAction::WorkspaceFocus => &mut keybindings.workspace_focus,
+        PrefixAction::NextAttention => &mut keybindings.next_attention,
     }
 }
 
@@ -370,10 +371,12 @@ pub fn apply_owned(edited: Settings, current: &mut Settings) {
     current.prefix_mode.prefix_key = prefix_key;
     current.prefix_mode.timeout_ms = timeout_ms;
 
-    let Keybindings { new_tab, close_tab, next_tab, prev_tab, open_settings, workspace_focus, extra: _ } = keybindings;
+    let Keybindings { new_tab, close_tab, next_tab, prev_tab, open_settings, workspace_focus, next_attention, extra: _ } =
+        keybindings;
     let k = &mut current.keybindings;
     (k.new_tab, k.close_tab, k.next_tab) = (new_tab, close_tab, next_tab);
     (k.prev_tab, k.open_settings, k.workspace_focus) = (prev_tab, open_settings, workspace_focus);
+    k.next_attention = next_attention;
 
     let LlmSettings { base_url, api_key, model, extra: _ } = llm;
     (current.llm.base_url, current.llm.api_key, current.llm.model) = (base_url, api_key, model);

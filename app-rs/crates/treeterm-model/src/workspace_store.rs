@@ -107,6 +107,15 @@ impl MergeOutput {
 
 pub use treeterm_core::activity::ActivityState;
 
+/// Why a workspace needs the user.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NeedsUser {
+    /// This tab's program waits for them.
+    Tab(String),
+    /// Work finished there since they last looked.
+    Unread,
+}
+
 /// How an activity state is shown (`ActivityStateBadge.tsx`).
 pub trait ActivityStyle {
     fn label(self) -> &'static str;
@@ -840,6 +849,20 @@ impl WorkspaceStore {
                 tracing::warn!(%error, workspace = %self.workspace.id, "unreadable attention metadata");
                 false
             }
+        }
+    }
+
+    /// Why the user should look at the workspace, if they should.
+    pub fn needs_user(&self) -> Option<NeedsUser> {
+        let waiting = self
+            .workspace
+            .file
+            .app_states
+            .keys()
+            .find(|tab| self.activity.get(tab).is_some_and(ActivityState::waits_for_user));
+        match waiting {
+            Some(tab) => Some(NeedsUser::Tab(tab.clone())),
+            None => self.has_unread_attention().then_some(NeedsUser::Unread),
         }
     }
 
