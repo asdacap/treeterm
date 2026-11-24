@@ -4,6 +4,7 @@ use std::os::unix::io::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use tokio::io::unix::AsyncFd;
+use tokio::signal::unix::{signal, Signal, SignalKind};
 use tokio::sync::{broadcast, mpsc, Mutex, RwLock};
 use treeterm_proto::treeterm::*;
 
@@ -30,7 +31,7 @@ pub struct PtySession {
     /// interactive shell ignores SIGTERM). A session dropped without them closes it then, as
     /// the daemon's exit would: an in-process daemon (the app's testkit) is dropped that way
     /// when its runtime ends before its shutdown ran, and a master left open there kept the
-    /// shell alive, and with it the waitpid thread that the runtime's drop waits for.
+    /// shell alive.
     /// Declared after `async_fd`: a dropped session releases its registration first.
     master: Option<OwnedFd>,
     pub child_pid: libc::pid_t,
@@ -173,6 +174,9 @@ impl PtyManager {
             Ok(_) => return Err(format!("Working directory {cwd:?} is not a directory")),
             Err(error) => return Err(format!("Working directory {cwd:?} cannot be used: {error}")),
         }
+        // Before the fork: an exit right after it must not be missed.
+        let sigchld = signal(SignalKind::child()).map_err(|e| format!("cannot watch child processes: {e}"))?;
+
         // Timestamped so ids stay unique across daemon restarts — a bare counter
         // restarts at 1 and lets stale persisted references collide with new sessions.
         let id = format!(
@@ -303,7 +307,7 @@ impl PtyManager {
         let wait_session = Arc::clone(&session);
         let wait_id = id.clone();
         tokio::spawn(async move {
-            let (exit_code, signal) = waitpid_blocking(child_pid).await;
+            let (exit_code, signal) = wait_for_exit(child_pid, sigchld).await;
             tracing::info!(session_id = %wait_id, exit_code, ?signal, "pty child exited");
             let mut session = wait_session.lock().await;
             session.exit_code = Some(exit_code);
@@ -806,22 +810,38 @@ async fn read_pty_loop(
 }
 
 
-async fn waitpid_blocking(child_pid: libc::pid_t) -> (i32, Option<i32>) {
-    tokio::task::spawn_blocking(move || {
-        let mut status: libc::c_int = 0;
-        unsafe {
-            libc::waitpid(child_pid, &mut status, 0);
+/// How `child_pid` ended: its exit code, and the signal that killed it.
+fn try_wait(child_pid: libc::pid_t) -> Option<(i32, Option<i32>)> {
+    let mut status: libc::c_int = 0;
+    // SAFETY: writes to `status` alone.
+    match unsafe { libc::waitpid(child_pid, &mut status, libc::WNOHANG) } {
+        0 => None,
+        pid if pid < 0 => {
+            let error = std::io::Error::last_os_error();
+            if error.kind() == std::io::ErrorKind::Interrupted {
+                return None;
+            }
+            // Reaped already.
+            tracing::warn!(child_pid, %error, "a process's exit status is lost");
+            Some((-1, None))
         }
-        if libc::WIFEXITED(status) {
-            (libc::WEXITSTATUS(status), None)
-        } else if libc::WIFSIGNALED(status) {
-            (-1, Some(libc::WTERMSIG(status)))
-        } else {
-            (-1, None)
+        _ if libc::WIFEXITED(status) => Some((libc::WEXITSTATUS(status), None)),
+        _ if libc::WIFSIGNALED(status) => Some((-1, Some(libc::WTERMSIG(status)))),
+        _ => Some((-1, None)),
+    }
+}
+
+/// Wait for `child_pid` to exit. No thread waits with it: there can be more PTYs than the
+/// runtime has blocking threads, which file operations need too.
+async fn wait_for_exit(child_pid: libc::pid_t, mut sigchld: Signal) -> (i32, Option<i32>) {
+    loop {
+        if let Some(exit) = try_wait(child_pid) {
+            return exit;
         }
-    })
-    .await
-    .unwrap_or((-1, None))
+        if sigchld.recv().await.is_none() {
+            std::future::pending::<()>().await; // the runtime is ending
+        }
+    }
 }
 
 fn chrono_now_millis() -> i64 {
@@ -1320,6 +1340,35 @@ mod tests {
         let file = create(file.path().to_str().unwrap()).await.unwrap_err();
         assert!(file.contains("is not a directory"), "{file}");
         assert!(mgr.list_sessions().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn every_exit_is_seen_whoever_exits_meanwhile() {
+        let mgr = PtyManager::new();
+        let mut exits = Vec::new();
+        for code in 0..20 {
+            let id = mgr
+                .create_pty("/tmp".into(), HashMap::new(), 80, 24, Some(format!("sh -c 'exit {code}'")), None)
+                .await
+                .unwrap();
+            exits.push((code, mgr.subscribe_exit(&id).await.unwrap()));
+        }
+        for (code, mut exit) in exits {
+            let seen = tokio::time::timeout(std::time::Duration::from_secs(60), exit.recv()).await;
+            assert_eq!(seen.unwrap().unwrap(), (code, None));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_reaped_process_counts_as_exited() {
+        let mut child = std::process::Command::new("true").spawn().unwrap();
+        child.wait().unwrap();
+        assert_eq!(try_wait(child.id() as libc::pid_t), Some((-1, None)));
+        let mut running = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        assert_eq!(try_wait(running.id() as libc::pid_t), None);
+        running.kill().unwrap();
+        let sigchld = signal(SignalKind::child()).unwrap();
+        assert_eq!(wait_for_exit(running.id() as libc::pid_t, sigchld).await, (-1, Some(libc::SIGKILL)));
     }
 
     #[tokio::test]
