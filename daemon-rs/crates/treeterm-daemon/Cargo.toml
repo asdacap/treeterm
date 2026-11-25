@@ -25,7 +25,8 @@ uuid.workspace = true
 vt100.workspace = true
 sha2.workspace = true
 notify.workspace = true
+hyper-util = { version = "0.1", features = ["tokio"] }
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 tempfile = "3"
-hyper-util = { version = "0.1", features = ["tokio"] }

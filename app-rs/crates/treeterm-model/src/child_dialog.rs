@@ -17,7 +17,7 @@ use treeterm_core::git::WorktreeInfo;
 use treeterm_core::github::{HeadRepo, PrListItem};
 use treeterm_core::worktree_registry::WorktreeRegistryEntry;
 
-use crate::session_store::{AdoptOptions, ChildOptions, ChildSource, ShowChild, SessionStore};
+use crate::session_store::{AdoptOptions, ChildOptions, ChildSource, SessionStore};
 
 /// `title` of a disabled branch row.
 pub const IN_WORKTREE_TOOLTIP: &str = "Branch is already in a worktree";
@@ -787,7 +787,7 @@ fn child_options(tab: ChildTab, detached: bool, description: Option<String>, app
             AppChoice::Custom(Some(id)) => Some(id.clone()),
             AppChoice::Custom(None) | AppChoice::Inherited => None,
         },
-        show: ShowChild::Now,
+        ..ChildOptions::default()
     }
 }
 

@@ -40,6 +40,10 @@ message Session {
   // (e.g. /home/user/.treeterm/workspaces). Clients use this as the
   // workspace_path scope for ReadFile/WriteFile/WatchFile/DeleteFile on them.
   string workspace_data_dir = 8;
+  // The daemon's program and socket on its host, for what its terminals run to ask the app
+  // (`<daemon_program> mcp`, see CallApp). Empty from a daemon too old for that.
+  string daemon_program = 9;
+  string daemon_socket = 10;
 }
 
 message PtySessionInfo {
@@ -410,6 +414,40 @@ message UpgradeRequest {
 }
 
 // ============================================
+// Calls: programs on the daemon's host asking the app
+// ============================================
+
+// The daemon does not read what is asked or answered.
+message CallRequest {
+  // Whose terminal it is asked from, in the caller's words.
+  string workspace_id = 1;
+  string tab_id = 2;
+  bytes body = 3;
+}
+
+message CallReply {
+  bytes body = 1;
+}
+
+// What an app that serves calls is told. A call rings first: one that may be gone (a laptop
+// asleep behind its tunnel) is not given a request that it would carry out hours later.
+message CallEvent {
+  uint64 id = 1;  // Of the call
+  oneof event {
+    Empty ring = 2;
+    CallRequest request = 3;  // Once the app has taken the call
+  }
+}
+
+message CallAnswer {
+  uint64 id = 1;
+  oneof answer {
+    Empty taken = 2;   // To the ring
+    CallReply reply = 3;
+  }
+}
+
+// ============================================
 // Service Definition
 // ============================================
 
@@ -455,4 +493,10 @@ service TreeTermDaemon {
   // RPC interception, deduped by content SHA-256.
   rpc WatchFile(WatchFileRequest) returns (stream FileWatchEvent);
   rpc WatchFileSignal(WatchFileRequest) returns (stream FileSignalEvent);
+
+  // Ask the app, through the daemon. Of the apps that serve calls, the one connected last
+  // that answers gets it; none does: UNAVAILABLE, and nothing was carried out.
+  rpc CallApp(CallRequest) returns (CallReply);
+  // Serve the calls made on this host, for as long as the stream is open.
+  rpc ServeCalls(stream CallAnswer) returns (stream CallEvent);
 }

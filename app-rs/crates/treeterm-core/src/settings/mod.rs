@@ -25,6 +25,7 @@ use serde::ser::Error as _;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Map, Value};
 
+pub use crate::agent_launch::AgentChoice;
 pub use classifier::{
     ClassifiedState, ClassifierCriteria, ClassifierProvider, DEFAULT_ANALYZER_SYSTEM_PROMPT,
     DEFAULT_TITLE_SYSTEM_PROMPT, LEGACY_DEFAULT_SYSTEM_PROMPTS,
@@ -86,6 +87,7 @@ impl Default for Settings {
                     background_color: "#1a1a24".to_owned(),
                     disable_scrollbar: false,
                     keep_on_exit: false,
+                    agent: AgentChoice::Auto,
                     extra: Extra::new(),
                 }],
                 extra: Extra::new(),
@@ -255,6 +257,10 @@ pub struct AiHarnessInstance {
     pub disable_scrollbar: bool,
     /// Keep the tab open (showing the exit code) after the harness exits instead of closing it.
     pub keep_on_exit: bool,
+    /// Which agent it is, for its command line. Not in Electron's settings: written only when
+    /// chosen.
+    #[serde(skip_serializing_if = "AgentChoice::is_auto")]
+    pub agent: AgentChoice,
     #[serde(flatten)]
     pub extra: Extra,
 }

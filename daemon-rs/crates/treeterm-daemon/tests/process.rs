@@ -1,7 +1,7 @@
 //! The daemon binary as a process: its socket, its end, and its replacement in place.
 
 use std::collections::HashMap;
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -403,4 +403,131 @@ async fn a_replacement_that_cannot_go_on_changes_nothing() {
     assert_eq!(stdout(output).await.trim(), "done");
     attached.send("echo and-$((40+2))\n").await;
     attached.until("and-42").await;
+}
+
+/// An AI agent's end of `treeterm-daemon mcp`.
+struct Agent {
+    process: Child,
+    answers: std::sync::mpsc::Receiver<String>,
+}
+
+impl Agent {
+    fn start(daemon: &Daemon) -> Self {
+        let mut process = Daemon::command(daemon.home.path())
+            .arg("mcp")
+            .env("TREETERM_WORKSPACE_ID", "ws-1")
+            .env("TREETERM_TAB_ID", "tab-1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let out = BufReader::new(process.stdout.take().unwrap());
+        let (tx, answers) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for line in out.lines() {
+                if tx.send(line.unwrap()).is_err() {
+                    return;
+                }
+            }
+        });
+        Self { process, answers }
+    }
+
+    fn say(&mut self, line: &str) {
+        writeln!(self.process.stdin.as_mut().unwrap(), "{line}").unwrap();
+    }
+
+    fn answer(&self) -> String {
+        tokio::task::block_in_place(|| self.answers.recv_timeout(Duration::from_secs(20)).expect("an answer"))
+    }
+
+    /// Closes its end: the server ends.
+    fn close(mut self) {
+        drop(self.process.stdin.take());
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let status = loop {
+            if let Some(status) = self.process.try_wait().unwrap() {
+                break status;
+            }
+            assert!(Instant::now() < deadline, "still running");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert!(status.success(), "{status}");
+    }
+}
+
+/// An app that answers `calls` calls with who asked and what.
+async fn answering_app(client: &mut Client, calls: usize) -> tokio::task::JoinHandle<()> {
+    let (answers, rx) = mpsc::channel(16);
+    let mut events =
+        client.serve_calls(tokio_stream::wrappers::ReceiverStream::new(rx)).await.unwrap().into_inner();
+    tokio::spawn(async move {
+        let mut answered = 0;
+        while answered < calls {
+            let event = events.message().await.unwrap().unwrap();
+            let answer = match event.event.unwrap() {
+                call_event::Event::Ring(Empty {}) => call_answer::Answer::Taken(Empty {}),
+                call_event::Event::Request(request) => {
+                    answered += 1;
+                    let body = String::from_utf8(request.body).unwrap();
+                    let reply = format!("{}/{} said\n{body}", request.workspace_id, request.tab_id);
+                    call_answer::Answer::Reply(CallReply { body: reply.into_bytes() })
+                }
+            };
+            answers.send(CallAnswer { id: event.id, answer: Some(answer) }).await.unwrap();
+        }
+        // Until the reply was read.
+        answers.closed().await;
+    })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agent_asks_the_app_through_its_daemon() {
+    let daemon = Daemon::start().await;
+    let mut client = daemon.client().await;
+    let mut watch =
+        client.session_watch(SessionWatchRequest { listener_id: "l".into() }).await.unwrap().into_inner();
+    let session = watch.message().await.unwrap().unwrap().session.unwrap();
+    assert_eq!(Path::new(&session.daemon_program).file_name(), Path::new(BINARY).file_name());
+    assert_eq!(Path::new(&session.daemon_socket), daemon.path("d.sock"));
+    drop(watch);
+
+    let mut agent = Agent::start(&daemon);
+    let request = r#"{"jsonrpc":"2.0","id":7,"method":"tools/list"}"#;
+    agent.say(request);
+    let answer = agent.answer();
+    assert!(answer.contains(r#""id":7"#) && answer.contains("No TreeTerm app is connected"), "{answer}");
+
+    let app = answering_app(&mut client, 2).await;
+    agent.say(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
+    agent.say("");
+    agent.say(request);
+    assert_eq!(agent.answer(), format!("ws-1/tab-1 said {request}"), "on a line of its own");
+    agent.say("nonsense");
+    let answer = agent.answer();
+    assert!(answer.contains("-32700") && answer.contains(r#""id":null"#), "{answer}");
+    let other = r#"{"id":"x","method":"ping"}"#;
+    agent.say(other);
+    assert_eq!(agent.answer(), format!("ws-1/tab-1 said {other}"));
+    app.abort();
+
+    // The agent's server outlives the daemon it started with.
+    let mut client = daemon.upgrade("next").await;
+    let app = answering_app(&mut client, 1).await;
+    agent.say(request);
+    assert_eq!(agent.answer(), format!("ws-1/tab-1 said {request}"));
+    app.abort();
+    agent.close();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_without_a_daemon_is_told() {
+    let mut daemon = Daemon::start().await;
+    daemon.signal("-TERM");
+    daemon.ended().await;
+    let mut agent = Agent::start(&daemon);
+    agent.say(r#"{"id":1,"method":"ping"}"#);
+    let answer = agent.answer();
+    assert!(answer.contains(r#""code":-32000"#) && answer.contains("daemon does not answer on"), "{answer}");
+    agent.close();
 }

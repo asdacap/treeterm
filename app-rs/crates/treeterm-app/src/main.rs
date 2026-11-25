@@ -1,13 +1,11 @@
 //! TreeTerm native app: one process, one UI, talking gRPC to the TreeTerm daemon.
 
 mod active_processes_view;
-mod agent_cli;
 mod app_view;
 mod assets;
 mod auto_open_dialog;
 mod avif;
 mod connection_picker;
-mod control;
 mod open_panel;
 mod open_workspace_dialog;
 mod remote_dir_browser;
@@ -201,15 +199,9 @@ fn main() {
     if std::env::args_os().nth(1).is_some_and(|arg| arg == avif::ARG) {
         std::process::exit(avif::serve());
     }
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    // Before logging, which writes to stdout: its replies are read by programs.
-    if let Some((command, rest)) = args.split_first()
-        && command == "agent"
-    {
-        std::process::exit(agent_cli::run(rest));
-    }
     start_logging();
 
+    let args: Vec<String> = std::env::args().skip(1).collect();
     let cwd = std::env::current_dir().unwrap_or_default();
     let now_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -295,10 +287,7 @@ fn main() {
         file_browser_view::bind_keys(cx);
         review_view::bind_keys(cx);
         let settings = cx.new(|cx| SettingsStore::new(paths::user_data_dir().ok(), cx));
-        let app_socket = treeterm_core::control_socket::socket_path(&spec.socket_path);
-        let control_rt = rt.clone();
         let store = cx.new(|cx| AppStore::new(rt, spec, settings.clone(), cx));
-        control::start(app_socket, store.clone(), &control_rt, cx);
         if let Some(config) = initial_ssh {
             store.update(cx, |s, cx| s.connect_remote(*config, treeterm_core::connection::OutdatedDaemon::Report, cx));
         }

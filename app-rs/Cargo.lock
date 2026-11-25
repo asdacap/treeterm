@@ -9477,6 +9477,7 @@ name = "treeterm-daemon"
 version = "0.1.0"
 dependencies = [
  "http",
+ "hyper-util",
  "libc",
  "notify",
  "prost",

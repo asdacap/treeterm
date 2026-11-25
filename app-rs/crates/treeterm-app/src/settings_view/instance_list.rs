@@ -9,7 +9,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, BorderStyle, Context, Entity, SharedString, Subscription, Window, div, px, rgb, rgba};
 
 use super::form::{SandboxSupport, new_id};
-use super::instance::{InstanceForm, fit_icon};
+use super::instance::{AGENTS, InstanceForm, fit_icon};
 use super::{SettingsView, widgets};
 use crate::theme::colors;
 use crate::ui;
@@ -160,6 +160,31 @@ pub fn render<T: InstanceForm>(
             } else {
                 stacked = stacked.child(checkbox);
             }
+        }
+        if let Some(chosen) = row.instance.clone().agent_mut().copied() {
+            let id = SharedString::from(format!("{}-{index}-agent", T::ID_PREFIX));
+            let focus = ui::keyed_focus(id.clone(), window, cx);
+            let boxed = ui::key_select_box(id, widgets::option_label(AGENTS, &chosen), &focus, cx);
+            let view = view.clone();
+            let select = widgets::select_menu(boxed, move |mut menu| {
+                for (agent, label) in AGENTS.iter().copied() {
+                    let view = view.clone();
+                    menu = menu.item(ui::menu_item(label).checked(agent == chosen).on_click(move |_, _, cx| {
+                        if let Err(error) = view.update(cx, |view, cx| {
+                            // As above: the row may be gone.
+                            if let Some(picked) = pick(view).rows.get_mut(index).and_then(|row| row.instance.agent_mut()) {
+                                *picked = agent;
+                                cx.notify();
+                            }
+                        }) {
+                            tracing::debug!(%error, "settings closed");
+                        }
+                    }));
+                }
+                menu
+            });
+            let label = div().flex_shrink_0().text_size(px(ui::BODY)).child("Agent");
+            fields = fields.child(div().flex().items_center().gap(px(8.)).child(label).child(div().w(px(200.)).child(select)));
         }
         let has_stacked = T::TOGGLES.iter().any(|toggle| !beside_fields(T::toggle_label(*toggle)));
         let delete_id = SharedString::from(format!("{}-{index}-delete", T::ID_PREFIX));

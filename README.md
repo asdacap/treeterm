@@ -41,7 +41,7 @@ The daemon survives app restarts — terminal sessions and state persist when th
 - **SSH Connections** - Connect to remote machines with session panel, system monitor, remote directory browser, port forwarding with persistence, and connected session indicator
 - **Terminal Analyzer** - AI-powered terminal state estimation that syncs activity state from terminal buffer content
 - **Agent Detection Rules** - Claude Code's and Codex's screens are read by rules before the model is asked; only a screen the rules know as a permission prompt is approved automatically
-- **Agent Control** - `treeterm agent` lets a program in a terminal fork workspaces, prompt their agents, wait for them and read their screens
+- **Agent Control** - Claude Code and Codex get TreeTerm's tools, on this machine and over SSH: they fork a workspace (with its title, branch and prompt), prompt another agent, wait for it and read its screen
 - **Desktop Notifications** - When a workspace needs you while TreeTerm is in the background
 - **Image Paste** - Pasting a screenshot writes it on the terminal's host and pastes its path
 - **Auto Workspace Naming** - Automatically generate workspace titles and descriptions
@@ -89,7 +89,6 @@ See [app-rs/README.md](app-rs/README.md) for packaging details, end-to-end tests
 treeterm [directory]           # Open with optional workspace directory
 treeterm ssh user@host[:port]  # Open a remote session
 treeterm shutdown-daemon       # Shutdown the daemon process
-treeterm agent --help          # See and prompt the agents of the running app
 ```
 
 ### Testing

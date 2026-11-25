@@ -7,6 +7,8 @@ use std::time::Duration;
 use gpui_kit::{App, Entity, TestAppContext};
 use treeterm_core::daemon::DaemonConnection;
 use treeterm_core::rt::Rt;
+use treeterm_core::transport::{connect_unix, daemon_client};
+use treeterm_proto::treeterm::CallRequest;
 use treeterm_testkit::{RefusingDaemon, TestDaemon};
 
 pub struct Harness {
@@ -175,4 +177,34 @@ pub fn wait_until_app<T: 'static>(
         std::thread::sleep(Duration::from_millis(10));
     }
     panic!("condition not reached");
+}
+
+/// The answer to `request`, made on the host of `h`'s daemon from a terminal of `tab` in
+/// `workspace`. The app's I/O runs in real time and its timers on the test clock.
+pub fn call(
+    cx: &mut TestAppContext,
+    h: &Harness,
+    (workspace, tab): (&str, &str),
+    request: &serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let call = CallRequest {
+        workspace_id: workspace.to_owned(),
+        tab_id: tab.to_owned(),
+        body: request.to_string().into_bytes(),
+    };
+    let socket = h.daemon.socket_path().to_owned();
+    let mut answer = h.rt.run(async move {
+        let channel = connect_unix(&socket).await.map_err(|error| error.to_string())?;
+        let reply = daemon_client(channel).call_app(call).await.map_err(|status| status.message().to_owned())?;
+        Ok(serde_json::from_slice(&reply.into_inner().body).expect("a JSON answer"))
+    });
+    for _ in 0..3000 {
+        cx.run_until_parked();
+        if let Some(answer) = futures::FutureExt::now_or_never(&mut answer) {
+            return answer.unwrap();
+        }
+        std::thread::sleep(Duration::from_millis(10));
+        cx.executor().advance_clock(Duration::from_millis(50));
+    }
+    panic!("no answer to {request}");
 }

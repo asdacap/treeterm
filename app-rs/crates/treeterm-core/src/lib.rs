@@ -5,14 +5,15 @@
 //! tokio-driven work to any executor as plain futures and streams.
 
 pub mod activity;
+pub mod agent_launch;
 pub mod analyzer;
 pub mod attention;
 pub mod attention_flash;
+pub mod calls;
 pub mod classification;
 pub mod clock;
 pub mod concurrency;
 pub mod connection;
-pub mod control_socket;
 pub mod crash_report;
 pub mod daemon;
 pub mod electron_local_storage;

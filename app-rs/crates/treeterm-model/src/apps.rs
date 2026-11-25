@@ -5,6 +5,7 @@
 //! are absent from the registry: their tabs are kept untouched (never closed or rewritten).
 
 use serde_json::{Value, json};
+use treeterm_core::agent_launch::Agent;
 use treeterm_core::pty::Sandbox;
 use treeterm_core::settings::Settings;
 use treeterm_term::alacritty_terminal::vte::ansi::Rgb;
@@ -24,6 +25,8 @@ pub enum AppKind {
     /// An AI coding agent running in a PTY, read by the LLM analyzer.
     AiHarness {
         command: String,
+        /// What `command` runs, for its command line.
+        agent: Agent,
         /// Its terminals' background (`backgroundColor`), whether sandboxed or not.
         background: Rgb,
         keep_on_exit: bool,
@@ -586,6 +589,7 @@ impl AppRegistry {
                 icon: instance.icon.clone(),
                 kind: AppKind::AiHarness {
                     command: instance.command.clone(),
+                    agent: instance.agent.agent(&instance.command),
                     background: harness_background(&instance.background_color),
                     keep_on_exit: instance.keep_on_exit,
                     enable_sandbox: instance.enable_sandbox,

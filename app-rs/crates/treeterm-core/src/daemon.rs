@@ -350,6 +350,12 @@ impl DaemonConnection {
         }))
     }
 
+    /// Serve the calls made on the daemon's host for as long as this is held. See
+    /// [`crate::calls`].
+    pub fn serve_calls(&self) -> Sub<Result<crate::calls::Call, ApiError>> {
+        crate::calls::serve(&self.rt, self.main.clone())
+    }
+
     /// A file's state (present with content + sha, or absent); the first event is the
     /// current state. `file_path` is relative to the `workspace_path` scope.
     pub fn watch_file(
@@ -421,7 +427,7 @@ pub fn shutdown_daemon(rt: &Rt, socket_path: &Path) -> Fut<Result<(), ShutdownEr
 }
 
 /// Flatten "start a server-streaming call" + "its messages" into one stream of results.
-fn server_stream<T: Send + 'static>(
+pub(crate) fn server_stream<T: Send + 'static>(
     call: impl Future<Output = Result<tonic::Response<tonic::Streaming<T>>, tonic::Status>>
     + Send
     + 'static,

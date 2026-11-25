@@ -14,7 +14,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use super::{
-    AiHarnessInstance, AppearanceSettings, BrowserInstance, ClassifiedState, ClassifierCriteria,
+    AgentChoice, AiHarnessInstance, AppearanceSettings, BrowserInstance, ClassifiedState, ClassifierCriteria,
     ClassifierProvider, ConnectionLabel, CustomRunnerInstance, DEFAULT_AI_HARNESS_COMMAND,
     DaemonSettings, DebugSettings, GithubSettings, IdentityFile, Instances, Keybindings,
     LEGACY_DEFAULT_SYSTEM_PROMPTS, LlmSettings, NotificationSettings, PortForwardSpec,
@@ -361,6 +361,7 @@ fn read_ai_harness_instance(mut f: Fields) -> AiHarnessInstance {
         background_color: f.take("backgroundColor", String::new()),
         disable_scrollbar: f.take("disableScrollbar", false),
         keep_on_exit: f.take("keepOnExit", false),
+        agent: f.take("agent", AgentChoice::Auto),
         extra: f.rest(),
     }
 }
@@ -382,6 +383,7 @@ fn migrate_claude(mut f: Fields) -> AiHarnessInstance {
         background_color: "#1a1a24".to_owned(),
         disable_scrollbar: false,
         keep_on_exit: false,
+        agent: AgentChoice::Auto,
         extra: Map::new(),
     }
 }

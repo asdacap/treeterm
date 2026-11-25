@@ -23,6 +23,47 @@ async fn session_watch_starts_with_the_current_session() {
     assert_eq!(session.version, 1);
     assert!(session.workspace_refs.is_empty());
     assert_eq!(session.workspace_data_dir, daemon.workspaces_dir().to_string_lossy());
+    assert_eq!(session.daemon_program, treeterm_testkit::TEST_PROGRAM);
+    assert_eq!(session.daemon_socket, daemon.socket_path().to_string_lossy());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn calls_are_served_while_the_subscription_is_held() {
+    use treeterm_core::transport::{connect_unix, daemon_client};
+    use treeterm_proto::treeterm::CallRequest;
+    let daemon = TestDaemon::start();
+    let conn = DaemonConnection::open(&rt(), daemon.socket_path()).await.unwrap().unwrap();
+    let caller = daemon_client(connect_unix(daemon.socket_path()).await.unwrap());
+    let call = |body: &'static str| {
+        let mut caller = caller.clone();
+        let request = CallRequest { workspace_id: "w".into(), tab_id: "t".into(), body: body.into() };
+        tokio::spawn(async move { caller.call_app(request).await.map(|reply| reply.into_inner().body) })
+    };
+    assert_eq!(call("nobody").await.unwrap().unwrap_err().code(), tonic::Code::Unavailable);
+
+    let mut calls = conn.serve_calls();
+    // Until it is served: the stream opens in its own time.
+    let (asked, first) = loop {
+        let asked = call("one");
+        tokio::select! {
+            first = calls.next() => break (asked, first.unwrap().unwrap()),
+            () = tokio::time::sleep(std::time::Duration::from_millis(50)) => {}
+        }
+    };
+    assert_eq!((first.request.workspace_id.as_str(), first.request.body.as_slice()), ("w", b"one".as_slice()));
+    let second = call("two");
+    let call_two = calls.next().await.unwrap().unwrap();
+    call_two.answer(b"2".to_vec());
+    assert_eq!(second.await.unwrap().unwrap(), b"2");
+    first.answer(b"1".to_vec());
+    assert_eq!(asked.await.unwrap().unwrap(), b"1");
+
+    // Not served any more, with one call unanswered.
+    let left = call("three");
+    let unanswered = calls.next().await.unwrap().unwrap();
+    drop((calls, unanswered));
+    assert_eq!(left.await.unwrap().unwrap_err().code(), tonic::Code::Aborted);
+    assert_eq!(call("four").await.unwrap().unwrap_err().code(), tonic::Code::Unavailable);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

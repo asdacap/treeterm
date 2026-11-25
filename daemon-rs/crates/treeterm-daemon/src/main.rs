@@ -8,7 +8,7 @@ use treeterm_daemon::handoff::{self, CHECK_ARG, RESUME_ARG};
 use treeterm_daemon::paths;
 use treeterm_daemon::process::{self, OwnProcess, Process};
 use treeterm_daemon::session_store::SessionStore;
-use treeterm_daemon::{serve_session, socket_path};
+use treeterm_daemon::{DaemonConfig, mcp, serve_session, socket_path};
 use treeterm_proto::LAUNCHER_VARIABLES;
 
 type Error = Box<dyn std::error::Error>;
@@ -27,6 +27,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let start = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         [CHECK_ARG] => return check_handoff(),
+        [mcp::ARG] => return mcp::run(),
         [RESUME_ARG, fd] => match fd.parse() {
             Ok(fd) => Start::Resumed(fd),
             Err(error) => {
@@ -86,6 +87,11 @@ async fn run(start: Start) -> Result<(), Error> {
     fs::create_dir_all(paths::workspaces_dir())?;
     let pid_file = data.join("daemon.pid");
 
+    // As it is when the process starts: the file may be replaced later on.
+    let program = std::env::current_exe()?;
+    // Absolute: programs use it from other directories.
+    let socket_path = std::path::absolute(socket_path::socket_path())?;
+    let config = DaemonConfig { workspaces_dir: paths::workspaces_dir(), program, socket_path };
     let (claim, store) = match start {
         Start::Fresh => {
             let claim = match Claim::new(&socket_path::socket_path(), PATIENCE) {
@@ -97,13 +103,13 @@ async fn run(start: Start) -> Result<(), Error> {
                 Err(error) => return Err(error.into()),
             };
             write_pid(&pid_file)?;
-            (claim, SessionStore::new(paths::workspaces_dir()))
+            (claim, SessionStore::new(&config))
         }
         Start::Resumed(fd) => {
             // SAFETY: the daemon before this one left them open for it.
             let handed = unsafe { handoff::resume(fd) }?;
             let claim = unsafe { handed.claim() };
-            (claim, process::take_over(handed, paths::workspaces_dir()).await?)
+            (claim, process::take_over(handed, &config).await?)
         }
     };
     tracing::info!(

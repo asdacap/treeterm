@@ -9,6 +9,7 @@ use treeterm_proto::treeterm::*;
 use treeterm_proto::treeterm::tree_term_daemon_server::TreeTermDaemon;
 use treeterm_proto::PROTOCOL_GENERATION;
 
+use crate::calls::{self, Calls};
 use crate::connection_id::ConnectionId;
 use crate::exec_manager;
 use crate::file_watcher::FileWatcher;
@@ -115,11 +116,12 @@ pub struct DaemonService {
     stop: Arc<Notify>,
     /// Held by every running command, and alone while the daemon is replaced.
     commands: Arc<RwLock<()>>,
+    calls: Calls,
 }
 
 impl DaemonService {
     pub fn new(session_store: SessionStore, file_watcher: FileWatcher, process: Process, stop: Arc<Notify>) -> Self {
-        Self { session_store, file_watcher, process, stop, commands: Arc::default() }
+        Self { session_store, file_watcher, process, stop, commands: Arc::default(), calls: Calls::default() }
     }
 }
 
@@ -444,6 +446,21 @@ impl TreeTermDaemon for DaemonService {
             drop(commands);
         });
         Ok(Response::new(Empty {}))
+    }
+
+    // ---- Calls ----
+
+    async fn call_app(&self, req: Request<CallRequest>) -> Result<Response<CallReply>, Status> {
+        self.calls.call(req.into_inner()).await.map(Response::new)
+    }
+
+    type ServeCallsStream = calls::Events;
+
+    async fn serve_calls(
+        &self,
+        req: Request<Streaming<CallAnswer>>,
+    ) -> Result<Response<Self::ServeCallsStream>, Status> {
+        Ok(Response::new(self.calls.serve(req.into_inner())))
     }
 
     // ---- Filesystem Operations ----

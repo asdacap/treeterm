@@ -24,6 +24,7 @@ pub mod git_controller;
 pub mod harness_prompts;
 pub mod indentation;
 pub mod keybinding_store;
+pub mod mcp;
 pub mod navigation;
 pub mod page_nav;
 pub mod pty_writer;

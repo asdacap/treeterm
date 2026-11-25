@@ -12,6 +12,7 @@ use std::rc::Rc;
 use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Subscription, Task};
 use serde_json::Value;
 use treeterm_core::activity::{ActivityStates, TransitionDetail};
+use treeterm_core::agent_launch::{self, FirstPrompt, Launch, Tools};
 use treeterm_core::analyzer::{Refresh, idle_timeout as analyzer_idle_timeout};
 use treeterm_core::attention::{
     ActiveView as AttentionView, AttentionAction, AttentionMutation, AttentionSyncState, AttentionTracker, Metadata,
@@ -23,8 +24,10 @@ use treeterm_core::layout::{DropTarget, Layout, LayoutTab, Side};
 use treeterm_core::pty::{CreatePty, Sandbox};
 use treeterm_core::settings::Settings;
 use treeterm_core::wire::workspace_file::{AppState, WorkspaceFile};
+use treeterm_term::alacritty_terminal::term::TermMode;
 use treeterm_term::alacritty_terminal::vte::ansi::Rgb;
 use treeterm_term::fit::WidthLimit;
+use treeterm_term::keys::paste_bytes;
 use treeterm_term::palette::{DEFAULT_BACKGROUND, SANDBOX_BACKGROUND};
 
 use crate::analyzer::{AnalyzerEvent, AnalyzerModel, LlmService};
@@ -341,6 +344,10 @@ pub struct WorkspaceStore {
     web_apps: HashMap<String, WebAppTab>,
     /// The ssh host this workspace lives on (web apps forward their port from it).
     remote: Option<crate::web_app::RemoteHost>,
+    /// What its terminals' agents can ask this app.
+    tools: Tools,
+    /// What agents still to be started begin with, by tab.
+    first_prompts: HashMap<String, FirstPrompt>,
     /// Runs AI-harness analyzers; `None` leaves them off (tests, no LLM client).
     llm: Option<LlmService>,
     /// PTY bytes received by this workspace's terminals, and their rate: kept by the
@@ -401,6 +408,7 @@ impl WorkspaceStore {
         settings: Rc<Settings>,
         llm: Option<LlmService>,
         remote: Option<crate::web_app::RemoteHost>,
+        tools: Tools,
         traffic: Entity<crate::traffic::TrafficMeter>,
         connection: ConnectionStatus,
         image_paste: ImagePaste,
@@ -424,6 +432,8 @@ impl WorkspaceStore {
             connection,
             web_apps: HashMap::new(),
             remote,
+            tools,
+            first_prompts: HashMap::new(),
             llm,
             traffic,
             traffic_counter,
@@ -574,9 +584,9 @@ impl WorkspaceStore {
         self.workspace.file.metadata.get("isFavourite").map(String::as_str) == Some("true")
     }
 
-    /// `promptHarness`: type `text` and Enter, raw, into the running harness's PTY through
-    /// the background writer, and once it landed show that tab. Fails when no harness runs
-    /// or the write failed twice.
+    /// `promptHarness`: type `text` and Enter into the running harness's PTY through the
+    /// background writer, and once it landed show that tab. Fails when no harness runs or the
+    /// write failed twice.
     pub fn prompt_harness(&mut self, text: &str, cx: &mut Context<Self>) -> Task<Result<(), String>> {
         let Some((tab_id, _)) = self.running_harness() else {
             return Task::ready(Err(NO_RUNNING_HARNESS.to_owned()));
@@ -591,12 +601,24 @@ impl WorkspaceStore {
         })
     }
 
-    /// [`Self::prompt_harness`] without showing the harness's tab.
+    /// [`Self::prompt_harness`] without showing the harness's tab. Pasted to an agent that
+    /// tells pastes from keys: one that gets so many keys at once takes them for a paste by
+    /// itself, and the Enter for part of it.
     pub fn send_to_harness(&mut self, text: &str, cx: &mut Context<Self>) -> Task<Result<(), String>> {
-        let Some((_, pty_id)) = self.running_harness() else {
+        let Some((tab_id, pty_id)) = self.running_harness() else {
             return Task::ready(Err(NO_RUNNING_HARNESS.to_owned()));
         };
-        let write = self.write_to_pty(&pty_id, format!("{text}\r").into_bytes(), cx);
+        let mode = match self.tabs.get(&tab_id) {
+            Some(TabRef::Terminal(TerminalTab::Attached { model, .. })) => *model.read(cx).term().lock().mode(),
+            Some(_) | None => TermMode::NONE, // attaching
+        };
+        let mut bytes = if mode.contains(TermMode::BRACKETED_PASTE) {
+            paste_bytes(text, mode)
+        } else {
+            text.as_bytes().to_vec()
+        };
+        bytes.push(b'\r');
+        let write = self.write_to_pty(&pty_id, bytes, cx);
         cx.background_spawn(async move {
             write.await.map_err(|error| format!("Failed to write to the AI harness: {error}"))
         })
@@ -1174,7 +1196,6 @@ impl WorkspaceStore {
         let Some(app) = self.registry.get(&tab.application_id) else {
             return; // not ported: the tab stays as the other app left it
         };
-        let startup_command = app.startup_command(&self.workspace.path);
         match &app.kind {
             AppKind::WebApp { command, .. } => {
                 let port = crate::web_app::saved_port(&tab.state, "port");
@@ -1292,12 +1313,38 @@ impl WorkspaceStore {
                             Some(_) | None => uuid::Uuid::new_v4().to_string(),
                         };
                         let sandbox = app.sandbox(&tab.state);
-                        self.create_pty(tab_id, handle, sandbox, startup_command, cx)
+                        let launch = self.launch(tab_id, app);
+                        self.create_pty(tab_id, handle, sandbox, launch, cx)
                     }
                 };
                 self.tabs.insert(tab_id.to_owned(), TabRef::Terminal(terminal));
             }
         }
+    }
+
+    /// What a terminal tab starts. An AI harness's agent is told how to ask this app for
+    /// things ([`crate::mcp`]), and what to begin with.
+    fn launch(&self, tab_id: &str, app: &AppDef) -> Launch {
+        match &app.kind {
+            AppKind::AiHarness { command, agent, .. } => {
+                let prompt = self.first_prompts.get(tab_id).unwrap_or(&FirstPrompt::None);
+                agent_launch::launch(*agent, command, &self.tools, prompt, &self.workspace.id, tab_id)
+            }
+            AppKind::Terminal { .. }
+            | AppKind::CustomRunner { .. }
+            | AppKind::WebApp { .. }
+            | AppKind::Files
+            | AppKind::Editor
+            | AppKind::Review
+            | AppKind::Browser { .. }
+            | AppKind::Tool(_) => {
+                Launch { command: app.startup_command(&self.workspace.path), env: self.terminal_env(tab_id) }
+            }
+        }
+    }
+
+    fn terminal_env(&self, tab_id: &str) -> HashMap<String, String> {
+        self.tools.terminal_env(&self.workspace.id, tab_id)
     }
 
     /// The runtime side of a tool tab (`tool_tabs`).
@@ -1468,14 +1515,14 @@ impl WorkspaceStore {
         tab_id: &str,
         handle: String,
         sandbox: Option<Sandbox>,
-        startup_command: Option<String>,
+        launch: Launch,
         cx: &mut Context<Self>,
     ) -> TerminalTab {
         let create = self.conn.create_pty(CreatePty {
             cwd: self.workspace.path.clone(),
-            env: self.control_env(tab_id),
+            env: launch.env,
             handle: Some(handle.clone()),
-            startup_command,
+            startup_command: launch.command,
             sandbox,
             ..CreatePty::default()
         });
@@ -1514,28 +1561,6 @@ impl WorkspaceStore {
         TerminalTab::Creating(PtyCreation { handle, on_created, task })
     }
 
-    /// What a terminal's programs need to ask this app for things (`treeterm agent`, see
-    /// [`crate::control`]): on a remote host, where the app's socket is not, only where they
-    /// are.
-    fn control_env(&self, tab_id: &str) -> HashMap<String, String> {
-        use treeterm_core::control_socket::{APP_SOCKET_ENV, BIN_ENV, TAB_ENV, WORKSPACE_ENV, socket_path};
-        let mut env = HashMap::from([
-            (WORKSPACE_ENV.to_owned(), self.workspace.id.clone()),
-            (TAB_ENV.to_owned(), tab_id.to_owned()),
-        ]);
-        if self.remote.is_none() {
-            let socket = socket_path(self.conn.socket_path());
-            env.insert(APP_SOCKET_ENV.to_owned(), socket.to_string_lossy().into_owned());
-            match std::env::current_exe() {
-                Ok(program) => {
-                    env.insert(BIN_ENV.to_owned(), program.to_string_lossy().into_owned());
-                }
-                Err(error) => tracing::warn!(%error, "terminals are not told the app's program"),
-            }
-        }
-        env
-    }
-
     /// A tab's PTY was created or failed to start. A web app's start-up waiting for it goes
     /// on, or shows the error (with Retry).
     fn on_pty_created(&mut self, tab_id: &str, handle: &str, result: Result<String, String>, cx: &mut Context<Self>) {
@@ -1568,6 +1593,7 @@ impl WorkspaceStore {
             state.insert("ptyId".into(), Value::String(pty_id.clone()));
             state.insert("ptyHandle".into(), Value::String(handle.to_owned()));
         }
+        self.first_prompts.remove(tab_id); // its agent has it
         let terminal = self.attach_terminal(tab_id, pty_id, cx);
         self.tabs.insert(tab_id.to_owned(), TabRef::Terminal(terminal));
         self.changed(cx);
@@ -1666,7 +1692,8 @@ impl WorkspaceStore {
             Some(Value::String(handle)) => handle.clone(),
             Some(_) | None => uuid::Uuid::new_v4().to_string(),
         };
-        let terminal = self.create_pty(tab_id, handle, None, Some(command), cx);
+        let launch = Launch { command: Some(command), env: self.terminal_env(tab_id) };
+        let terminal = self.create_pty(tab_id, handle, None, launch, cx);
         self.tabs.insert(tab_id.to_owned(), TabRef::Terminal(terminal));
         cx.notify();
     }
@@ -1699,6 +1726,17 @@ impl WorkspaceStore {
     /// Add a tab running `application_id` and make it active. Returns the tab id, or `None`
     /// for an application this app does not have.
     pub fn add_tab(&mut self, application_id: &str, cx: &mut Context<Self>) -> Option<String> {
+        self.add_prompted_tab(application_id, FirstPrompt::None, cx)
+    }
+
+    /// [`Self::add_tab`] for an AI harness whose agent begins with `prompt`, if it is one that
+    /// takes it on its command line.
+    pub fn add_prompted_tab(
+        &mut self,
+        application_id: &str,
+        prompt: FirstPrompt,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
         let app = self.registry.get(application_id)?.clone();
         let tab_id = new_tab_id();
         let existing = self
@@ -1720,6 +1758,12 @@ impl WorkspaceStore {
         self.save_layout();
         self.tabs_changed(cx);
         self.changed(cx);
+        match prompt {
+            FirstPrompt::Text(_) => {
+                self.first_prompts.insert(tab_id.clone(), prompt);
+            }
+            FirstPrompt::None => {}
+        }
         self.init_tab(&tab_id, cx);
         Some(tab_id)
     }
@@ -1985,6 +2029,7 @@ impl WorkspaceStore {
         }
         self.dispose_tab(tab_id);
         self.forget_upload(tab_id, cx);
+        self.first_prompts.remove(tab_id);
 
         let file = &mut self.workspace.file;
         let removed_index = file.app_states.get_index_of(tab_id);

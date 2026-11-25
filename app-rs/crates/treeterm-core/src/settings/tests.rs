@@ -374,6 +374,25 @@ mod merge_settings_migrations {
         assert!(!settings.ai_harness.instances[0].keep_on_exit);
     }
 
+    #[test]
+    fn a_harness_is_the_agent_its_command_says_unless_chosen() {
+        let instance = |agent: Value| {
+            let mut instance = json!({ "id": "x", "name": "AI", "icon": "✦", "command": "ai", "isDefault": false, "enableSandbox": false, "allowNetwork": true, "backgroundColor": "#000", "disableScrollbar": false, "keepOnExit": false });
+            if !agent.is_null() {
+                instance["agent"] = agent;
+            }
+            load_json(json!({ "aiHarness": { "instances": [instance] } })).ai_harness.instances.remove(0)
+        };
+        let written = |agent: AgentChoice| {
+            serde_json::to_value(AiHarnessInstance { agent, ..instance(Value::Null) }).unwrap().get("agent").cloned()
+        };
+        assert_eq!(instance(Value::Null).agent, AgentChoice::Auto);
+        assert_eq!(instance(json!("codex")).agent, AgentChoice::Codex);
+        assert_eq!(instance(json!("somebody")).agent, AgentChoice::Auto, "one this version does not know");
+        assert_eq!(written(AgentChoice::Auto), None, "as Electron wrote it");
+        assert_eq!(written(AgentChoice::Claude), Some(json!("claude")));
+    }
+
     /// Only a missing file gets the default harness; a file without one has none (Electron's
     /// `loaded.aiHarness?.instances || []`).
     #[test]

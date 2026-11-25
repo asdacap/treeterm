@@ -246,7 +246,23 @@ fn prompt(
 }
 
 #[gpui_kit::test]
-fn a_prompt_lands_raw_while_another_terminal_holds_the_input(cx: &mut TestAppContext) {
+fn a_prompt_is_typed_to_a_program_that_does_not_tell_pastes(cx: &mut TestAppContext) {
+    let _serial = serial();
+    cx.executor().allow_parking();
+    let h = harness();
+    let store = open_store(cx, &h, bot_settings(r#"sh -c 'printf "\033[?2004l"; echo ready-$((40+2)); exec cat -v'"#), None);
+    let (_, workspace) = open_workspace(cx, &h, &store, json!({}), None, json!({}));
+    let bot = workspace.update(cx, |w, cx| w.add_tab("aiharness-bot", cx)).unwrap();
+    let terminal = terminal_of(cx, &workspace, &bot);
+    wait_until(cx, &terminal, |t| t.screen_text().contains("ready-42"));
+    assert_eq!(prompt(cx, &workspace, "hello\nworld"), Ok(()));
+    wait_until(cx, &terminal, |t| t.screen_text().contains("world"));
+    let screen = terminal.read_with(cx, |t, _| t.screen_text());
+    assert!(screen.contains("hello") && !screen.contains("200~"), "{screen}");
+}
+
+#[gpui_kit::test]
+fn a_prompt_lands_while_another_terminal_holds_the_input(cx: &mut TestAppContext) {
     let _serial = serial();
     cx.executor().allow_parking();
     let h = harness();
@@ -293,10 +309,10 @@ fn a_prompt_lands_raw_while_another_terminal_holds_the_input(cx: &mut TestAppCon
     wait_until(cx, &terminal, |t| t.screen_text().contains("world"));
     let screen = terminal.read_with(cx, |t, _| t.screen_text());
     assert!(screen.contains("hello"), "{screen}");
-    assert!(
-        !screen.contains("[200~"),
-        "written raw, not bracketed: {screen}"
-    );
+    // A paste, as the program asked to be told, and an Enter after it.
+    assert!(screen.contains("^[[200~hello"), "{screen}");
+    let after_the_paste = screen.split("world^[[201~").nth(1).unwrap_or_else(|| panic!("{screen}"));
+    assert!(after_the_paste.starts_with('\n'), "{screen}");
     assert!(!screen.contains("dropped-by-daemon"), "{screen}");
     assert_eq!(active_tab(cx, &workspace), Some(bot));
 }

@@ -11,6 +11,9 @@ use tempfile::TempDir;
 use tokio::net::UnixListener;
 use tokio::sync::oneshot;
 
+/// What a [`TestDaemon`] says its own program is; it runs inside the test's.
+pub const TEST_PROGRAM: &str = "/nonexistent/treeterm-daemon";
+
 /// Runs until dropped. Socket and workspace files live in a fresh temp directory under
 /// `/tmp`, kept short because macOS caps socket paths at ~104 bytes.
 pub struct TestDaemon {
@@ -34,6 +37,8 @@ impl TestDaemon {
         let (tx, rx) = oneshot::channel::<()>();
         let config = treeterm_daemon::DaemonConfig {
             workspaces_dir: workspaces_dir.clone(),
+            program: TEST_PROGRAM.into(),
+            socket_path: socket_path.clone(),
         };
         tokio::spawn(async move {
             let shutdown = async {

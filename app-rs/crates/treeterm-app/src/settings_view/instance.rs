@@ -3,7 +3,7 @@
 //! what makes one invalid. Free of GPUI; `instance_list` renders them.
 
 use treeterm_core::settings::{
-    AiHarnessInstance, BrowserInstance, CustomRunnerInstance, Extra, TerminalInstance, WebAppInstance,
+    AgentChoice, AiHarnessInstance, BrowserInstance, CustomRunnerInstance, Extra, TerminalInstance, WebAppInstance,
 };
 use treeterm_model::apps::parse_local_url;
 
@@ -38,9 +38,20 @@ pub trait InstanceForm: Clone + 'static {
     fn toggle_label(toggle: Self::Toggle) -> &'static str;
     /// Whether the toggle can be changed now.
     fn toggle_enabled(&self, toggle: Self::Toggle, sandbox: SandboxSupport) -> bool;
+    /// Which agent it runs, for a kind that runs one.
+    fn agent_mut(&mut self) -> Option<&mut AgentChoice> {
+        None
+    }
     /// What is wrong with the instance: a warning shown under it. Save still writes it.
     fn problem(&self) -> Option<String>;
 }
+
+pub const AGENTS: &[(AgentChoice, &str)] = &[
+    (AgentChoice::Auto, "As the command says"),
+    (AgentChoice::Claude, "Claude Code"),
+    (AgentChoice::Codex, "Codex"),
+    (AgentChoice::Other, "Another"),
+];
 
 /// Electron's `maxLength={2}` on the icon field, in UTF-16 code units (so one emoji).
 pub const MAX_ICON_UNITS: usize = 2;
@@ -214,7 +225,8 @@ impl InstanceForm for AiHarnessInstance {
         These appear as separate options in the new tab menu.";
     const ADD_LABEL: &'static str = "+ Add AI Tool";
     const OUTRO: &'static str = "Default profiles open automatically in new workspaces. \
-        Sandbox settings restrict file and network access.";
+        Sandbox settings restrict file and network access. Claude Code and Codex are given TreeTerm's tools \
+        (forking a workspace, prompting its agent), and begin a forked workspace with its prompt.";
     const FIELDS: &'static [HarnessField] = &[HarnessField::Name, HarnessField::Command, HarnessField::BackgroundColor];
     const TOGGLES: &'static [HarnessToggle] = &[
         HarnessToggle::IsDefault,
@@ -236,6 +248,7 @@ impl InstanceForm for AiHarnessInstance {
             background_color: "#1a1a1a".to_owned(),
             disable_scrollbar: false,
             keep_on_exit: false,
+            agent: AgentChoice::Auto,
             extra: Extra::new(),
         }
     }
@@ -312,6 +325,10 @@ impl InstanceForm for AiHarnessInstance {
             HarnessToggle::EnableSandbox => sandbox.is_available(),
             HarnessToggle::AllowNetwork => sandbox.is_available() && self.enable_sandbox,
         }
+    }
+
+    fn agent_mut(&mut self) -> Option<&mut AgentChoice> {
+        Some(&mut self.agent)
     }
 
     fn problem(&self) -> Option<String> {
@@ -644,6 +661,18 @@ mod tests {
         assert_eq!(TerminalInstance::added("term-1".into()).icon, ">");
         assert_eq!(CustomRunnerInstance::added("runner-1".into()).name, "New Runner");
         assert_eq!(BrowserInstance::added("browser-1".into()).problem(), None);
+    }
+
+    #[test]
+    fn only_a_harness_runs_an_agent() {
+        let mut harness = AiHarnessInstance::added("ai-1".into());
+        assert_eq!(harness.agent_mut().copied(), Some(AgentChoice::Auto));
+        *harness.agent_mut().unwrap() = AgentChoice::Codex;
+        assert_eq!(harness.agent, AgentChoice::Codex);
+        assert_eq!(TerminalInstance::added("t".into()).agent_mut(), None);
+        for choice in [AgentChoice::Auto, AgentChoice::Claude, AgentChoice::Codex, AgentChoice::Other] {
+            assert_eq!(AGENTS.iter().filter(|(offered, _)| *offered == choice).count(), 1);
+        }
     }
 
     #[test]

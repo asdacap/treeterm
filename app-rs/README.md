@@ -154,12 +154,21 @@ Done (tested against a real in-process daemon unless noted):
   A herdr rule file put in `agent-detection/<agent>.toml` beside `settings.json` adds an
   agent or replaces a bundled one, from the next start; one without rules turns an agent's
   off. The rule that decided shows as the state's reason (Activity History).
-- **Agent control:** `treeterm agent` (`list`, `fork`, `prompt`, `wait`, `read`) asks the
-  running app over `app.sock` beside the daemon's socket. Terminals carry
-  `TREETERM_WORKSPACE_ID` and `TREETERM_TAB_ID`, a local session's also
-  `TREETERM_APP_SOCKET` and `TREETERM_BIN`. An agent that waits for the user, or whose screen
-  its rules do not know, is never written to. `skills/treeterm/SKILL.md` teaches it to an
-  agent; nothing installs it.
+- **Agent control:** agents get TreeTerm's MCP server, with the tools `fork` (title, branch,
+  prompt), `list`, `prompt`, `wait` and `read`, also on ssh hosts. Claude Code and Codex are
+  told on their command line (Settings > AI Harness > Agent: which of them a command runs,
+  if it does not say) and may `fork` without asking; nothing is installed. The server is
+  `treeterm-daemon mcp`: it goes through the daemon of its host to the app that is connected,
+  and fails at once when none is. A session's agents reach that session's workspaces only.
+  An older daemon offers none of it until it is updated.
+  - A forked workspace runs the harness of the tab it was asked from, with the prompt on its
+    command line. Any other agent is prompted by typing, once its detection rules know that
+    it takes one; without rules its fork is refused, unless its command says where the prompt
+    goes: `my-agent "$TREETERM_PROMPT"`.
+  - Terminals carry `TREETERM_WORKSPACE_ID`, `TREETERM_TAB_ID` and `TREETERM_MCP` (the server
+    as `mcpServers` JSON, for an agent that takes one).
+  - An agent that waits for the user, or whose screen its rules do not know, is never written
+    to. Prompts are pasted to an agent that asks for bracketed paste.
 - **Attention:** prefix `a` shows the next workspace, in any session, that waits for you or
   is unread; a desktop notification when one needs you while the window is in the
   background (Settings > General; macOS only from the `.app` bundle).

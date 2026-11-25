@@ -27,6 +27,7 @@ use futures::channel::oneshot;
 use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Subscription, Task};
 use indexmap::IndexMap;
 use serde::Serialize;
+use treeterm_core::agent_launch::{FirstPrompt, Tools};
 use treeterm_core::attention::workspace_attention;
 use treeterm_core::connection::WatchFailure;
 use treeterm_core::daemon::{ApiError, DaemonConnection};
@@ -136,10 +137,15 @@ impl ChildSource {
     }
 
     /// Metadata the child starts with (`createChildWithLoading`).
-    fn metadata(&self, description: Option<String>) -> std::collections::BTreeMap<String, String> {
+    fn metadata(&self, options: &ChildOptions) -> std::collections::BTreeMap<String, String> {
         let mut metadata = std::collections::BTreeMap::new();
         match self {
-            ChildSource::NewBranch { .. } => {}
+            ChildSource::NewBranch { .. } => match options.branch_name {
+                BranchName::Provisional => {}
+                BranchName::Chosen => {
+                    metadata.insert("branchIsUserDefined".to_owned(), "true".to_owned());
+                }
+            },
             ChildSource::ExistingBranch { .. } | ChildSource::RemoteBranch { .. } => {
                 metadata.insert("branchIsUserDefined".to_owned(), "true".to_owned());
             }
@@ -151,8 +157,10 @@ impl ChildSource {
                 }
             }
         }
-        if let Some(description) = description.filter(|d| !d.is_empty()) {
-            metadata.insert("description".to_owned(), description);
+        for (key, value) in [("description", &options.description), ("displayName", &options.display_name)] {
+            if let Some(value) = value.as_ref().filter(|value| !value.is_empty()) {
+                metadata.insert(key.to_owned(), value.clone());
+            }
         }
         metadata
     }
@@ -162,10 +170,33 @@ impl ChildSource {
 pub struct ChildOptions {
     pub detached: bool,
     pub description: Option<String>,
+    /// Shown in place of the name.
+    pub display_name: Option<String>,
+    pub branch_name: BranchName,
+    pub first_tab: FirstTab,
     /// The child's own default application (`WorktreeSettings.defaultApplicationId`, the
     /// dialog's "Use custom default application"); `None` inherits.
     pub default_application_id: Option<String>,
     pub show: ShowChild,
+}
+
+/// Whether a new branch keeps its name.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum BranchName {
+    /// Until the analyzer finds one for what the agent works on.
+    #[default]
+    Provisional,
+    Chosen,
+}
+
+/// The tab a new child workspace starts with.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum FirstTab {
+    /// Its default application's.
+    #[default]
+    Default,
+    /// An AI harness's, whose agent begins with a prompt.
+    Harness { application_id: String, prompt: FirstPrompt },
 }
 
 /// Whether a new child workspace is shown.
@@ -414,6 +445,8 @@ pub struct SessionStore {
     restore: Restore,
     /// For a session on an ssh host: where its web apps' ports are forwarded from.
     remote: Option<crate::web_app::RemoteHost>,
+    /// What the daemon's host's agents can ask this app (known with the first snapshot).
+    tools: Tools,
     /// Recently used worktrees on the daemon's host (`~/.treeterm/worktrees.json`). Set by
     /// the app; `None` (tests) records nothing.
     registry_api: Option<treeterm_core::worktree_registry::WorktreeRegistry>,
@@ -430,6 +463,7 @@ pub struct SessionStore {
     /// generations.
     traffic: Entity<crate::traffic::ConnectionTraffic>,
     _session_watch: Task<()>,
+    _calls: Task<()>,
 }
 
 impl SessionStore {
@@ -467,6 +501,7 @@ impl SessionStore {
                 Ok(()) | Err(_) => {} // Err: store dropped, nothing to report to
             }
         });
+        let calls = crate::mcp::serve(conn.clone(), cx);
         let registry = Rc::new(AppRegistry::from_settings(settings.read(cx).settings()));
         let settings_events = cx.subscribe(&settings, |session, _, event: &SettingsEvent, cx| match event {
             SettingsEvent::Changed => session.on_settings_changed(cx),
@@ -497,6 +532,7 @@ impl SessionStore {
             shown: false,
             restore: Restore::FirstRef,
             remote: None,
+            tools: Tools::None,
             registry_api: None,
             git_controllers: HashMap::new(),
             github,
@@ -505,6 +541,7 @@ impl SessionStore {
             session_id: String::new(),
             traffic,
             _session_watch: session_watch,
+            _calls: calls,
         }
     }
 
@@ -563,6 +600,11 @@ impl SessionStore {
 
     pub fn registry(&self) -> &Rc<AppRegistry> {
         &self.registry
+    }
+
+    /// The screen of the agent that `command` starts has rules.
+    pub fn knows_screen_of(&self, command: &str) -> bool {
+        self.llm.as_ref().is_some_and(|llm| llm.rules().for_command(command).is_some())
     }
 
     pub fn version(&self) -> u64 {
@@ -708,6 +750,7 @@ impl SessionStore {
         self.session_id = session.id;
         self.lock = session.lock;
         self.data_dir = session.workspace_data_dir;
+        self.tools = Tools::of_daemon(&session.daemon_program, &session.daemon_socket);
         self.state = SessionState::Live;
 
         // A ref sync rejected under another window's lock waits for the unlock. An
@@ -1047,12 +1090,12 @@ impl SessionStore {
         let registry = self.registry.clone();
         let settings = self.settings.read(cx).settings().clone();
         let llm = self.llm.clone();
-        let remote = self.remote.clone();
+        let (remote, tools) = (self.remote.clone(), self.tools.clone());
         let traffic = self.traffic.update(cx, |traffic, cx| traffic.workspace(&id, cx));
         let connection = self.connection;
         let images = crate::terminal::ImagePaste::beside_workspaces(&self.data_dir);
         let store = cx.new(|cx| {
-            WorkspaceStore::new(workspace, conn, registry, settings, llm, remote, traffic, connection, images, cx)
+            WorkspaceStore::new(workspace, conn, registry, settings, llm, remote, tools, traffic, connection, images, cx)
         });
         let owned = id.clone();
         let subscription = cx.subscribe(&store, move |session, store, event: &WorkspaceEvent, cx| match event {
@@ -1992,9 +2035,8 @@ impl SessionStore {
             drop(drain);
             let published = this.update(cx, |s, cx| match created {
                 Ok(info) => {
-                    let metadata = source.metadata(options.description.clone());
-                    let own_default = options.default_application_id.clone();
-                    Some(s.add_child(&child_id, &parent, name.clone(), info, options.detached, metadata, own_default, cx))
+                    let metadata = source.metadata(&options);
+                    Some(s.add_child(&child_id, &parent, name.clone(), info, metadata, options, cx))
                 }
                 Err(error) => {
                     s.fail_child(&child_id, &name, error.to_string(), cx);
@@ -2017,16 +2059,6 @@ impl SessionStore {
     /// added (it then loads as [`Self::add_child_workspace`] does), or why it was not.
     /// Runs to the end even when the receiver is dropped.
     pub fn quick_fork(&mut self, workspace_id: &str, cx: &mut Context<Self>) -> oneshot::Receiver<Result<String, String>> {
-        self.quick_fork_shown(workspace_id, ShowChild::Now, cx)
-    }
-
-    /// [`Self::quick_fork`], the child shown or not.
-    pub fn quick_fork_shown(
-        &mut self,
-        workspace_id: &str,
-        show: ShowChild,
-        cx: &mut Context<Self>,
-    ) -> oneshot::Receiver<Result<String, String>> {
         let (done, result) = oneshot::channel();
         let root = match self.workspace_store(workspace_id).map(|store| store.read(cx).file().git_root_path.clone()) {
             Some(Some(root)) => root,
@@ -2048,10 +2080,7 @@ impl SessionStore {
                     .find(|candidate| !existing.contains(candidate))
                 {
                     Some(name) => this
-                        .update(cx, |s, cx| {
-                            let options = ChildOptions { show, ..ChildOptions::default() };
-                            s.create_child(&parent, ChildSource::NewBranch { name }, options, cx)
-                        })
+                        .update(cx, |s, cx| s.add_child_workspace(&parent, name, false, None, cx))
                         .unwrap_or_else(|_| Err("session store dropped".to_owned())),
                     None => Err("Failed to generate unique branch name".to_owned()),
                 },
@@ -2137,7 +2166,8 @@ impl SessionStore {
     ) -> Result<(String, oneshot::Receiver<()>), String> {
         let parent = self.adoptable(parent_id, &worktree.path, cx)?;
         let id = new_workspace_id();
-        let published = self.add_child(&id, &parent, name, worktree, false, metadata, own_default, cx);
+        let options = ChildOptions { default_application_id: own_default, ..ChildOptions::default() };
+        let published = self.add_child(&id, &parent, name, worktree, metadata, options, cx);
         self.make_active(id.clone(), cx);
         Ok((id, published))
     }
@@ -2167,11 +2197,11 @@ impl SessionStore {
         parent: &Entity<WorkspaceStore>,
         name: String,
         info: treeterm_core::git::WorktreeInfo,
-        detached: bool,
-        extra_metadata: std::collections::BTreeMap<String, String>,
-        own_default: Option<String>,
+        mut metadata: std::collections::BTreeMap<String, String>,
+        options: ChildOptions,
         cx: &mut Context<Self>,
     ) -> oneshot::Receiver<()> {
+        let ChildOptions { detached, default_application_id: own_default, first_tab, .. } = options;
         use treeterm_core::wire::workspace_file::{AppState, WorkspaceStatus};
         let (parent_id, git_root_path, settings) = {
             let ws = parent.read(cx).workspace();
@@ -2187,7 +2217,10 @@ impl SessionStore {
             .chain(std::iter::once(settings.default_application_id.as_str()))
             .filter(|id| !id.is_empty())
             .chain(inherited.iter().map(String::as_str));
-        if let Some(app) = self.registry.default_for_workspace(candidates, &global_default) {
+        // A harness with a prompt is added once its workspace is there.
+        if let FirstTab::Default = first_tab
+            && let Some(app) = self.registry.default_for_workspace(candidates, &global_default)
+        {
             let tab_id = crate::workspace_store::new_tab_id();
             app_states.insert(
                 tab_id.clone(),
@@ -2199,7 +2232,6 @@ impl SessionStore {
             );
             active_tab_id = Some(tab_id);
         }
-        let mut metadata = extra_metadata;
         metadata.insert("sortOrder".to_owned(), self.next_sort_order(Some(&parent_id), cx));
         let now = now_millis();
         let file = WorkspaceFile {
@@ -2231,6 +2263,11 @@ impl SessionStore {
             },
             cx,
         );
+        if let (FirstTab::Harness { application_id, prompt }, Some(store)) = (first_tab, self.workspace_store(id).cloned())
+            && store.update(cx, |w, cx| w.add_prompted_tab(&application_id, prompt, cx)).is_none()
+        {
+            tracing::warn!(%application_id, "a new workspace's AI harness left the settings meanwhile");
+        }
         self.save_registry_entry(id, cx);
         published
     }
@@ -2623,6 +2660,7 @@ impl SessionStore {
     pub fn dispose(&mut self, cx: &mut Context<Self>) {
         tracing::info!(session = %self.session_id, "session store disposed");
         self.disposed = true;
+        self._calls = Task::ready(());
         self.syncs.clear();
         self.ops.clear();
         self.op_runner = None;

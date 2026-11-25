@@ -26,6 +26,7 @@ The daemon is a standalone Rust binary. Build it with `cargo build --release` in
 | Exec Manager | `exec_manager.rs` | One-shot command execution with streaming I/O |
 | Filesystem | `filesystem.rs` | Secure file I/O scoped to workspace boundaries |
 | Session Store | `session_store.rs` | In-memory session persistence + watch broadcasting |
+| Calls, MCP | `calls.rs`, `mcp.rs` | What programs on the host ask the app, passed on unread; `treeterm-daemon mcp` for agents |
 | gRPC Server | `grpc_server.rs` | Exposes the operations of `treeterm.proto` via gRPC (tonic) |
 | Claim | `claim.rs` | One daemon per socket: the lock beside it, taking it over, giving it up |
 | Process, Hand-over | `process.rs`, `handoff.rs` | Signals; replacing the running daemon in place by another build (`exec`) |
@@ -36,6 +37,8 @@ A daemon outlives the app builds that use it, so a newer app meets older daemons
 
 - `PROTOCOL_GENERATION` (`treeterm-proto/src/lib.rs`) says whether they understand each other; another build of the same generation is used as it is. Raise it only for a change that an older client or daemon could not work with. Adding an RPC or an optional field is not one: let the action that needs it fail on its own (`UNIMPLEMENTED`).
 - `Upgrade` replaces a running daemon by another build without ending its terminals. What one build hands the next is `handoff::Handed`: only ever add fields, with new tags.
+
+An AI agent asks the app for things (its MCP tools) through its host's daemon: `treeterm-daemon mcp` → `CallApp` → the app's `ServeCalls`. The daemon does not read the calls; the tools are the app's (`treeterm-model`'s `mcp.rs` and `control.rs`), so a new one needs no new daemon. A session serves its own daemon's calls and reaches its own workspaces only. How an agent is told of it is `treeterm-core`'s `agent_launch.rs`.
 
 **Git ops are NOT in the daemon.** They live in the app and run through `ExecStream`.
 

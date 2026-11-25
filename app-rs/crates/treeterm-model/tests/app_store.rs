@@ -32,7 +32,7 @@ use treeterm_testkit::fake_ssh::{Proxy, fake_ssh_response, remote_config, ssh_en
 use treeterm_testkit::logs::Captured;
 
 mod common;
-use common::{Harness, Proxy as DaemonProxy, harness, refusing_daemon, wait_until, wait_until_app};
+use common::{Harness, Proxy as DaemonProxy, call, harness, refusing_daemon, wait_until, wait_until_app};
 
 /// The daemon (in this process) runs `echo $HOME` with this process's environment: point
 /// `HOME` at an empty directory, so the remote home workspace and the worktree registry
@@ -1854,4 +1854,58 @@ fn a_remote_page_whose_forwards_all_fail_says_so_after_5_attempts_as_in_electron
     assert!(tried[1..].iter().all(|port| (20000..45000).contains(port)), "{tried:?}");
     assert_eq!(forwards(cx, &app), []);
     page.update(cx, |p, cx| p.close(cx));
+}
+
+#[gpui_kit::test]
+fn an_agent_on_an_ssh_host_asks_this_app_for_as_long_as_it_is_connected(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    isolated_home();
+    let (h, local) = (harness(), harness());
+    publish_a_and_b(&h);
+    publish(&local, &[("here", body("here"))]);
+    let app = app(cx, &h, Some(local.daemon.socket_path()));
+    app.connect(cx);
+    let session = app.restored(cx);
+    let loaded = |session: &SessionStore| ["a", "b"].iter().all(|id| session.workspace_store(id).is_some());
+    wait_until(cx, &session, loaded);
+    wait_until_app(cx, &app.app, |a, cx| {
+        a.local_session().is_some_and(|s| s.read(cx).workspace_store("here").is_some())
+    });
+
+    let list = |cx: &mut TestAppContext| {
+        let request = serde_json::json!({ "id": 1, "method": "tools/call", "params": { "name": "list" } });
+        call(cx, &h, ("a", ""), &request).map(|answer| answer["result"]["content"][0]["text"].as_str().unwrap().to_owned())
+    };
+    let listed = list(cx).unwrap();
+    assert!(listed.contains(r#""id": "a""#) && listed.contains(r#""id": "b""#), "{listed}");
+    assert!(!listed.contains("here"), "this machine's workspaces are not the host's: {listed}");
+
+    // The connection is lost: the agent is told at once.
+    app.refuse.store(true, Ordering::SeqCst);
+    app.tunnels.lock().unwrap().clear();
+    wait_until(cx, &app.app, |a| {
+        matches!(remote(a).map(|slot| &slot.state), Some(ConnState::Reconnecting { .. }))
+    });
+    let mut told = list(cx);
+    for _ in 0..100 {
+        if told.is_err() {
+            break;
+        }
+        told = list(cx);
+    }
+    assert!(told.unwrap_err().contains("No TreeTerm app is connected"));
+
+    // It comes back, and is asked again.
+    app.refuse.store(false, Ordering::SeqCst);
+    app.app.read_with(cx, |a, _| a.reconnect_now(&remote_id()));
+    wait_until(cx, &app.app, |a| matches!(remote(a).map(|slot| &slot.state), Some(ConnState::Connected(_))));
+    let mut listed = list(cx);
+    for _ in 0..100 {
+        if listed.as_ref().is_ok_and(|text| text.contains(r#""id": "a""#) && text.contains(r#""id": "b""#)) {
+            return;
+        }
+        settle(cx);
+        listed = list(cx);
+    }
+    panic!("{listed:?}");
 }

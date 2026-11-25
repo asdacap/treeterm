@@ -11,6 +11,7 @@ use tokio::sync::{Notify, mpsc};
 use tokio_stream::Stream;
 use tokio_stream::wrappers::ReceiverStream;
 
+use crate::DaemonConfig;
 use crate::claim::Claim;
 use crate::filesystem::sha256_hex;
 use crate::handoff::{Handed, Pty};
@@ -133,9 +134,9 @@ fn sha256_of(path: &Path) -> std::io::Result<String> {
 }
 
 /// Go on from what the daemon before this one handed over: its session, with its PTYs.
-pub async fn take_over(handed: Handed, workspaces_dir: PathBuf) -> Result<SessionStore, String> {
+pub async fn take_over(handed: Handed, config: &DaemonConfig) -> Result<SessionStore, String> {
     let session = handed.session.ok_or("no session")?;
-    let store = SessionStore::restore(session, workspaces_dir);
+    let store = SessionStore::restore(session, config);
     let ptys = store.pty_manager();
     ptys.set_started(usize::try_from(handed.ptys_started).map_err(|error| error.to_string())?);
     for pty in handed.ptys {
@@ -193,6 +194,7 @@ mod tests {
             lock: Some(SessionLock { acquired_at: 1, expires_at: i64::MAX }),
             workspace_refs: vec![WorkspaceRef { id: "w".into(), path: "/w".into() }],
             workspace_data_dir: "/old".into(),
+            daemon_program: "/old/daemon".into(),
             ..Session::default()
         };
         let pty = |id: &str, cols: u32| Pty {
@@ -209,17 +211,23 @@ mod tests {
             ptys_started: 12,
             ..Handed::default()
         };
-        let store = take_over(handed, "/new".into()).await.unwrap();
+        let config = DaemonConfig {
+            workspaces_dir: "/new".into(),
+            program: "/new/daemon".into(),
+            socket_path: "/new/d.sock".into(),
+        };
+        let store = take_over(handed, &config).await.unwrap();
         let session = store.session().await;
         assert_eq!((session.id.as_str(), session.version, session.lock), ("session-1", 9, None));
         assert_eq!((session.workspace_data_dir.as_str(), session.workspace_refs.len()), ("/new", 1));
+        assert_eq!((session.daemon_program.as_str(), session.daemon_socket.as_str()), ("/new/daemon", "/new/d.sock"));
         let ids: Vec<String> = store.pty_manager().list_sessions().await.into_iter().map(|s| s.id).collect();
         assert_eq!(ids, ["kept"]);
         assert_eq!(store.pty_manager().started(), 12);
         // Not read: it has no PTY any more.
         let (events, _) = store.pty_manager().subscribe_with_initial_state("kept").await.unwrap();
         assert!(matches!(events[0], BufferEvent::Resize { .. }));
-        assert!(take_over(Handed::default(), "/new".into()).await.is_err());
+        assert!(take_over(Handed::default(), &config).await.is_err());
     }
 
     #[test]

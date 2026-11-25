@@ -1,5 +1,9 @@
-//! What the `treeterm agent` command asks of the running app: see the workspaces and their
-//! agents, fork one, prompt its agent, wait for it and read its screen.
+//! What an AI agent in one of a session's terminals can have this app do (its tools, see
+//! [`crate::mcp`]): see the workspaces and their agents, fork a workspace with a prompt, prompt
+//! its agent, wait for it and read its screen.
+//!
+//! Only within the session whose daemon the agent runs on: what runs on an ssh host has no say
+//! over this machine or another host.
 //!
 //! A workspace's agent is its running AI-harness tab. Nothing here moves the user: no
 //! workspace is shown, no focus taken. An agent waiting for an answer or an approval is never
@@ -9,14 +13,16 @@
 
 use std::time::{Duration, SystemTime};
 
-use gpui_kit::{App, AsyncApp, Entity, Task};
-use serde::{Deserialize, Serialize};
+use gpui_kit::{App, AsyncApp, Context, Entity, WeakEntity};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use treeterm_core::activity::{ActivityState, Transition};
+use treeterm_core::agent_launch::{FirstPrompt, MAX_PROMPT_BYTES};
 use treeterm_core::screen_rules::Verdict;
 
-use crate::app_store::{AppStore, ConnState};
-use crate::session_store::{ChildOptions, ChildSource, SessionStore, ShowChild, WorkspaceEntry};
+use crate::apps::{AI_HARNESS_PREFIX, AppKind};
+use crate::child_dialog::name_problem;
+use crate::session_store::{BranchName, ChildOptions, ChildSource, FirstTab, SessionStore, ShowChild, WorkspaceEntry};
 use crate::workspace_store::{TabContent, WorkspaceStore};
 
 /// How often a wait looks again.
@@ -26,41 +32,64 @@ pub const START_TIMEOUT: Duration = Duration::from_secs(120);
 /// How long a prompted agent has to be seen working.
 pub const PROMPT_TIMEOUT: Duration = Duration::from_secs(30);
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "command", rename_all = "camelCase", deny_unknown_fields)]
+/// Who asks: whose terminal it is asked from, in the caller's words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Caller {
+    pub workspace: String,
+    pub tab: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
-    /// Every workspace of every connected session.
+    /// Every workspace of the session.
     List,
-    /// A child workspace; its branch gets a random name when none is given.
-    Fork { workspace: String, branch: Branch, prompt: FirstPrompt },
-    /// Type a prompt into the workspace's agent.
-    Prompt { workspace: String, text: String, then: Then },
-    /// Wait until the workspace's agent is not working.
-    Wait { workspace: String, timeout_secs: u64 },
-    /// The last lines of the agent's screen.
-    Read { workspace: String, lines: usize },
+    Fork(Fork),
+    Prompt(Prompt),
+    Wait(Wait),
+    Read(Read),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Branch {
-    Random,
-    Named(String),
+/// A child of the caller's workspace, whose agent begins with a prompt.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fork {
+    pub title: String,
+    pub branch: String,
+    pub prompt: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum FirstPrompt {
-    None,
-    Text(String),
+/// Type a prompt into the workspace's agent.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Prompt {
+    pub workspace: String,
+    pub text: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Then {
-    Return,
-    /// Until the agent is done with it.
-    Wait { timeout_secs: u64 },
+/// Wait until the workspace's agent is not working.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wait {
+    pub workspace: String,
+    #[serde(default = "default_timeout")]
+    pub timeout_seconds: u64,
+}
+
+/// The last lines of the agent's screen.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Read {
+    pub workspace: String,
+    #[serde(default = "default_lines")]
+    pub lines: usize,
+}
+
+pub fn default_timeout() -> u64 {
+    600
+}
+
+pub fn default_lines() -> usize {
+    80
 }
 
 /// Why a request was not carried out. The code is for programs.
@@ -72,77 +101,76 @@ pub struct Refusal {
 }
 
 impl Refusal {
-    fn new(code: &'static str, message: impl Into<String>) -> Self {
+    pub fn new(code: &'static str, message: impl Into<String>) -> Self {
         Self { code, message: message.into() }
     }
 }
 
-type Outcome = Result<Value, Refusal>;
+pub type Outcome = Result<Value, Refusal>;
 
-/// Answer one request line.
-pub fn answer(store: &Entity<AppStore>, line: &str, cx: &mut App) -> Task<Value> {
-    let request: Request = match serde_json::from_str(line) {
-        Ok(request) => request,
-        Err(error) => return Task::ready(reply(Err(Refusal::new("invalid_request", error.to_string())))),
-    };
-    let store = store.clone();
-    cx.spawn(async move |cx| reply(handle(&store, request, cx).await))
-}
-
-fn reply(outcome: Outcome) -> Value {
-    match outcome {
-        Ok(result) => json!({ "result": result }),
-        Err(Refusal { code, message }) => json!({ "error": { "code": code, "message": message } }),
-    }
-}
-
-async fn handle(store: &Entity<AppStore>, request: Request, cx: &mut AsyncApp) -> Outcome {
+/// Carry out what `caller` asks of its session. Held weakly, as everything here is: what waits
+/// does not keep a session that is gone.
+pub async fn carry_out(
+    session: &WeakEntity<SessionStore>,
+    caller: &Caller,
+    request: Request,
+    cx: &mut AsyncApp,
+) -> Outcome {
     match request {
-        Request::List => Ok(store.read_with(cx, list)),
-        Request::Fork { workspace, branch, prompt } => fork(store, &workspace, branch, prompt, cx).await,
-        Request::Prompt { workspace, text, then } => {
-            let agent = find(store, &workspace, cx)?.1;
-            prompt(&agent, &text, then, cx).await
+        Request::List => look(session, cx, list),
+        Request::Fork(asked) => fork(session, caller, asked, cx).await,
+        Request::Prompt(Prompt { workspace, text }) => {
+            let workspace = find(session, &workspace, cx)?;
+            checked_text(&text)?;
+            let before = send(&workspace, &text, cx).await?;
+            taken_up(&workspace, before, cx).await?;
+            look(&workspace, cx, |w, cx| json!({ "sent": true, "agent": agent(w, cx) }))
         }
-        Request::Wait { workspace, timeout_secs } => {
-            let workspace = find(store, &workspace, cx)?.1;
-            wait(&workspace, Duration::from_secs(timeout_secs), cx).await
+        Request::Wait(Wait { workspace, timeout_seconds }) => {
+            let workspace = find(session, &workspace, cx)?;
+            wait(&workspace, Duration::from_secs(timeout_seconds), cx).await
         }
-        Request::Read { workspace, lines } => {
-            let workspace = find(store, &workspace, cx)?.1;
-            workspace.read_with(cx, |w, cx| read(w, lines, cx))
+        Request::Read(Read { workspace, lines }) => {
+            let workspace = find(session, &workspace, cx)?;
+            look(&workspace, cx, |w, cx| read(w, lines, cx))?
         }
     }
+}
+
+fn gone() -> Refusal {
+    Refusal::new("disconnected", "TreeTerm closed this session, or the workspace")
+}
+
+fn look<S: 'static, T>(store: &WeakEntity<S>, cx: &mut AsyncApp, read: impl FnOnce(&S, &App) -> T) -> Result<T, Refusal> {
+    store.read_with(cx, read).map_err(|_| gone())
+}
+
+fn change<S: 'static, T>(
+    store: &WeakEntity<S>,
+    cx: &mut AsyncApp,
+    update: impl FnOnce(&mut S, &mut Context<S>) -> T,
+) -> Result<T, Refusal> {
+    store.update(cx, update).map_err(|_| gone())
 }
 
 // --- looking ------------------------------------------------------------------------------------
 
-fn sessions(store: &AppStore) -> impl Iterator<Item = (&str, &Entity<SessionStore>)> {
-    store.sessions().filter_map(|slot| match &slot.state {
-        ConnState::Connected(session) => Some((slot.id.as_str(), session)),
-        ConnState::Connecting(_) | ConnState::Reconnecting { .. } | ConnState::Failed { .. } => None,
-    })
-}
-
-fn list(store: &AppStore, cx: &App) -> Value {
-    let workspaces: Vec<Value> = sessions(store)
-        .flat_map(|(id, session)| {
-            let session = session.read(cx);
-            let rows = session.tree_rows(&Default::default(), cx);
-            rows.into_iter().filter_map(move |row| {
-                let workspace = session.workspace_store(&row.id)?.read(cx);
-                let file = workspace.file();
-                Some(json!({
-                    "id": row.id,
-                    "session": id,
-                    "name": file.display_name(),
-                    "description": file.metadata.get("description"),
-                    "parent": file.parent_id,
-                    "path": workspace.workspace().path,
-                    "branch": file.git_branch,
-                    "agent": agent(workspace, cx),
-                }))
-            })
+fn list(session: &SessionStore, cx: &App) -> Value {
+    let rows = session.tree_rows(&Default::default(), cx);
+    let workspaces: Vec<Value> = rows
+        .into_iter()
+        .filter_map(|row| {
+            let workspace = session.workspace_store(&row.id)?.read(cx);
+            let file = workspace.file();
+            Some(json!({
+                "id": row.id,
+                "name": file.display_name(),
+                "description": file.metadata.get("description"),
+                "parent": file.parent_id,
+                "path": workspace.workspace().path,
+                "branch": file.git_branch,
+                "agent": agent(workspace, cx),
+            }))
         })
         .collect();
     json!({ "workspaces": workspaces })
@@ -162,18 +190,12 @@ fn agent(workspace: &WorkspaceStore, cx: &App) -> Value {
 }
 
 fn find(
-    store: &Entity<AppStore>,
+    session: &WeakEntity<SessionStore>,
     workspace: &str,
     cx: &mut AsyncApp,
-) -> Result<(Entity<SessionStore>, Entity<WorkspaceStore>), Refusal> {
-    store
-        .read_with(cx, |store, cx| {
-            sessions(store).find_map(|(_, session)| {
-                let found = session.read(cx).workspace_store(workspace)?;
-                Some((session.clone(), found.clone()))
-            })
-        })
-        .ok_or_else(|| Refusal::new("workspace_not_found", format!("No workspace {workspace} in a connected session")))
+) -> Result<WeakEntity<WorkspaceStore>, Refusal> {
+    look(session, cx, |session, _| session.workspace_store(workspace).map(Entity::downgrade))?
+        .ok_or_else(|| Refusal::new("workspace_not_found", format!("No workspace {workspace:?} in this session")))
 }
 
 fn harness(workspace: &WorkspaceStore) -> Result<String, Refusal> {
@@ -217,10 +239,26 @@ fn read(workspace: &WorkspaceStore, lines: usize, cx: &App) -> Outcome {
     let Some(TabContent::Terminal(terminal)) = workspace.tab_content(&tab) else {
         return Err(Refusal::new("no_agent", "The AI harness has no terminal yet"));
     };
-    let screen = terminal.read(cx).buffer_lines();
-    let end = screen.iter().rposition(|line| !line.trim().is_empty()).map_or(0, |last| last + 1);
-    let text = screen[end.saturating_sub(lines)..end].join("\n");
+    let text = last_lines(&terminal.read(cx).buffer_lines(), lines);
     Ok(json!({ "text": text, "agent": agent(workspace, cx) }))
+}
+
+/// The last `count` lines of a terminal. A run of blank ones is one: a full-screen agent's are
+/// most of its screen.
+fn last_lines(terminal: &[String], count: usize) -> String {
+    let blank = |line: &str| line.trim().is_empty();
+    let mut lines: Vec<&str> = Vec::new();
+    for line in terminal.iter().rev().map(String::as_str) {
+        if lines.len() == count {
+            break;
+        }
+        if blank(line) && lines.last().is_none_or(|below| blank(below)) {
+            continue;
+        }
+        lines.push(line);
+    }
+    lines.reverse();
+    lines.join("\n")
 }
 
 // --- acting -------------------------------------------------------------------------------------
@@ -245,10 +283,10 @@ async fn poll<T>(
     }
 }
 
-async fn wait(workspace: &Entity<WorkspaceStore>, timeout: Duration, cx: &mut AsyncApp) -> Outcome {
+async fn wait(workspace: &WeakEntity<WorkspaceStore>, timeout: Duration, cx: &mut AsyncApp) -> Outcome {
     let timed_out = Refusal::new("timeout", "The agent is still working");
     poll(timeout, timed_out, cx, |cx| {
-        workspace.read_with(cx, |w, cx| {
+        look(workspace, cx, |w, cx| {
             if w.running_harness().is_none() && w.has_harness_tab() {
                 return Ok(None); // starting
             }
@@ -256,41 +294,30 @@ async fn wait(workspace: &Entity<WorkspaceStore>, timeout: Duration, cx: &mut As
                 Some(ActivityState::Working) | None => None,
                 Some(_) => Some(json!({ "agent": agent(w, cx) })),
             })
-        })
+        })?
     })
     .await
 }
 
-async fn prompt(workspace: &Entity<WorkspaceStore>, text: &str, then: Then, cx: &mut AsyncApp) -> Outcome {
-    let before = send(workspace, text, cx).await?;
-    match then {
-        Then::Return => Ok(json!({ "sent": true })),
-        Then::Wait { timeout_secs } => {
-            taken_up(workspace, before, cx).await?;
-            wait(workspace, Duration::from_secs(timeout_secs), cx).await
-        }
-    }
-}
-
 /// Type a prompt into the agent; when its state last changed before that.
 async fn send(
-    workspace: &Entity<WorkspaceStore>,
+    workspace: &WeakEntity<WorkspaceStore>,
     text: &str,
     cx: &mut AsyncApp,
 ) -> Result<Option<SystemTime>, Refusal> {
-    let (before, write) = workspace.update(cx, |w, cx| {
+    let (before, write) = change(workspace, cx, |w, cx| {
         takes_prompts(w, cx)?;
         let tab = harness(w)?;
         let before = w.activity_states().transitions(&tab).last().map(|last| last.timestamp);
         Ok((before, w.send_to_harness(text, cx)))
-    })?;
+    })??;
     write.await.map_err(|error| Refusal::new("write_failed", error))?;
     Ok(before)
 }
 
 /// The agent was seen working since `before`: a state from before the prompt is not its answer.
 async fn taken_up(
-    workspace: &Entity<WorkspaceStore>,
+    workspace: &WeakEntity<WorkspaceStore>,
     before: Option<SystemTime>,
     cx: &mut AsyncApp,
 ) -> Result<(), Refusal> {
@@ -300,109 +327,195 @@ async fn taken_up(
     );
     let worked = |t: &&Transition| before.is_none_or(|before| t.timestamp > before) && t.to == ActivityState::Working;
     poll(PROMPT_TIMEOUT, stalled, cx, |cx| {
-        workspace.read_with(cx, |w, _| {
+        look(workspace, cx, |w, _| {
             let tab = harness(w)?;
             Ok(w.activity_states().transitions(&tab).iter().rev().find(worked).map(|_| ()))
-        })
+        })?
     })
     .await
 }
 
-async fn fork(
-    store: &Entity<AppStore>,
-    parent: &str,
-    branch: Branch,
-    prompt_text: FirstPrompt,
-    cx: &mut AsyncApp,
-) -> Outcome {
-    let (session, parent_store) = find(store, parent, cx)?;
-    let failed = |error: String| Refusal::new("fork_failed", error);
-    let child = match branch {
-        Branch::Random => session
-            .update(cx, |s, cx| s.quick_fork_shown(parent, ShowChild::No, cx))
-            .await
-            .unwrap_or_else(|_| Err("session store dropped".to_owned()))
-            .map_err(failed)?,
-        Branch::Named(name) => {
-            let options = ChildOptions { show: ShowChild::No, ..ChildOptions::default() };
-            let source = ChildSource::NewBranch { name };
-            session.update(cx, |s, cx| s.create_child(parent, source, options, cx)).map_err(failed)?
-        }
+fn checked_text(text: &str) -> Result<(), Refusal> {
+    let invalid = |why: String| Err(Refusal::new("invalid_prompt", why));
+    if text.trim().is_empty() {
+        return invalid("The prompt is empty".to_owned());
+    }
+    if text.len() > MAX_PROMPT_BYTES {
+        return invalid(format!(
+            "The prompt is {} bytes, of at most {MAX_PROMPT_BYTES}: write the rest to a file and name it",
+            text.len()
+        ));
+    }
+    // No terminal input, and no argument, holds one.
+    if text.contains('\0') {
+        return invalid("The prompt has a NUL character".to_owned());
+    }
+    Ok(())
+}
+
+/// How a forked workspace's agent gets its prompt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Delivery {
+    /// On its command line.
+    Argument,
+    /// Typed, once its screen's rules know that it takes one.
+    Typed,
+}
+
+/// The AI harness that a fork asked for from `tab` runs: that tab's, or its workspace's.
+fn callers_harness(workspace: &WorkspaceStore, tab: &str) -> Result<String, Refusal> {
+    let tabs = &workspace.file().app_states;
+    let its_own = tabs.get(tab).filter(|tab| tab.application_id.starts_with(AI_HARNESS_PREFIX));
+    match its_own {
+        Some(tab) => Ok(tab.application_id.clone()),
+        None => Ok(tabs[&harness(workspace)?].application_id.clone()),
+    }
+}
+
+fn delivery(session: &SessionStore, application_id: &str) -> Result<Delivery, Refusal> {
+    let app = session.registry().get(application_id);
+    let Some(AppKind::AiHarness { command, agent, .. }) = app.map(|app| &app.kind) else {
+        return Err(Refusal::new("no_agent", format!("The AI harness {application_id} is not in TreeTerm's settings")));
     };
+    if agent.begins_with_prompt(command) {
+        return Ok(Delivery::Argument);
+    }
+    if session.knows_screen_of(command) {
+        return Ok(Delivery::Typed);
+    }
+    Err(Refusal::new(
+        "agent_unknown",
+        format!(
+            "Nothing tells when the agent that {command:?} starts takes a prompt: in TreeTerm's settings, choose which \
+             agent it is, or put \"$TREETERM_PROMPT\" into its command. Nothing was created"
+        ),
+    ))
+}
+
+async fn fork(session: &WeakEntity<SessionStore>, caller: &Caller, asked: Fork, cx: &mut AsyncApp) -> Outcome {
+    let parent = find(session, &caller.workspace, cx)?;
+    let (title, branch) = (asked.title.trim().to_owned(), asked.branch.trim().to_owned());
+    if title.is_empty() || branch.is_empty() {
+        return Err(Refusal::new("invalid_name", "The title or the branch is empty"));
+    }
+    if let Some(problem) = name_problem(&branch) {
+        return Err(Refusal::new("invalid_name", problem));
+    }
+    checked_text(&asked.prompt)?;
+    let harness = look(&parent, cx, |w, _| callers_harness(w, &caller.tab))??;
+    let delivery = look(session, cx, |s, _| delivery(s, &harness))??;
+
+    let failed = |error: String| Refusal::new("fork_failed", error);
+    let options = ChildOptions {
+        display_name: Some(title),
+        branch_name: BranchName::Chosen,
+        first_tab: FirstTab::Harness { application_id: harness, prompt: FirstPrompt::Text(asked.prompt.clone()) },
+        show: ShowChild::No,
+        ..ChildOptions::default()
+    };
+    let source = ChildSource::NewBranch { name: branch };
+    let child = change(session, cx, |s, cx| s.create_child(&caller.workspace, source, options, cx))?.map_err(failed)?;
     let timed_out = Refusal::new("timeout", format!("Workspace {child} is still being created"));
     let workspace = poll(START_TIMEOUT, timed_out, cx, |cx| {
-        session.read_with(cx, |s, _| match s.entry(&child) {
-            Some(WorkspaceEntry::Loaded(store)) => Ok(Some(store.clone())),
+        look(session, cx, |s, _| match s.entry(&child) {
+            Some(WorkspaceEntry::Loaded(store)) => Ok(Some(store.downgrade())),
             Some(WorkspaceEntry::Loading { .. }) => Ok(None),
             Some(WorkspaceEntry::Error { error, .. }) => Err(failed(error.clone())),
             Some(WorkspaceEntry::OperationError { error, .. }) => Err(failed(error.clone())),
             None => Err(failed("The workspace was dismissed".to_owned())),
-        })
+        })?
     })
     .await?;
-    let FirstPrompt::Text(text) = prompt_text else {
-        return Ok(json!({ "workspace": child }));
-    };
     // From here on the workspace is there: say so with whatever goes wrong.
-    match first_prompt(&parent_store, &workspace, &text, cx).await {
-        Ok(()) => Ok(json!({ "workspace": child })),
+    match begin(&workspace, delivery, &asked.prompt, cx).await {
+        Ok(()) => look(&workspace, cx, |w, _| {
+            json!({ "workspace": child, "path": w.workspace().path, "branch": w.file().git_branch })
+        }),
         Err(Refusal { code, message }) => {
-            Err(Refusal::new(code, format!("Workspace {child} was created. {message}")))
+            Err(Refusal::new(code, format!("Workspace {child} was created, but: {message}")))
         }
     }
 }
 
-/// Start the agent of a new workspace and prompt it, until it works on that.
-async fn first_prompt(
-    parent: &Entity<WorkspaceStore>,
-    workspace: &Entity<WorkspaceStore>,
+/// Until a new workspace's agent has its prompt.
+async fn begin(
+    workspace: &WeakEntity<WorkspaceStore>,
+    delivery: Delivery,
     text: &str,
     cx: &mut AsyncApp,
 ) -> Result<(), Refusal> {
-    start_agent(parent, workspace, cx).await?;
-    let before = send(workspace, text, cx).await?;
-    taken_up(workspace, before, cx).await
+    started(workspace, cx).await?;
+    match delivery {
+        Delivery::Argument => Ok(()),
+        Delivery::Typed => {
+            ready(workspace, cx).await?;
+            let before = send(workspace, text, cx).await?;
+            taken_up(workspace, before, cx).await
+        }
+    }
 }
 
-/// An agent running in `workspace` (the parent's, when its first tab is none), past its
-/// start-up.
-async fn start_agent(
-    parent: &Entity<WorkspaceStore>,
-    workspace: &Entity<WorkspaceStore>,
-    cx: &mut AsyncApp,
-) -> Result<(), Refusal> {
-    let app = parent.read_with(cx, |w, _| {
-        let (tab, _) = w.running_harness()?;
-        Some(w.file().app_states[&tab].application_id.clone())
-    });
-    workspace.update(cx, |w, cx| {
-        if w.has_harness_tab() {
-            return Ok(());
-        }
-        let app = app.ok_or_else(|| Refusal::new("no_agent", "Neither workspace has an AI harness"))?;
-        match w.add_tab(&app, cx) {
-            Some(_) => Ok(()),
-            None => Err(Refusal::new("no_agent", format!("There is no application {app}"))),
-        }
-    })?;
-    let timed_out = Refusal::new("timeout", "The agent did not get ready");
+/// The agent's command is started.
+async fn started(workspace: &WeakEntity<WorkspaceStore>, cx: &mut AsyncApp) -> Result<(), Refusal> {
+    let timed_out = Refusal::new("timeout", "The agent was not started");
     poll(START_TIMEOUT, timed_out, cx, |cx| {
-        workspace.read_with(cx, |w, cx| {
-            let Some((tab, _)) = w.running_harness() else {
-                return Ok(None); // its PTY is being created
-            };
-            if w.analyzer(&tab).is_none() {
-                return Ok(None); // its terminal is attaching
+        look(workspace, cx, |w, _| {
+            if w.running_harness().is_some() {
+                return Ok(Some(()));
             }
+            let failed = w.file().app_states.keys().find_map(|tab| match w.tab_content(tab) {
+                Some(TabContent::Failed(error)) => Some(error),
+                Some(_) | None => None,
+            });
+            match failed {
+                Some(error) => Err(Refusal::new("no_agent", error)),
+                None if w.has_harness_tab() => Ok(None),
+                None => Err(Refusal::new("no_agent", "Its tab was closed")),
+            }
+        })?
+    })
+    .await
+}
+
+/// The agent is past its start-up, and takes a prompt.
+async fn ready(workspace: &WeakEntity<WorkspaceStore>, cx: &mut AsyncApp) -> Result<(), Refusal> {
+    let timed_out = Refusal::new("timeout", "The agent did not get ready: it was not prompted");
+    poll(START_TIMEOUT, timed_out, cx, |cx| {
+        look(workspace, cx, |w, cx| {
+            harness(w)?;
             match verdict(w, cx) {
                 Some(Verdict::Idle { .. }) => Ok(Some(())),
                 Some(Verdict::Blocked { rule }) => {
                     Err(Refusal::new("agent_blocked", format!("The agent waits for the user ({rule})")))
                 }
-                Some(Verdict::Working { .. } | Verdict::Covered { .. } | Verdict::NoMatch) => Ok(None),
-                None => Err(Refusal::new("agent_unknown", "Nothing tells when this agent is ready: it has no screen rules")),
+                // Its terminal may still be attaching.
+                Some(Verdict::Working { .. } | Verdict::Covered { .. } | Verdict::NoMatch) | None => Ok(None),
             }
-        })
+        })?
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blank_lines_do_not_push_the_text_out() {
+        let terminal: Vec<String> = ["old", "", " ", "answer", "", "", "", "> ", "", ""].map(str::to_owned).into();
+        assert_eq!(last_lines(&terminal, 80), "old\n \nanswer\n\n> ");
+        assert_eq!(last_lines(&terminal, 3), "answer\n\n> ");
+        assert_eq!(last_lines(&terminal, 0), "");
+        assert_eq!(last_lines(&[], 3), "");
+    }
+
+    #[test]
+    fn prompts_fit_an_argument_and_a_terminal() {
+        let code = |text: &str| checked_text(text).map_err(|refusal| refusal.code);
+        assert_eq!(code("Fix it\n\nplease"), Ok(()));
+        assert_eq!(code(&"x".repeat(MAX_PROMPT_BYTES)), Ok(()));
+        for text in ["", " \n", "a\0b", &"x".repeat(MAX_PROMPT_BYTES + 1)] {
+            assert_eq!(code(text), Err("invalid_prompt"));
+        }
+    }
 }

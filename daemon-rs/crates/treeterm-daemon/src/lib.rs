@@ -4,6 +4,7 @@
 //! path, signals. Keeping them out of here lets test harnesses (e.g. the native app's
 //! testkit) run a real daemon in-process on a temporary socket and data directory.
 
+pub mod calls;
 pub mod claim;
 pub mod connection_id;
 mod exec_manager;
@@ -11,6 +12,7 @@ pub mod file_watcher;
 pub mod filesystem;
 mod grpc_server;
 pub mod handoff;
+pub mod mcp;
 pub mod paths;
 pub mod process;
 pub mod pty_manager;
@@ -39,10 +41,14 @@ pub const MAX_MESSAGE_SIZE: usize = 8 * 1024 * 1024;
 /// How long open connections have to end once the daemon stops.
 const CONNECTIONS_TIMEOUT: Duration = Duration::from_secs(2);
 
+/// What the daemon tells clients of itself, in `Session`.
 pub struct DaemonConfig {
-    /// Holding the per-workspace JSON files, advertised to clients as
-    /// `Session.workspace_data_dir`.
+    /// Holding the per-workspace JSON files (`workspace_data_dir`).
     pub workspaces_dir: PathBuf,
+    /// Its binary, for `mcp` (`daemon_program`).
+    pub program: PathBuf,
+    /// Where it listens (`daemon_socket`).
+    pub socket_path: PathBuf,
 }
 
 /// Serve a new daemon inside this program on `listener` until `shutdown` resolves (or a client
@@ -52,7 +58,7 @@ pub async fn serve(
     listener: UnixListener,
     shutdown: impl Future<Output = ()>,
 ) -> Result<(), tonic::transport::Error> {
-    let store = SessionStore::new(config.workspaces_dir);
+    let store = SessionStore::new(&config);
     serve_session(store, UnixListenerStream::new(listener), Process::Embedded, shutdown).await
 }
 
