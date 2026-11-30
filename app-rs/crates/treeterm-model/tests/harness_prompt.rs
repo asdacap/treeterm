@@ -17,9 +17,7 @@ use treeterm_model::analyzer::LlmService;
 use treeterm_model::harness_prompts::{self, HarnessPrompt};
 use treeterm_model::session_store::{SessionState, SessionStore, WorkspaceEntry};
 use treeterm_model::settings_store::SettingsStore;
-use treeterm_model::terminal::{
-    Overlay, ScrollbarVisibility, SelectionCopy, TerminalModel, TerminalOptions, TerminalRole,
-};
+use treeterm_model::terminal::{Overlay, ScrollbarVisibility, TerminalModel, TerminalOptions, TerminalRole};
 use treeterm_model::traffic::ConnectionTraffic;
 use treeterm_model::workspace_store::{TabContent, WorkspaceStore};
 use treeterm_proto::treeterm::WorkspaceRef;
@@ -169,7 +167,6 @@ fn viewer(cx: &mut TestAppContext, h: &Harness, pty_id: &str) -> Entity<Terminal
         role: TerminalRole::Tab { keep_on_exit: true },
         width_limit: WidthLimit::Capped(160),
         scrollbar: ScrollbarVisibility::Shown,
-        selection_copy: SelectionCopy::OnCopy,
         idle_timeout: None,
         traffic: treeterm_core::traffic::ByteCounter::default(),
         show_debug_badge: false,

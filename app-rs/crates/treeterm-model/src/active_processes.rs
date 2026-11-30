@@ -9,7 +9,7 @@ use treeterm_term::fit::WidthLimit;
 use treeterm_term::palette::DEFAULT_BACKGROUND;
 
 use crate::session_store::SessionStore;
-use crate::terminal::{Overlay, ScrollbarVisibility, SelectionCopy, TerminalModel, TerminalOptions, TerminalRole};
+use crate::terminal::{Overlay, ScrollbarVisibility, TerminalModel, TerminalOptions, TerminalRole};
 
 #[derive(Debug, Clone)]
 pub enum ProcessList {
@@ -140,7 +140,6 @@ pub fn attach_viewer(conn: DaemonConnection, id: &str, settings: &TerminalSettin
         role: TerminalRole::Viewer,
         width_limit: WidthLimit::Off,
         scrollbar: ScrollbarVisibility::Shown,
-        selection_copy: SelectionCopy::OnCopy,
         idle_timeout: None,
         // A viewer, not a workspace: nobody meters it.
         traffic: treeterm_core::traffic::ByteCounter::default(),

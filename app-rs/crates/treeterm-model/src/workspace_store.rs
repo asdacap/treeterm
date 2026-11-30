@@ -35,7 +35,7 @@ use crate::code_intel::links::Opening;
 use crate::apps::{AI_HARNESS_PREFIX, AppDef, AppKind, AppRegistry};
 use crate::pty_writer::PtyWriter;
 use crate::session_store::ConnectionStatus;
-use crate::terminal::{ImagePaste, ScrollbarVisibility, SelectionCopy, TerminalEvent, TerminalModel, TerminalOptions, TerminalRole};
+use crate::terminal::{ImagePaste, ScrollbarVisibility, TerminalEvent, TerminalModel, TerminalOptions, TerminalRole};
 
 /// A workspace as the app uses it: the file body joined with its ref.
 #[derive(Debug, Clone, PartialEq)]
@@ -1415,7 +1415,6 @@ impl WorkspaceStore {
         let state = &self.workspace.file.app_states[tab_id].state;
         let settings = &self.settings;
         let flag = |key: &str| state.get(key).and_then(Value::as_bool).unwrap_or(false);
-        let app = self.registry.get(&self.workspace.file.app_states[tab_id].application_id);
         TerminalOptions {
             pty_id,
             background: self.background(tab_id),
@@ -1423,7 +1422,6 @@ impl WorkspaceStore {
             role: TerminalRole::Tab { keep_on_exit: flag("keepOnExit") },
             width_limit: self.width_limit(tab_id),
             scrollbar: self.scrollbar(tab_id),
-            selection_copy: app.map_or(SelectionCopy::OnCopy, |app| app.selection_copy()),
             // Always detecting: the per-tab switch gates only the Working edge, read when it
             // fires, so turning it off still lets a pending Idle land.
             idle_timeout: Some(self.idle_timeout()),

@@ -2832,7 +2832,7 @@ fn tab_content(
     }
 }
 
-/// `Terminal`'s, `GhosttyTerminal`'s and `AiHarness`'s messages in place of their terminal:
+/// `Terminal`'s and `AiHarness`'s messages in place of their terminal:
 /// top-left with 16px padding, in the body's 16px text.
 fn placeholder_message(color: u32, text: &'static str) -> AnyElement {
     div()

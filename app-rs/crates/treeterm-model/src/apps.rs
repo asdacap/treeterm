@@ -10,13 +10,10 @@ use treeterm_core::pty::Sandbox;
 use treeterm_core::settings::Settings;
 use treeterm_term::alacritty_terminal::vte::ansi::Rgb;
 
-use crate::terminal::{ScrollbarVisibility, SelectionCopy};
+use crate::terminal::ScrollbarVisibility;
 
 /// What every AI-harness application id starts with (`aiharness-<instance>`).
 pub const AI_HARNESS_PREFIX: &str = "aiharness-";
-
-/// The Electron app's Terminal (Ghostty), drawn by ghostty-web there; natively the terminal.
-pub const GHOSTTY_TERMINAL: &str = "ghostty-terminal";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AppKind {
@@ -229,16 +226,6 @@ impl AppDef {
             | AppKind::Review
             | AppKind::Browser { .. }
             | AppKind::Tool(_) => ScrollbarVisibility::Shown,
-        }
-    }
-
-    /// When a terminal of this application copies its selection: a Ghostty tab as soon as it
-    /// is made, as ghostty-web does in Electron.
-    pub fn selection_copy(&self) -> SelectionCopy {
-        if self.id == GHOSTTY_TERMINAL {
-            SelectionCopy::OnSelect
-        } else {
-            SelectionCopy::OnCopy
         }
     }
 
@@ -504,22 +491,18 @@ pub struct AppRegistry {
 impl AppRegistry {
     /// Built-ins first, then the variants from settings, in Electron's registration order.
     pub fn from_settings(settings: &Settings) -> Self {
-        let terminal = |id: &str, name: &str, icon: &str, is_default: bool| AppDef {
-            id: id.to_owned(),
-            name: name.to_owned(),
-            icon: icon.to_owned(),
-            kind: AppKind::Terminal {
-                startup_command: None,
-            },
-            can_close: true,
-            show_in_new_tab_menu: true,
-            is_default,
-        };
         let mut apps = vec![
-            terminal("terminal", "Terminal", ">", true),
-            // Electron draws these tabs with ghostty-web; natively they open the same terminal
-            // as Terminal, copying a selection as it is made (`selection_copy`).
-            terminal(GHOSTTY_TERMINAL, "Terminal (Ghostty)", "\u{1F47B}", false),
+            AppDef {
+                id: "terminal".to_owned(),
+                name: "Terminal".to_owned(),
+                icon: ">".to_owned(),
+                kind: AppKind::Terminal {
+                    startup_command: None,
+                },
+                can_close: true,
+                show_in_new_tab_menu: true,
+                is_default: true,
+            },
             AppDef {
                 id: "filesystem".to_owned(),
                 name: "Files".to_owned(),
@@ -940,15 +923,6 @@ mod tests {
     }
 
     #[test]
-    fn a_ghostty_tab_copies_its_selection_as_it_is_made() {
-        let registry = AppRegistry::from_settings(&Settings::default());
-        let copy = |id: &str| registry.get(id).unwrap().selection_copy();
-        assert_eq!(copy(GHOSTTY_TERMINAL), SelectionCopy::OnSelect);
-        assert_eq!(copy("terminal"), SelectionCopy::OnCopy);
-        assert_eq!(copy("aiharness-claude"), SelectionCopy::OnCopy);
-    }
-
-    #[test]
     fn an_ai_harness_background_is_any_css_colour_and_black_when_it_is_none() {
         let rgb = |r, g, b| Rgb { r, g, b };
         let colours = [
@@ -1035,23 +1009,20 @@ mod tests {
     }
 
     #[test]
-    fn ghostty_terminal_is_offered_as_terminal_ghostty() {
+    fn the_new_tab_menu_starts_with_terminal_the_default() {
         let registry = AppRegistry::from_settings(&Settings::default());
         let menu: Vec<_> = registry.new_tab_menu().map(|app| app.id.as_str()).collect();
         // Electron's default settings carry one AI harness ("Claude").
         let expected = [
-            "terminal", "ghostty-terminal", "filesystem", "review", "comments", "chat", "system-prompt-debugger",
-            "github", "tty-list", "ssh-upload", "aiharness-claude",
+            "terminal", "filesystem", "review", "comments", "chat", "system-prompt-debugger", "github", "tty-list",
+            "ssh-upload", "aiharness-claude",
         ];
         assert_eq!(menu, expected);
 
-        let ghostty = registry.get(GHOSTTY_TERMINAL).unwrap();
-        assert_eq!((ghostty.name.as_str(), ghostty.icon.as_str()), ("Terminal (Ghostty)", "\u{1F47B}"));
-        assert_eq!(ghostty.kind, AppKind::Terminal { startup_command: None });
-        assert!(ghostty.can_close && !ghostty.is_default);
         let terminal = registry.get("terminal").unwrap();
         assert_eq!((terminal.name.as_str(), terminal.icon.as_str()), ("Terminal", ">"));
-        assert!(terminal.is_default);
+        assert_eq!(terminal.kind, AppKind::Terminal { startup_command: None });
+        assert!(terminal.can_close && terminal.is_default);
         assert_eq!(registry.default_app().map(|app| app.id.as_str()), Some("terminal"));
     }
 
