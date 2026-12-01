@@ -2,10 +2,13 @@
 //! a root anchor (the workspace the user right-clicked), infer a parent/child forest from git
 //! ancestry. A worktree's parent is its nearest proper ancestor among the candidates (or the
 //! root anchor when none is). Branches with identical tips become siblings rather than
-//! nesting, which keeps the result acyclic.
+//! nesting, which keeps the result acyclic. Between equally near ancestors, master wins.
 
 use std::collections::HashMap;
 use std::future::Future;
+
+/// The branch a worktree hangs from when it has more than one equally near ancestor.
+const TIE_BREAK_BRANCH: &str = "master";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorktreeRef {
@@ -68,8 +71,14 @@ where
             .filter(|a| rank.get(a.path.as_str()).copied().unwrap_or(0) == max_rank)
             .collect();
         nearest.sort_by(|a, b| a.path.cmp(&b.path));
-        // Tie-break among equally near ancestors: the root anchor, else the smallest path.
-        let chosen = nearest.iter().find(|a| a.path == root.path).or(nearest.first()).map_or(root, |a| **a);
+        // Tie-break among equally near ancestors: master, else the root anchor, else the
+        // smallest path.
+        let chosen = nearest
+            .iter()
+            .find(|a| a.branch == TIE_BREAK_BRANCH)
+            .or_else(|| nearest.iter().find(|a| a.path == root.path))
+            .or(nearest.first())
+            .map_or(root, |a| **a);
         nodes.push(HierarchyNode {
             path: w.path.clone(),
             branch: w.branch.clone(),
@@ -115,6 +124,11 @@ mod tests {
     }
 
     fn detect(candidates: &[&str], g: &Graph) -> Vec<HierarchyNode> {
+        detect_under("master", candidates, g)
+    }
+
+    /// Detection with the root anchor on `root`.
+    fn detect_under(root: &str, candidates: &[&str], g: &Graph) -> Vec<HierarchyNode> {
         let wt = |b: &str| WorktreeRef { path: format!("/wt/{b}"), branch: b.to_owned() };
         let candidates: Vec<WorktreeRef> = candidates.iter().map(|b| wt(b)).collect();
         let is_ancestor = |a: String, b: String| {
@@ -123,7 +137,7 @@ mod tests {
                 || g.proper.get(b.as_str()).is_some_and(|list| list.contains(&a.as_str()));
             async move { Ok::<bool, ()>(answer) }
         };
-        futures::executor::block_on(detect_worktree_hierarchy(&candidates, &wt("master"), is_ancestor)).unwrap()
+        futures::executor::block_on(detect_worktree_hierarchy(&candidates, &wt(root), is_ancestor)).unwrap()
     }
 
     fn parent_of<'a>(nodes: &'a [HierarchyNode], path: &str) -> Option<&'a str> {
@@ -172,6 +186,36 @@ mod tests {
         let nodes = detect(&["leaf", "mid"], &g);
         assert_eq!(parent_of(&nodes, "/wt/leaf"), Some("/wt/mid"));
         assert_eq!(parent_of(&nodes, "/wt/mid"), None);
+    }
+
+    #[test]
+    fn picks_master_between_two_equally_near_ancestors() {
+        // `alpha` and `master` share a tip, so both are equally near to `feat`; `alpha` has the
+        // smaller path.
+        let g = graph(
+            &[("base", "c0"), ("alpha", "c1"), ("master", "c1"), ("feat", "c2")],
+            &[("alpha", &["base"]), ("master", &["base"]), ("feat", &["base", "alpha", "master"])],
+        );
+        let nodes = detect_under("base", &["alpha", "master", "feat"], &g);
+        assert_eq!(parent_of(&nodes, "/wt/feat"), Some("/wt/master"));
+        // Without master, the smaller path.
+        let g = graph(
+            &[("base", "c0"), ("alpha", "c1"), ("beta", "c1"), ("feat", "c2")],
+            &[("alpha", &["base"]), ("beta", &["base"]), ("feat", &["base", "alpha", "beta"])],
+        );
+        let nodes = detect_under("base", &["beta", "alpha", "feat"], &g);
+        assert_eq!(parent_of(&nodes, "/wt/feat"), Some("/wt/alpha"));
+    }
+
+    #[test]
+    fn picks_master_over_an_equally_near_root_anchor() {
+        let g = graph(&[("develop", "c0"), ("master", "c0"), ("feat", "c1")], &[("feat", &["develop", "master"])]);
+        let nodes = detect_under("develop", &["master", "feat"], &g);
+        assert_eq!(parent_of(&nodes, "/wt/feat"), Some("/wt/master"));
+        assert_eq!(parent_of(&nodes, "/wt/master"), None);
+        // Without master, the root anchor wins over a smaller path.
+        let g = graph(&[("develop", "c0"), ("alpha", "c0"), ("feat", "c1")], &[("feat", &["develop", "alpha"])]);
+        assert_eq!(parent_of(&detect_under("develop", &["alpha", "feat"], &g), "/wt/feat"), None);
     }
 
     #[test]
