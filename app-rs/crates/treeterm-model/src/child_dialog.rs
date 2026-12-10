@@ -522,7 +522,7 @@ impl ChildDialogModel {
         let query = query.trim().to_lowercase();
         let rows = match self.tab {
             ChildTab::Create => Some(Vec::new()),
-            ChildTab::Existing => self.existing.loaded().map(|list| existing_rows(list, &self.open_paths(cx))),
+            ChildTab::Existing => self.existing.loaded().map(|list| existing_rows(list, &self.open_paths(cx), &query)),
             ChildTab::Recent => self.recent.loaded().map(|list| recent_rows(list, &self.open_paths(cx))),
             ChildTab::Branch => self.branches.loaded().map(|list| branch_rows(list, &query)),
             ChildTab::Remote => self.remotes.loaded().map(|list| branch_rows(list, &query)),
@@ -803,8 +803,9 @@ fn emptied(tab: ChildTab) -> Apply {
     })
 }
 
-/// Open Existing: every worktree not open already, named as remembered.
-fn existing_rows(list: &[WorktreeItem], open: &[String]) -> Vec<ChildRow> {
+/// Open Existing: every worktree not open already, named as remembered, searched by the
+/// name and the branch it shows.
+fn existing_rows(list: &[WorktreeItem], open: &[String], query: &str) -> Vec<ChildRow> {
     list.iter()
         .filter(|w| !open.contains(&w.info.path))
         .map(|w| ChildRow {
@@ -813,6 +814,11 @@ fn existing_rows(list: &[WorktreeItem], open: &[String]) -> Vec<ChildRow> {
             branch: Some(w.info.branch.clone()),
             description: None,
             state: RowState::Available,
+        })
+        .filter(|row| {
+            query.is_empty()
+                || row.name.to_lowercase().contains(query)
+                || row.branch.as_ref().is_some_and(|branch| branch.to_lowercase().contains(query))
         })
         .collect()
 }
@@ -933,6 +939,29 @@ mod tests {
         assert_eq!(rows[0].state, RowState::Unavailable { badge: "In Worktree", tooltip: IN_WORKTREE_TOOLTIP });
         assert_eq!(rows[1].state, RowState::Available);
         assert_eq!(branch_rows(&list, "fre").len(), 1);
+    }
+
+    #[test]
+    fn an_existing_worktree_is_searched_by_its_name_and_branch() {
+        let item = |path: &str, branch: &str, display_name: Option<&str>| WorktreeItem {
+            info: WorktreeInfo { path: path.to_owned(), branch: branch.to_owned() },
+            entry: display_name
+                .map(|name| WorktreeRegistryEntry { display_name: Some(name.to_owned()), ..entry(path, None) }),
+        };
+        let list = [
+            item("/a", "feature/login", None),
+            item("/b", "fix-crash", Some("Crash Fix")),
+            item("/open", "feature/open", None),
+        ];
+        let open = ["/open".to_owned()];
+        let names = |query: &str| -> Vec<String> {
+            existing_rows(&list, &open, query).into_iter().map(|row| row.name).collect()
+        };
+        assert_eq!(names(""), ["feature/login", "Crash Fix"]);
+        assert_eq!(names("feature"), ["feature/login"], "an open worktree stays out");
+        assert_eq!(names("crash fix"), ["Crash Fix"], "by its remembered name");
+        assert_eq!(names("fix-"), ["Crash Fix"], "by its branch");
+        assert!(names("nothing").is_empty());
     }
 
     #[test]

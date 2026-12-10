@@ -96,7 +96,7 @@ impl ChildDialog {
             return;
         }
         let (name_placeholder, search_placeholder) = match tab {
-            ChildTab::Existing => ("Leave empty to use branch name...", ""),
+            ChildTab::Existing => ("Leave empty to use branch name...", "Search worktrees..."),
             ChildTab::Remote => ("Workspace name...", "Search remote branches..."),
             ChildTab::Pr => ("Workspace name...", "Search pull requests..."),
             ChildTab::Create | ChildTab::Recent | ChildTab::Branch => ("Workspace name...", "Search branches..."),
@@ -195,11 +195,12 @@ impl ChildDialog {
         };
         let (loading, empty) = match tab {
             ChildTab::Create => return div().into_any_element(),
-            ChildTab::Existing => ("Loading worktrees...", "No available child worktrees found"),
             ChildTab::Recent => ("Loading recent workspaces...", "No recent workspaces found"),
-            ChildTab::Branch | ChildTab::Remote | ChildTab::Pr => {
+            ChildTab::Existing | ChildTab::Branch | ChildTab::Remote | ChildTab::Pr => {
                 let searching = !search.trim().is_empty();
                 match (tab, searching) {
+                    (ChildTab::Existing, true) => ("Loading worktrees...", "No worktrees match your search"),
+                    (ChildTab::Existing, false) => ("Loading worktrees...", "No available child worktrees found"),
                     (ChildTab::Pr, true) => ("Loading pull requests...", "No pull requests match your search"),
                     (ChildTab::Pr, false) => ("Loading pull requests...", "No open pull requests found"),
                     (ChildTab::Remote, true) => ("Loading remote branches...", "No branches match your search"),
@@ -473,7 +474,8 @@ impl Render for ChildDialog {
                 ]
             }
             ChildTab::Existing => {
-                vec![Self::field("Name (optional)", name_input(), cx).into_any_element(), self.list(cx)]
+                let name_field = Self::field("Name (optional)", name_input(), cx);
+                vec![name_field.into_any_element(), search().into_any_element(), self.list(cx)]
             }
             ChildTab::Recent => vec![Self::field("Name", name_input(), cx).into_any_element(), self.list(cx)],
             ChildTab::Branch | ChildTab::Remote | ChildTab::Pr => vec![search().into_any_element(), self.list(cx)],
