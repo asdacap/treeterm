@@ -56,7 +56,13 @@ impl DebugOutput {
     pub fn error(&self) -> Option<&str> {
         match (&self.refused, &self.run) {
             (Some(refused), _) => Some(refused),
-            (None, Some(DebugRun { outcome: Err(error), .. })) => Some(error),
+            (
+                None,
+                Some(DebugRun {
+                    outcome: Err(error),
+                    ..
+                }),
+            ) => Some(error),
             (None, Some(DebugRun { outcome: Ok(_), .. }) | None) => None,
         }
     }
@@ -64,8 +70,14 @@ impl DebugOutput {
     /// The green result block.
     pub fn result(&self) -> Option<&str> {
         match &self.run {
-            Some(DebugRun { outcome: Ok(result), .. }) => Some(result),
-            Some(DebugRun { outcome: Err(_), .. }) | None => None,
+            Some(DebugRun {
+                outcome: Ok(result),
+                ..
+            }) => Some(result),
+            Some(DebugRun {
+                outcome: Err(_), ..
+            })
+            | None => None,
         }
     }
 
@@ -78,7 +90,10 @@ impl DebugOutput {
 #[derive(Debug, Clone, PartialEq)]
 pub enum PromptDebuggerEvent {
     /// Drive this tab's activity state.
-    SetActivity { state: ActivityState, detail: TransitionDetail },
+    SetActivity {
+        state: ActivityState,
+        detail: TransitionDetail,
+    },
     /// The tab state's `bufferText` replaced the buffer.
     BufferReplaced(String),
 }
@@ -106,7 +121,12 @@ pub struct PromptDebugger {
 
 impl PromptDebugger {
     /// The prompts and models start from `settings`; the buffer from the tab state.
-    pub fn new(llm: Option<LlmService>, settings: &Settings, state: &Value, workspace: WeakEntity<WorkspaceStore>) -> Self {
+    pub fn new(
+        llm: Option<LlmService>,
+        settings: &Settings,
+        state: &Value,
+        workspace: WeakEntity<WorkspaceStore>,
+    ) -> Self {
         let analyzer = &settings.terminal_analyzer;
         let seeded = buffer_text(state).to_owned();
         Self {
@@ -223,7 +243,9 @@ impl PromptDebugger {
     /// provider (reasoning is not sent to the classifier).
     pub fn provider(&self, cx: &App) -> ClassifierProvider {
         match (self.mode, self.settings(cx)) {
-            (DebugMode::Title, _) | (DebugMode::Analyzer, None) => ClassifierProvider::ChatCompletions,
+            (DebugMode::Title, _) | (DebugMode::Analyzer, None) => {
+                ClassifierProvider::ChatCompletions
+            }
             (DebugMode::Analyzer, Some(settings)) => settings.terminal_analyzer.provider,
         }
     }
@@ -243,14 +265,24 @@ impl PromptDebugger {
     }
 
     fn set_activity(&self, state: ActivityState, cx: &mut Context<Self>) {
-        let detail = TransitionDetail::Debugger { snapshot: self.buffer.clone() };
+        let detail = TransitionDetail::Debugger {
+            snapshot: self.buffer.clone(),
+        };
         cx.emit(PromptDebuggerEvent::SetActivity { state, detail });
     }
 
     /// The request came back after `duration`.
-    fn finish(&mut self, duration: Duration, outcome: Result<String, String>, cx: &mut Context<Self>) {
+    fn finish(
+        &mut self,
+        duration: Duration,
+        outcome: Result<String, String>,
+        cx: &mut Context<Self>,
+    ) {
         self.running = false;
-        self.output = DebugOutput { run: Some(DebugRun { duration, outcome }), refused: None };
+        self.output = DebugOutput {
+            run: Some(DebugRun { duration, outcome }),
+            refused: None,
+        };
         cx.notify();
     }
 
@@ -275,7 +307,11 @@ impl PromptDebugger {
         self.output = DebugOutput::default();
         self.set_activity(ActivityState::Working, cx);
         let started = cx.background_executor().now();
-        let finished = move |cx: &App| cx.background_executor().now().saturating_duration_since(started);
+        let finished = move |cx: &App| {
+            cx.background_executor()
+                .now()
+                .saturating_duration_since(started)
+        };
         let analyzer = &settings.terminal_analyzer;
         self._run = Some(match self.mode {
             DebugMode::Analyzer => {
@@ -293,7 +329,9 @@ impl PromptDebugger {
                     model: self.classifier_model.clone(),
                     provider: match self.provider(cx) {
                         ClassifierProvider::Classifier => Provider::Classifier,
-                        ClassifierProvider::ChatCompletions => Provider::ChatCompletions { reasoning_effort: self.reasoning },
+                        ClassifierProvider::ChatCompletions => Provider::ChatCompletions {
+                            reasoning_effort: self.reasoning,
+                        },
                     },
                 };
                 let request = llm.rt().run(llm.llm().analyze_terminal(input, classifier));
@@ -330,7 +368,9 @@ impl PromptDebugger {
                     title_system_prompt: self.title_prompt.clone(),
                     reasoning_effort: self.reasoning,
                 };
-                let request = llm.rt().run(llm.llm().generate_title(self.buffer.clone(), title));
+                let request = llm
+                    .rt()
+                    .run(llm.llm().generate_title(self.buffer.clone(), title));
                 cx.spawn(async move |this, cx| {
                     let outcome = request.await;
                     match this.update(cx, |model, cx| {
@@ -363,7 +403,10 @@ impl PromptDebugger {
 
 /// The tab state's `bufferText` (empty when unset).
 fn buffer_text(state: &Value) -> &str {
-    state.get("bufferText").and_then(Value::as_str).unwrap_or_default()
+    state
+        .get("bufferText")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
 }
 
 /// The reasoning choices, in order.

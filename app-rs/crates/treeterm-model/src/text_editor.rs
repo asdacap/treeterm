@@ -81,21 +81,39 @@ const VIEW_MODE_PREVIEW: &str = "preview";
 
 /// The tab title: the file name, with ` •` while there are unsaved edits.
 pub fn tab_title(path: &str, dirty: bool) -> String {
-    let name = path.rsplit('/').next().filter(|name| !name.is_empty()).unwrap_or(path);
-    if dirty { format!("{name} \u{2022}") } else { name.to_owned() }
+    let name = path
+        .rsplit('/')
+        .next()
+        .filter(|name| !name.is_empty())
+        .unwrap_or(path);
+    if dirty {
+        format!("{name} \u{2022}")
+    } else {
+        name.to_owned()
+    }
 }
 
 /// The title a persisted editor state calls for, if it names a file.
 pub fn tab_title_of_state(state: &Value) -> Option<String> {
-    let path = state.get("filePath").and_then(Value::as_str).filter(|path| !path.is_empty())?;
-    let dirty = state.get("isDirty").and_then(Value::as_bool).unwrap_or(false);
+    let path = state
+        .get("filePath")
+        .and_then(Value::as_str)
+        .filter(|path| !path.is_empty())?;
+    let dirty = state
+        .get("isDirty")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     Some(tab_title(path, dirty))
 }
 
 /// The document of a `status: "ready"` editor state, which has its text; `None` for any other.
 fn ready_doc(state: &Value) -> Option<EditorDoc> {
     let text = |key: &str| state.get(key).and_then(Value::as_str);
-    match (text("status"), text("originalContent"), text("currentContent")) {
+    match (
+        text("status"),
+        text("originalContent"),
+        text("currentContent"),
+    ) {
         (Some("ready"), Some(original), Some(current)) => Some(EditorDoc::Ready {
             original: original.to_owned(),
             current: current.to_owned(),
@@ -107,7 +125,10 @@ fn ready_doc(state: &Value) -> Option<EditorDoc> {
 
 /// An editor state's `viewMode`, the editor when it has none.
 fn view_mode_of(state: &Value) -> &str {
-    state.get("viewMode").and_then(Value::as_str).unwrap_or(VIEW_MODE_EDITOR)
+    state
+        .get("viewMode")
+        .and_then(Value::as_str)
+        .unwrap_or(VIEW_MODE_EDITOR)
 }
 
 pub struct TextEditor {
@@ -145,7 +166,11 @@ impl TextEditor {
         state: &Value,
         cx: &mut Context<Self>,
     ) -> Self {
-        let path = state.get("filePath").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let path = state
+            .get("filePath")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
         let mut editor = Self {
             fs,
             exec,
@@ -155,7 +180,10 @@ impl TextEditor {
             doc: EditorDoc::Loading,
             save: SaveState::Idle,
             view_mode: view_mode_of(state).to_owned(),
-            scroll_to_line: state.get("scrollToLine").and_then(Value::as_u64).map(|line| line as usize),
+            scroll_to_line: state
+                .get("scrollToLine")
+                .and_then(Value::as_u64)
+                .map(|line| line as usize),
             scroll_restore: None,
             definition: DefinitionLookup::Idle,
             written: VecDeque::new(),
@@ -172,7 +200,9 @@ impl TextEditor {
                     editor.scroll_restore = scroll_top_of(state);
                 }
             }
-            None if editor.path.is_empty() => editor.doc = EditorDoc::Error("Invalid tab".to_owned()),
+            None if editor.path.is_empty() => {
+                editor.doc = EditorDoc::Error("Invalid tab".to_owned())
+            }
             None => editor.load(cx),
         }
         editor
@@ -258,7 +288,12 @@ impl TextEditor {
         let EditorDoc::Ready { .. } = self.doc else {
             return;
         };
-        self.view_mode = if self.view_mode == VIEW_MODE_PREVIEW { VIEW_MODE_EDITOR } else { VIEW_MODE_PREVIEW }.to_owned();
+        self.view_mode = if self.view_mode == VIEW_MODE_PREVIEW {
+            VIEW_MODE_EDITOR
+        } else {
+            VIEW_MODE_PREVIEW
+        }
+        .to_owned();
         self.persist_now(cx);
         cx.notify();
     }
@@ -283,7 +318,9 @@ impl TextEditor {
         if self.scroll_restore.is_some() {
             return;
         }
-        cx.emit(TextEditorEvent::StateChanged(json!({ "scrollTop": scroll_top_value(top) })));
+        cx.emit(TextEditorEvent::StateChanged(
+            json!({ "scrollTop": scroll_top_value(top) }),
+        ));
     }
 
     /// The tab title for the current state.
@@ -301,7 +338,9 @@ impl TextEditor {
 
     pub fn is_dirty(&self) -> bool {
         match &self.doc {
-            EditorDoc::Ready { original, current, .. } => original != current,
+            EditorDoc::Ready {
+                original, current, ..
+            } => original != current,
             EditorDoc::Loading | EditorDoc::Error(_) => false,
         }
     }
@@ -320,14 +359,21 @@ impl TextEditor {
                     },
                     Err(_) => EditorDoc::Error("Binary files cannot be edited".to_owned()),
                 },
-                Ok(ReadOutcome::TooLarge { size }) => EditorDoc::Error(format!("File too large ({size} bytes)")),
+                Ok(ReadOutcome::TooLarge { size }) => {
+                    EditorDoc::Error(format!("File too large ({size} bytes)"))
+                }
                 // The daemon's reason as it gave it (`error: result.error`).
                 Err(error) => EditorDoc::Error(fs_error_text(&error, "", "Error loading file: ")),
             };
             match this.update(cx, |editor, cx| {
                 // A markdown file opens on its preview.
                 if let EditorDoc::Ready { .. } = doc {
-                    editor.view_mode = if language == "markdown" { VIEW_MODE_PREVIEW } else { VIEW_MODE_EDITOR }.to_owned();
+                    editor.view_mode = if language == "markdown" {
+                        VIEW_MODE_PREVIEW
+                    } else {
+                        VIEW_MODE_EDITOR
+                    }
+                    .to_owned();
                 }
                 editor.doc = doc;
                 editor.persist_now(cx);
@@ -361,16 +407,21 @@ impl TextEditor {
             return;
         }
         let saved = current.clone();
-        let write = self
-            .fs
-            .write_file(&self.root, &self.path, saved.clone().into_bytes(), WriteGuard::Unconditional);
+        let write = self.fs.write_file(
+            &self.root,
+            &self.path,
+            saved.clone().into_bytes(),
+            WriteGuard::Unconditional,
+        );
         self.save = SaveState::Saving;
         self._save = Some(cx.spawn(async move |this, cx| {
             let result = match fs_outcome(write.await) {
                 Ok(WriteOutcome::Written { .. }) => Ok(()),
                 Err(error) => Err(save_error_text(&error)),
                 // Unreachable: the write is unconditional.
-                Ok(WriteOutcome::Conflict) => Err("Failed to save: the file changed on disk".to_owned()),
+                Ok(WriteOutcome::Conflict) => {
+                    Err("Failed to save: the file changed on disk".to_owned())
+                }
             };
             match this.update(cx, |editor, cx| {
                 match result {
@@ -428,7 +479,9 @@ impl TextEditor {
                 let searched = symbol.clone();
                 self._definition = Some(cx.spawn(async move |this, cx| {
                     let result = search.await;
-                    match this.update(cx, |editor, cx| editor.on_definitions(searched, result, navigate, cx)) {
+                    match this.update(cx, |editor, cx| {
+                        editor.on_definitions(searched, result, navigate, cx)
+                    }) {
                         Ok(()) | Err(_) => {} // Err: tab closed
                     }
                 }));
@@ -519,12 +572,19 @@ impl TextEditor {
             if self.written.len() == WRITTEN_KEPT {
                 self.written.pop_front();
             }
-            self.written.push_back((current.clone(), cx.background_executor().now()));
+            self.written
+                .push_back((current.clone(), cx.background_executor().now()));
         }
         let state = match &self.doc {
             EditorDoc::Loading => json!({ "status": "loading", "filePath": self.path }),
-            EditorDoc::Error(error) => json!({ "status": "error", "filePath": self.path, "error": error }),
-            EditorDoc::Ready { original, current, language } => json!({
+            EditorDoc::Error(error) => {
+                json!({ "status": "error", "filePath": self.path, "error": error })
+            }
+            EditorDoc::Ready {
+                original,
+                current,
+                language,
+            } => json!({
                 "status": "ready",
                 "filePath": self.path,
                 "originalContent": original,
@@ -553,7 +613,10 @@ mod tests {
 
     #[test]
     fn a_save_fails_in_electrons_words() {
-        assert_eq!(save_error_text(&FsError::Daemon("Permission denied".into())), "Failed to save: Permission denied");
+        assert_eq!(
+            save_error_text(&FsError::Daemon("Permission denied".into())),
+            "Failed to save: Permission denied"
+        );
         let deadline = treeterm_core::daemon::ApiError::DeadlineExceeded(Duration::from_secs(30));
         assert_eq!(
             save_error_text(&FsError::Api(deadline)),
@@ -565,8 +628,14 @@ mod tests {
     fn the_title_is_the_file_name_marked_while_unsaved() {
         assert_eq!(tab_title("/w/src/main.rs", false), "main.rs");
         assert_eq!(tab_title("/w/src/main.rs", true), "main.rs \u{2022}");
-        assert_eq!(tab_title_of_state(&json!({ "filePath": "/w/a.md", "isDirty": true })).as_deref(), Some("a.md \u{2022}"));
-        assert_eq!(tab_title_of_state(&json!({ "status": "loading", "filePath": "/w/a.md" })).as_deref(), Some("a.md"));
+        assert_eq!(
+            tab_title_of_state(&json!({ "filePath": "/w/a.md", "isDirty": true })).as_deref(),
+            Some("a.md \u{2022}")
+        );
+        assert_eq!(
+            tab_title_of_state(&json!({ "status": "loading", "filePath": "/w/a.md" })).as_deref(),
+            Some("a.md")
+        );
         assert_eq!(tab_title_of_state(&json!({ "status": "loading" })), None);
     }
 }

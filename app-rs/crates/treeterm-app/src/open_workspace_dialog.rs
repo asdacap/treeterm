@@ -11,8 +11,8 @@ use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, Context, Div, Entity, FocusHandle, Focusable as _, FontWeight, Hsla, KeyDownEvent, SharedString, Subscription,
-    Window, div, px,
+    App, Context, Div, Entity, FocusHandle, Focusable as _, FontWeight, Hsla, KeyDownEvent,
+    SharedString, Subscription, Window, div, px,
 };
 use treeterm_core::wire::workspace_file::WorktreeSettings;
 use treeterm_model::session_store::SessionStore;
@@ -38,9 +38,15 @@ pub enum Location {
 /// What "Browse..." does.
 enum Picker {
     /// The native folder picker; `picking` while it is up ("Opening...").
-    Native { settings: Entity<SettingsStore>, picking: bool },
+    Native {
+        settings: Entity<SettingsStore>,
+        picking: bool,
+    },
     /// The remote filesystem, browsed under the folder field while `browser` is shown.
-    Remote { session: Entity<SessionStore>, browser: Inline },
+    Remote {
+        session: Entity<SessionStore>,
+        browser: Inline,
+    },
 }
 
 pub struct OpenWorkspaceDialog {
@@ -75,7 +81,11 @@ enum Entered {
 
 /// `.open-workspace-field label`: 12px, medium, secondary.
 fn field_label(text: &'static str, color: Hsla) -> Div {
-    div().text_size(px(12.)).font_weight(FontWeight::MEDIUM).text_color(color).child(text)
+    div()
+        .text_size(px(12.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(color)
+        .child(text)
 }
 
 /// `getFolderName`: the last path segment, else the path itself.
@@ -96,12 +106,20 @@ impl OpenWorkspaceDialog {
         cx: &mut Context<Self>,
     ) -> Self {
         let (picker, placeholder) = match location {
-            Location::Local(settings) => {
-                (Picker::Native { settings, picking: false }, "Enter or browse for a folder...")
-            }
-            Location::Remote(session) => {
-                (Picker::Remote { session, browser: Inline::Hidden }, "Enter remote path (e.g. /home/user/project)")
-            }
+            Location::Local(settings) => (
+                Picker::Native {
+                    settings,
+                    picking: false,
+                },
+                "Enter or browse for a folder...",
+            ),
+            Location::Remote(session) => (
+                Picker::Remote {
+                    session,
+                    browser: Inline::Hidden,
+                },
+                "Enter remote path (e.g. /home/user/project)",
+            ),
         };
         let folder = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         // Enter goes to the whole dialog: `enter`.
@@ -109,7 +127,13 @@ impl OpenWorkspaceDialog {
             InputEvent::Change => cx.notify(),
             InputEvent::PressEnter { .. } | InputEvent::Focus | InputEvent::Blur => {}
         });
-        let recent = recent.into_iter().map(|path| RecentDir { path, focus: cx.focus_handle() }).collect();
+        let recent = recent
+            .into_iter()
+            .map(|path| RecentDir {
+                path,
+                focus: cx.focus_handle(),
+            })
+            .collect();
         Self {
             folder,
             recent,
@@ -135,8 +159,15 @@ impl OpenWorkspaceDialog {
     fn browse_label(&self) -> &'static str {
         match &self.picker {
             Picker::Native { picking: true, .. } => "Opening...",
-            Picker::Remote { browser: Inline::Shown { .. }, .. } => "Hide",
-            Picker::Native { picking: false, .. } | Picker::Remote { browser: Inline::Hidden, .. } => "Browse...",
+            Picker::Remote {
+                browser: Inline::Shown { .. },
+                ..
+            } => "Hide",
+            Picker::Native { picking: false, .. }
+            | Picker::Remote {
+                browser: Inline::Hidden,
+                ..
+            } => "Browse...",
         }
     }
 
@@ -162,7 +193,9 @@ impl OpenWorkspaceDialog {
                 self.open_selected(window, cx);
                 Entered::Handled
             }
-            BrowserFocus::Outside if self.folder.read(cx).focus_handle(cx).is_focused(window) => Entered::Handled,
+            BrowserFocus::Outside if self.folder.read(cx).focus_handle(cx).is_focused(window) => {
+                Entered::Handled
+            }
             BrowserFocus::Outside => Entered::PassedOn,
         }
     }
@@ -174,7 +207,12 @@ impl OpenWorkspaceDialog {
     /// activation, so the dialog takes the key on its way down to the button; with no folder
     /// the button presses itself, and the select, as on macOS, ignores it. Anywhere else
     /// `Confirm` has already run, and either opened or found nothing to open.
-    fn enter_on_button(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn enter_on_button(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let key = &event.keystroke;
         if key.key != "enter" || key.modifiers.modified() {
             return;
@@ -188,8 +226,15 @@ impl OpenWorkspaceDialog {
     /// Where the focus is relative to the remote browser, if shown.
     fn browser_focus(&self, window: &Window, cx: &App) -> BrowserFocus {
         match &self.picker {
-            Picker::Remote { browser: Inline::Shown { view, .. }, .. } => view.read(cx).keyboard_focus(window, cx),
-            Picker::Remote { browser: Inline::Hidden, .. } | Picker::Native { .. } => BrowserFocus::Outside,
+            Picker::Remote {
+                browser: Inline::Shown { view, .. },
+                ..
+            } => view.read(cx).keyboard_focus(window, cx),
+            Picker::Remote {
+                browser: Inline::Hidden,
+                ..
+            }
+            | Picker::Native { .. } => BrowserFocus::Outside,
         }
     }
 
@@ -206,8 +251,14 @@ impl OpenWorkspaceDialog {
                 let settings = settings.clone();
                 self.pick_native(settings, window, cx);
             }
-            Picker::Remote { browser: Inline::Shown { .. }, .. } => self.hide_browser(cx), // "Hide"
-            Picker::Remote { session, browser: Inline::Hidden } => {
+            Picker::Remote {
+                browser: Inline::Shown { .. },
+                ..
+            } => self.hide_browser(cx), // "Hide"
+            Picker::Remote {
+                session,
+                browser: Inline::Hidden,
+            } => {
                 let session = session.clone();
                 self.show_browser(session, window, cx);
             }
@@ -218,7 +269,12 @@ impl OpenWorkspaceDialog {
     /// `dialog:selectFolder`, it also goes to the front of `settings.json`'s recent
     /// directories, even when the dialog was closed meanwhile; a cancelled or failed pick
     /// records nothing.
-    fn pick_native(&mut self, settings: Entity<SettingsStore>, window: &mut Window, cx: &mut Context<Self>) {
+    fn pick_native(
+        &mut self,
+        settings: Entity<SettingsStore>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let picked = open_panel::choose_path(Choose::Directory, window, cx);
         cx.spawn_in(window, async move |dialog, cx| {
             let path = picked.await.map(|path| path.to_string_lossy().into_owned());
@@ -226,9 +282,14 @@ impl OpenWorkspaceDialog {
                 settings.update(cx, |s, cx| s.add_recent_directory(path, cx));
             }
             match dialog.update_in(cx, |dialog, window, cx| {
-                dialog.picker = Picker::Native { settings, picking: false };
+                dialog.picker = Picker::Native {
+                    settings,
+                    picking: false,
+                };
                 if let Some(path) = path {
-                    dialog.folder.update(cx, |input, cx| input.set_value(path, window, cx));
+                    dialog
+                        .folder
+                        .update(cx, |input, cx| input.set_value(path, window, cx));
                 }
                 cx.notify();
             }) {
@@ -241,16 +302,33 @@ impl OpenWorkspaceDialog {
 
     /// "Browse..." on a remote host: the browser starts at the typed path, else the root.
     /// Select puts its directory into the folder field; both Select and Cancel hide it.
-    fn show_browser(&mut self, session: Entity<SessionStore>, window: &mut Window, cx: &mut Context<Self>) {
+    fn show_browser(
+        &mut self,
+        session: Entity<SessionStore>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let fs = session.read(cx).connection().fs_client();
         let typed = self.selected(cx);
-        let start = if typed.is_empty() { "/".to_owned() } else { typed };
-        let browser = Inline::show(fs, start, window, cx, |dialog: &mut Self, event, window, cx| {
-            if let RemoteDirBrowserEvent::Selected(path) = event {
-                dialog.folder.update(cx, |input, cx| input.set_value(path.clone(), window, cx));
-            }
-            dialog.hide_browser(cx);
-        });
+        let start = if typed.is_empty() {
+            "/".to_owned()
+        } else {
+            typed
+        };
+        let browser = Inline::show(
+            fs,
+            start,
+            window,
+            cx,
+            |dialog: &mut Self, event, window, cx| {
+                if let RemoteDirBrowserEvent::Selected(path) = event {
+                    dialog
+                        .folder
+                        .update(cx, |input, cx| input.set_value(path.clone(), window, cx));
+                }
+                dialog.hide_browser(cx);
+            },
+        );
         self.picker = Picker::Remote { session, browser };
         cx.notify();
     }
@@ -267,12 +345,28 @@ impl OpenWorkspaceDialog {
     /// `.recent-directory-item:focus`: the focused row has an accent border and no focus ring.
     fn render_recent(&self, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let c = colors(cx);
-        let (primary, secondary, border, hover, tertiary, accent) =
-            (c.text_primary, c.text_secondary, c.border, c.bg_hover, c.bg_tertiary, c.accent);
-        let mut list = div().id("recent-directories").flex().flex_col().gap(px(4.)).max_h(px(200.)).overflow_y_scroll();
+        let (primary, secondary, border, hover, tertiary, accent) = (
+            c.text_primary,
+            c.text_secondary,
+            c.border,
+            c.bg_hover,
+            c.bg_tertiary,
+            c.accent,
+        );
+        let mut list = div()
+            .id("recent-directories")
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .max_h(px(200.))
+            .overflow_y_scroll();
         for (i, RecentDir { path: dir, focus }) in self.recent.iter().enumerate() {
             let (path, tooltip) = (dir.clone(), SharedString::from(dir.clone()));
-            let edge = if focus.is_focused(window) { accent } else { border };
+            let edge = if focus.is_focused(window) {
+                accent
+            } else {
+                border
+            };
             list = list.child(
                 ui::ringless_key_button(SharedString::from(format!("recent-{i}")), focus, 4.)
                     .debug_selector(|| format!("recent-{i}"))
@@ -295,11 +389,19 @@ impl OpenWorkspaceDialog {
                             .text_color(primary)
                             .child(folder_name(dir).to_owned()),
                     )
-                    .child(div().truncate().text_size(px(11.)).text_color(secondary).child(dir.clone()))
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(11.))
+                            .text_color(secondary)
+                            .child(dir.clone()),
+                    )
                     .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
                     .on_click(cx.listener(move |dialog, _, window, cx| {
                         let path = path.clone();
-                        dialog.folder.update(cx, |input, cx| input.set_value(path, window, cx));
+                        dialog
+                            .folder
+                            .update(cx, |input, cx| input.set_value(path, window, cx));
                     })),
             );
         }
@@ -316,34 +418,38 @@ impl OpenWorkspaceDialog {
     /// after "Use Global Default" (Electron's disabled "──────────" option), then the hint.
     /// It is a `<select>`: Tab reaches it, Space, ArrowUp or ArrowDown open its menu, and its
     /// border is accent while focused.
-    fn render_default_app(&self, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn render_default_app(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
         let secondary = colors(cx).text_secondary;
         let selected = self.settings.default_application_id.clone();
         let current = default_app_label(&self.choices, &selected);
         let (choices, dialog) = (self.choices.clone(), cx.entity().downgrade());
         let focus = ui::keyed_focus("open-default-app", window, cx);
         let boxed = ui::key_select_box("open-default-app", current, &focus, cx).w_full();
-        let select = ui::Trigger::new(boxed).dropdown_menu(
-            move |mut menu, _, _| {
-                for (index, choice) in choices.iter().enumerate() {
-                    if index == 1 {
-                        menu = menu.separator();
-                    }
-                    let (dialog, id) = (dialog.clone(), choice.id.clone());
-                    menu = menu.item(ui::menu_item(choice.label.clone()).checked(choice.id == selected).on_click(
-                        move |_, _, cx| {
+        let select = ui::Trigger::new(boxed).dropdown_menu(move |mut menu, _, _| {
+            for (index, choice) in choices.iter().enumerate() {
+                if index == 1 {
+                    menu = menu.separator();
+                }
+                let (dialog, id) = (dialog.clone(), choice.id.clone());
+                menu = menu.item(
+                    ui::menu_item(choice.label.clone())
+                        .checked(choice.id == selected)
+                        .on_click(move |_, _, cx| {
                             if let Err(error) = dialog.update(cx, |dialog, cx| {
                                 dialog.settings.default_application_id = id.clone();
                                 cx.notify();
                             }) {
                                 tracing::debug!(%error, "open workspace dialog closed");
                             }
-                        },
-                    ));
-                }
-                menu.min_w(px(200.))
-            },
-        );
+                        }),
+                );
+            }
+            menu.min_w(px(200.))
+        });
         div()
             .flex()
             .flex_col()
@@ -363,8 +469,13 @@ impl OpenWorkspaceDialog {
 impl Render for OpenWorkspaceDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = colors(cx);
-        let (primary, secondary, border, hover, tertiary) =
-            (c.text_primary, c.text_secondary, c.border, c.bg_hover, c.bg_tertiary);
+        let (primary, secondary, border, hover, tertiary) = (
+            c.text_primary,
+            c.text_secondary,
+            c.border,
+            c.bg_hover,
+            c.bg_tertiary,
+        );
         let picking = self.picking();
         let label = self.browse_label();
         // `.open-workspace-dialog .dialog-btn.browse`: bg-tertiary with a border; disabled
@@ -392,13 +503,33 @@ impl Render for OpenWorkspaceDialog {
         let recent = (!self.recent.is_empty()).then(|| self.render_recent(window, cx));
         let default_app = self.render_default_app(window, cx);
         let disabled = self.selected(cx).is_empty() || picking;
-        let open = ui::dialog_key_button("open-submit", "Open", ui::ButtonKind::Primary, disabled, window, cx)
-            .on_click(cx.listener(|dialog, _, window, cx| dialog.open_selected(window, cx)));
-        let cancel = ui::dialog_key_button("open-cancel", "Cancel", ui::ButtonKind::Secondary, false, window, cx)
-            .on_click(|_, window, cx| window.close_dialog(cx));
+        let open = ui::dialog_key_button(
+            "open-submit",
+            "Open",
+            ui::ButtonKind::Primary,
+            disabled,
+            window,
+            cx,
+        )
+        .on_click(cx.listener(|dialog, _, window, cx| dialog.open_selected(window, cx)));
+        let cancel = ui::dialog_key_button(
+            "open-cancel",
+            "Cancel",
+            ui::ButtonKind::Secondary,
+            false,
+            window,
+            cx,
+        )
+        .on_click(|_, window, cx| window.close_dialog(cx));
         ui::dialog_root(cx)
             .capture_key_down(cx.listener(Self::enter_on_button))
-            .child(ui::dialog_key_header("Open Workspace", "×", primary, window, cx))
+            .child(ui::dialog_key_header(
+                "Open Workspace",
+                "×",
+                primary,
+                window,
+                cx,
+            ))
             .child(
                 div()
                     .flex()
@@ -417,7 +548,12 @@ impl Render for OpenWorkspaceDialog {
                                 div()
                                     .flex()
                                     .gap(px(8.))
-                                    .child(div().flex_1().min_w_0().child(ui::text_input(&self.folder, cx)))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .child(ui::text_input(&self.folder, cx)),
+                                    )
                                     .child(browse),
                             ),
                     )
@@ -439,7 +575,8 @@ pub fn open(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let view = cx.new(|cx| OpenWorkspaceDialog::new(location, recent, choices, on_open, window, cx));
+    let view =
+        cx.new(|cx| OpenWorkspaceDialog::new(location, recent, choices, on_open, window, cx));
     show(view, window, cx);
 }
 
@@ -447,18 +584,22 @@ pub fn open(
 fn show(view: Entity<OpenWorkspaceDialog>, window: &mut Window, cx: &mut App) {
     // `autoFocus` on the folder, once the dialog has taken the focus.
     let folder = view.read(cx).folder.clone();
-    window.defer(cx, move |window, cx| folder.update(cx, |input, cx| input.focus(window, cx)));
+    window.defer(cx, move |window, cx| {
+        folder.update(cx, |input, cx| input.focus(window, cx))
+    });
     window.open_dialog(cx, move |dialog, _window, cx| {
         let host = view.clone();
         // Enter in the dialog: a later `on_ok` replaces `dialog_frame`'s. The dialog never
         // closes on it by itself.
-        ui::dialog_frame(dialog, 500., cx).child(view.clone()).on_ok(move |_, window, cx| {
-            match host.update(cx, |dialog, cx| dialog.enter(window, cx)) {
-                Entered::Handled => {}
-                Entered::PassedOn => cx.propagate(),
-            }
-            false
-        })
+        ui::dialog_frame(dialog, 500., cx)
+            .child(view.clone())
+            .on_ok(move |_, window, cx| {
+                match host.update(cx, |dialog, cx| dialog.enter(window, cx)) {
+                    Entered::Handled => {}
+                    Entered::PassedOn => cx.propagate(),
+                }
+                false
+            })
     });
 }
 
@@ -470,8 +611,8 @@ mod tests {
 
     use gpui_kit::base::test_support;
     use gpui_kit::{
-        AppContext as _, Entity, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, Role, TestAppContext, VisualTestContext,
-        WindowOptions,
+        AppContext as _, Entity, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, Role,
+        TestAppContext, VisualTestContext, WindowOptions,
     };
     use treeterm_core::settings::Settings;
     use treeterm_model::settings_store::SettingsStore;
@@ -482,7 +623,11 @@ mod tests {
     struct Blank;
 
     impl gpui_kit::Render for Blank {
-        fn render(&mut self, _: &mut gpui_kit::Window, _: &mut gpui_kit::Context<Self>) -> impl gpui_kit::IntoElement {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            _: &mut gpui_kit::Context<Self>,
+        ) -> impl gpui_kit::IntoElement {
             gpui_kit::div()
         }
     }
@@ -504,28 +649,46 @@ mod tests {
             crate::theme::install(cx);
             // The app's keymap: Enter and Space reach a focused button (`KeyControl`).
             crate::ui::bind_keys(cx);
-            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Blank)).expect("open a window").0
+            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Blank))
+                .expect("open a window")
+                .0
         });
         let cx = VisualTestContext::from_window(window, cx).into_mut();
         let opened = Rc::new(RefCell::new(Vec::new()));
         let sink = opened.clone();
         let on_open: OnOpen = Rc::new(move |path, _, _, _| sink.borrow_mut().push(path));
         let recent = recent.iter().map(|dir| (*dir).to_owned()).collect();
-        let choices = vec![DefaultAppChoice { id: String::new(), label: "Use Global Default".to_owned() }];
+        let choices = vec![DefaultAppChoice {
+            id: String::new(),
+            label: "Use Global Default".to_owned(),
+        }];
         let (dialog, settings) = cx.update(|window, cx| {
             let settings = cx.new(|_| SettingsStore::in_memory(Settings::default()));
             let location = Location::Local(settings.clone());
-            let dialog = cx.new(|cx| OpenWorkspaceDialog::new(location, recent, choices, on_open, window, cx));
+            let dialog = cx
+                .new(|cx| OpenWorkspaceDialog::new(location, recent, choices, on_open, window, cx));
             show(dialog.clone(), window, cx);
             (dialog, settings)
         });
         draw(cx);
-        Shown { cx, dialog, opened, settings }
+        Shown {
+            cx,
+            dialog,
+            opened,
+            settings,
+        }
     }
 
     /// Which recent rows have the focus, in order.
     fn focused_rows(dialog: &Entity<OpenWorkspaceDialog>, cx: &mut VisualTestContext) -> Vec<bool> {
-        cx.update(|window, cx| dialog.read(cx).recent.iter().map(|row| row.focus.is_focused(window)).collect())
+        cx.update(|window, cx| {
+            dialog
+                .read(cx)
+                .recent
+                .iter()
+                .map(|row| row.focus.is_focused(window))
+                .collect()
+        })
     }
 
     fn draw(cx: &mut VisualTestContext) {
@@ -536,8 +699,13 @@ mod tests {
 
     /// Press and release `key`, then show the outcome.
     fn press(key: &str, cx: &mut VisualTestContext) {
-        let keystroke = cx.update(|_, cx| Keystroke::parse_with_os(key, cx.platform_info().os).unwrap());
-        cx.simulate_event(KeyDownEvent { keystroke: keystroke.clone(), is_held: false, prefer_character_input: false });
+        let keystroke =
+            cx.update(|_, cx| Keystroke::parse_with_os(key, cx.platform_info().os).unwrap());
+        cx.simulate_event(KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
         cx.simulate_event(KeyUpEvent { keystroke });
         draw(cx);
     }
@@ -569,7 +737,10 @@ mod tests {
         draw(cx);
     }
 
-    fn browse_label(dialog: &Entity<OpenWorkspaceDialog>, cx: &mut VisualTestContext) -> &'static str {
+    fn browse_label(
+        dialog: &Entity<OpenWorkspaceDialog>,
+        cx: &mut VisualTestContext,
+    ) -> &'static str {
         cx.update(|_, cx| dialog.read(cx).browse_label())
     }
 
@@ -577,7 +748,10 @@ mod tests {
         cx.update(|_, cx| dialog.read(cx).selected(cx))
     }
 
-    fn recent_directories(settings: &Entity<SettingsStore>, cx: &mut VisualTestContext) -> Vec<String> {
+    fn recent_directories(
+        settings: &Entity<SettingsStore>,
+        cx: &mut VisualTestContext,
+    ) -> Vec<String> {
         cx.update(|_, cx| settings.read(cx).settings().recent_directories.clone())
     }
 
@@ -597,7 +771,9 @@ mod tests {
     #[gpui_kit::test]
     fn enter_presses_a_focused_button_until_a_folder_is_chosen(cx: &mut TestAppContext) {
         for key in ["enter", "space"] {
-            let Shown { cx, dialog, opened, .. } = open_dialog(&["/home/me/src", "/home/me/web"], cx);
+            let Shown {
+                cx, dialog, opened, ..
+            } = open_dialog(&["/home/me/src", "/home/me/web"], cx);
             assert_eq!(focused_rows(&dialog, cx), vec![false, false], "{key}");
             // Back from the folder field to the last recent row.
             press("shift-tab", cx);
@@ -616,12 +792,19 @@ mod tests {
     /// opens the folder.
     #[gpui_kit::test]
     fn a_clicked_recent_row_takes_the_focus(cx: &mut TestAppContext) {
-        let Shown { cx, dialog, opened, .. } = open_dialog(&["/home/me/src", "/home/me/web"], cx);
-        let row = cx.debug_bounds("recent-0").expect("the first recent row is drawn");
+        let Shown {
+            cx, dialog, opened, ..
+        } = open_dialog(&["/home/me/src", "/home/me/web"], cx);
+        let row = cx
+            .debug_bounds("recent-0")
+            .expect("the first recent row is drawn");
         cx.simulate_click(row.center(), Modifiers::none());
         draw(cx);
         assert_eq!(focused_rows(&dialog, cx), vec![true, false]);
-        assert_eq!(cx.update(|_, cx| dialog.read(cx).selected(cx)), "/home/me/src");
+        assert_eq!(
+            cx.update(|_, cx| dialog.read(cx).selected(cx)),
+            "/home/me/src"
+        );
         press("enter", cx);
         assert_eq!(*opened.borrow(), vec!["/home/me/src".to_owned()]);
     }
@@ -646,14 +829,16 @@ mod tests {
     fn focused_control(cx: &mut VisualTestContext) -> String {
         cx.update(|window, cx| {
             window.draw(cx).clear(cx);
-            let mut focused = test_support::snapshots(window).into_iter().filter_map(|control| {
-                let name = match control.role()? {
-                    Role::Button => control.path().last()?.to_string(),
-                    Role::TextInput => "text field".to_owned(),
-                    _ => return None,
-                };
-                (control.focused() == Some(true)).then_some(name)
-            });
+            let mut focused = test_support::snapshots(window)
+                .into_iter()
+                .filter_map(|control| {
+                    let name = match control.role()? {
+                        Role::Button => control.path().last()?.to_string(),
+                        Role::TextInput => "text field".to_owned(),
+                        _ => return None,
+                    };
+                    (control.focused() == Some(true)).then_some(name)
+                });
             let control = focused.next().unwrap_or_default();
             assert_eq!(focused.next(), None, "one control has the focus");
             control
@@ -756,7 +941,12 @@ mod tests {
     /// the front of `settings.json`'s recent directories (`dialog:selectFolder`).
     #[gpui_kit::test]
     fn a_browsed_folder_replaces_the_typed_path_and_is_recent(cx: &mut TestAppContext) {
-        let Shown { cx, dialog, opened, settings } = open_dialog(&[], cx);
+        let Shown {
+            cx,
+            dialog,
+            opened,
+            settings,
+        } = open_dialog(&[], cx);
         cx.simulate_input("/srv/typed");
         draw(cx);
         press_browse(cx);
@@ -767,7 +957,10 @@ mod tests {
 
         answer_panel(Some("/home/me/chosen"), cx);
         assert_eq!(selected(&dialog, cx), "/home/me/chosen");
-        assert_eq!(recent_directories(&settings, cx), vec!["/home/me/chosen".to_owned()]);
+        assert_eq!(
+            recent_directories(&settings, cx),
+            vec!["/home/me/chosen".to_owned()]
+        );
         assert_eq!(browse_label(&dialog, cx), "Browse...");
         assert!(opened.borrow().is_empty());
         assert!(is_open(cx));
@@ -776,7 +969,12 @@ mod tests {
     /// A cancelled open panel keeps the typed path and records no recent directory.
     #[gpui_kit::test]
     fn a_cancelled_browse_keeps_the_typed_path(cx: &mut TestAppContext) {
-        let Shown { cx, dialog, settings, .. } = open_dialog(&[], cx);
+        let Shown {
+            cx,
+            dialog,
+            settings,
+            ..
+        } = open_dialog(&[], cx);
         cx.simulate_input("/srv/typed");
         draw(cx);
         press_browse(cx);

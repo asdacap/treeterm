@@ -5,13 +5,18 @@ use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Context, Entity, FocusHandle, FontWeight, Subscription, Window, div, px, rgb};
+use gpui_kit::{
+    AnyElement, Context, Entity, FocusHandle, FontWeight, Subscription, Window, div, px, rgb,
+};
 use treeterm_core::settings::ClassifierProvider;
 use treeterm_model::settings_store::SettingsStore;
-use treeterm_model::tool_tabs::prompt_debugger::{DebugMode, PromptDebugger, PromptDebuggerEvent, REASONING_CHOICES};
+use treeterm_model::tool_tabs::prompt_debugger::{
+    DebugMode, PromptDebugger, PromptDebuggerEvent, REASONING_CHOICES,
+};
 
 use crate::ui::{
-    FieldStyle, MONO, TextareaHeight, field, normal_line, pane_select_box, pane_text_area, resizable, text_button,
+    FieldStyle, MONO, TextareaHeight, field, normal_line, pane_select_box, pane_text_area,
+    resizable, text_button,
 };
 
 /// The inline-styled controls' colours (`#1e1e1e` fields, `#333` borders, `#aaa` labels).
@@ -48,51 +53,76 @@ pub struct PromptDebuggerView {
 }
 
 impl PromptDebuggerView {
-    pub fn new(model: Entity<PromptDebugger>, settings: Entity<SettingsStore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        model: Entity<PromptDebugger>,
+        settings: Entity<SettingsStore>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let mut subscriptions = vec![cx.observe(&model, |_, _, cx| cx.notify())];
         let mut inputs = |mode: DebugMode, window: &mut Window, cx: &mut Context<Self>| {
             let (model_text, prompt_text) = {
                 let debugger = model.read(cx);
-                (debugger.model_for(mode).to_owned(), debugger.prompt(mode).to_owned())
+                (
+                    debugger.model_for(mode).to_owned(),
+                    debugger.prompt(mode).to_owned(),
+                )
             };
             let model_input = cx.new(|cx| InputState::new(window, cx).default_value(model_text));
             let prompt = cx.new(|cx| TextareaState::new(window, cx).default_value(prompt_text));
             let debugger = model.clone();
-            subscriptions.push(cx.subscribe(&model_input, move |_, input, event: &InputEvent, cx| {
-                if let InputEvent::Change = event {
-                    let text = input.read(cx).value().to_string();
-                    debugger.update(cx, |d, _| d.set_model(mode, &text));
-                }
-            }));
+            subscriptions.push(cx.subscribe(
+                &model_input,
+                move |_, input, event: &InputEvent, cx| {
+                    if let InputEvent::Change = event {
+                        let text = input.read(cx).value().to_string();
+                        debugger.update(cx, |d, _| d.set_model(mode, &text));
+                    }
+                },
+            ));
             let debugger = model.clone();
-            subscriptions.push(cx.subscribe(&prompt, move |_, input, event: &InputEvent, cx| {
-                if let InputEvent::Change = event {
-                    let text = input.read(cx).value().to_string();
-                    debugger.update(cx, |d, _| d.set_prompt(mode, &text));
-                }
-            }));
-            ModeInputs { model: model_input, prompt }
+            subscriptions.push(
+                cx.subscribe(&prompt, move |_, input, event: &InputEvent, cx| {
+                    if let InputEvent::Change = event {
+                        let text = input.read(cx).value().to_string();
+                        debugger.update(cx, |d, _| d.set_prompt(mode, &text));
+                    }
+                }),
+            );
+            ModeInputs {
+                model: model_input,
+                prompt,
+            }
         };
         let analyzer = inputs(DebugMode::Analyzer, window, cx);
         let title = inputs(DebugMode::Title, window, cx);
         let buffer_text = model.read(cx).buffer().to_owned();
         let buffer = cx.new(|cx| {
-            TextareaState::new(window, cx).placeholder("Paste terminal buffer lines here...").default_value(buffer_text)
+            TextareaState::new(window, cx)
+                .placeholder("Paste terminal buffer lines here...")
+                .default_value(buffer_text)
         });
         let debugger = model.clone();
-        subscriptions.push(cx.subscribe(&buffer, move |_, input, event: &InputEvent, cx| {
-            if let InputEvent::Change = event {
-                let text = input.read(cx).value().to_string();
-                debugger.update(cx, |d, _| d.set_buffer(&text));
-            }
-        }));
+        subscriptions.push(
+            cx.subscribe(&buffer, move |_, input, event: &InputEvent, cx| {
+                if let InputEvent::Change = event {
+                    let text = input.read(cx).value().to_string();
+                    debugger.update(cx, |d, _| d.set_buffer(&text));
+                }
+            }),
+        );
         // The tab state's `bufferText` replaced the buffer (`set_value` emits no Change).
-        subscriptions.push(cx.subscribe_in(&model, window, |view, _, event: &PromptDebuggerEvent, window, cx| match event {
-            PromptDebuggerEvent::BufferReplaced(text) => {
-                view.buffer.update(cx, |input, cx| input.set_value(text.clone(), window, cx));
-            }
-            PromptDebuggerEvent::SetActivity { .. } => {}
-        }));
+        subscriptions.push(cx.subscribe_in(
+            &model,
+            window,
+            |view, _, event: &PromptDebuggerEvent, window, cx| match event {
+                PromptDebuggerEvent::BufferReplaced(text) => {
+                    view.buffer
+                        .update(cx, |input, cx| input.set_value(text.clone(), window, cx));
+                }
+                PromptDebuggerEvent::SetActivity { .. } => {}
+            },
+        ));
         Self {
             model,
             settings,
@@ -112,18 +142,28 @@ impl PromptDebuggerView {
             DebugMode::Title => &self.title,
         }
     }
-
 }
 
 impl Render for PromptDebuggerView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let debugger = self.model.read(cx);
-        let (mode, running, output, reasoning, provider) =
-            (debugger.mode(), debugger.is_running(), debugger.output().clone(), debugger.reasoning(), debugger.provider(cx));
+        let (mode, running, output, reasoning, provider) = (
+            debugger.mode(),
+            debugger.is_running(),
+            debugger.output().clone(),
+            debugger.reasoning(),
+            debugger.provider(cx),
+        );
         let classifier = provider == ClassifierProvider::Classifier;
         let inputs = self.inputs(mode);
         let (model_input, prompt_input) = (inputs.model.clone(), inputs.prompt.clone());
-        let label = |text: String| div().text_size(px(12.)).line_height(normal_line(12.)).text_color(rgb(LABEL)).child(text);
+        let label = |text: String| {
+            div()
+                .text_size(px(12.))
+                .line_height(normal_line(12.))
+                .text_color(rgb(LABEL))
+                .child(text)
+        };
         let field_style = |height: f32, pad: (f32, f32)| FieldStyle {
             bg: rgb(FIELD_BG).into(),
             border: rgb(FIELD_BORDER).into(),
@@ -135,23 +175,39 @@ impl Render for PromptDebuggerView {
         };
         // The `<select>`s: 12px, padded 2px 4px, 22px high.
         let select = |id: &'static str, text: &'static str, width: f32, disabled: bool| {
-            pane_select_box(id, text, FieldStyle { mono: false, ..field_style(22., (2., 4.)) }, disabled, cx)
-                .w(px(width))
-                .text_color(rgb(FIELD_TEXT))
+            pane_select_box(
+                id,
+                text,
+                FieldStyle {
+                    mono: false,
+                    ..field_style(22., (2., 4.))
+                },
+                disabled,
+                cx,
+            )
+            .w(px(width))
+            .text_color(rgb(FIELD_TEXT))
         };
         let model = self.model.clone();
-        let mode_picker = select("debugger-mode", mode.label(), 126., false).dropdown_menu(move |mut menu, _, _| {
-            for target in [DebugMode::Analyzer, DebugMode::Title] {
-                let model = model.clone();
-                menu = menu.item(
-                    PopupMenuItem::new(target.label())
-                        .checked(target == mode)
-                        .on_click(move |_, _, cx| model.update(cx, |d, cx| d.set_mode(target, cx))),
-                );
-            }
-            menu
-        });
-        let reasoning_label = REASONING_CHOICES.iter().find(|(value, _)| *value == reasoning).map_or("Off", |(_, text)| text);
+        let mode_picker = select("debugger-mode", mode.label(), 126., false).dropdown_menu(
+            move |mut menu, _, _| {
+                for target in [DebugMode::Analyzer, DebugMode::Title] {
+                    let model = model.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(target.label())
+                            .checked(target == mode)
+                            .on_click(move |_, _, cx| {
+                                model.update(cx, |d, cx| d.set_mode(target, cx))
+                            }),
+                    );
+                }
+                menu
+            },
+        );
+        let reasoning_label = REASONING_CHOICES
+            .iter()
+            .find(|(value, _)| *value == reasoning)
+            .map_or("Off", |(_, text)| text);
         let model = self.model.clone();
         let reasoning_picker: AnyElement = if classifier {
             select("debugger-reasoning", reasoning_label, 73., true).into_any_element()
@@ -163,7 +219,9 @@ impl Render for PromptDebuggerView {
                         menu = menu.item(
                             PopupMenuItem::new(text)
                                 .checked(value == reasoning)
-                                .on_click(move |_, _, cx| model.update(cx, |d, cx| d.set_reasoning(value, cx))),
+                                .on_click(move |_, _, cx| {
+                                    model.update(cx, |d, cx| d.set_reasoning(value, cx))
+                                }),
                         );
                     }
                     menu
@@ -182,8 +240,10 @@ impl Render for PromptDebuggerView {
         };
         // `minHeight: 120`, `resize: vertical`.
         let area_style = field_style(MIN_HEIGHT, (8., 8.));
-        let prompt_area = pane_text_area(&prompt_input, area_style, window, cx).text_color(rgb(FIELD_TEXT));
-        let buffer_area = pane_text_area(&self.buffer, area_style, window, cx).text_color(rgb(FIELD_TEXT));
+        let prompt_area =
+            pane_text_area(&prompt_input, area_style, window, cx).text_color(rgb(FIELD_TEXT));
+        let buffer_area =
+            pane_text_area(&self.buffer, area_style, window, cx).text_color(rgb(FIELD_TEXT));
         v_flex()
             .id("prompt-debugger")
             .track_focus(&self.focus)
@@ -303,14 +363,23 @@ mod tests {
     use gpui_kit::base::TextSelection;
     use gpui_kit::test::TestQueryExt as _;
     use gpui_kit::{
-        Focusable as _, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext, WeakEntity, WindowOptions, point,
+        Focusable as _, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext,
+        WeakEntity, WindowOptions, point,
     };
     use treeterm_core::settings::Settings;
 
     use super::*;
 
-    const COPY: &str = if cfg!(target_os = "macos") { "cmd-c" } else { "ctrl-c" };
-    const PASTE: &str = if cfg!(target_os = "macos") { "cmd-v" } else { "ctrl-v" };
+    const COPY: &str = if cfg!(target_os = "macos") {
+        "cmd-c"
+    } else {
+        "ctrl-c"
+    };
+    const PASTE: &str = if cfg!(target_os = "macos") {
+        "cmd-v"
+    } else {
+        "ctrl-v"
+    };
 
     fn draw(cx: &mut VisualTestContext) {
         cx.run_until_parked();
@@ -330,24 +399,41 @@ mod tests {
     }
 
     fn buffer_focused(view: &Entity<PromptDebuggerView>, cx: &mut VisualTestContext) -> bool {
-        cx.update(|window, cx| view.read(cx).buffer.read(cx).focus_handle(cx).is_focused(window))
+        cx.update(|window, cx| {
+            view.read(cx)
+                .buffer
+                .read(cx)
+                .focus_handle(cx)
+                .is_focused(window)
+        })
     }
 
     /// A debugger with default settings, its view in a window, drawn.
     fn debugger_window(
         cx: &mut TestAppContext,
-    ) -> (Entity<PromptDebugger>, Entity<PromptDebuggerView>, &mut VisualTestContext) {
+    ) -> (
+        Entity<PromptDebugger>,
+        Entity<PromptDebuggerView>,
+        &mut VisualTestContext,
+    ) {
         let (debugger, window, view) = cx.update(|cx| {
             gpui_kit::init(cx);
             crate::theme::install(cx);
             let settings = cx.new(|_| SettingsStore::in_memory(Settings::default()));
-            let debugger =
-                cx.new(|_| PromptDebugger::new(None, &Settings::default(), &serde_json::json!({}), WeakEntity::new_invalid()));
+            let debugger = cx.new(|_| {
+                PromptDebugger::new(
+                    None,
+                    &Settings::default(),
+                    &serde_json::json!({}),
+                    WeakEntity::new_invalid(),
+                )
+            });
             let model = debugger.clone();
-            let (window, view) = gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
-                cx.new(|cx| PromptDebuggerView::new(model, settings, window, cx))
-            })
-            .expect("open a window");
+            let (window, view) =
+                gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                    cx.new(|cx| PromptDebuggerView::new(model, settings, window, cx))
+                })
+                .expect("open a window");
             (debugger, window, view)
         });
         let cx = VisualTestContext::from_window(window, cx).into_mut();
@@ -359,13 +445,18 @@ mod tests {
     /// each resizes from its corner, not below 120; the System Prompt is one textarea whose
     /// text changes with the mode, so its height outlasts a mode switch.
     #[gpui_kit::test]
-    fn the_textareas_resize_down_to_120_and_the_prompt_keeps_its_height_across_modes(cx: &mut TestAppContext) {
+    fn the_textareas_resize_down_to_120_and_the_prompt_keeps_its_height_across_modes(
+        cx: &mut TestAppContext,
+    ) {
         let (debugger, _view, cx) = debugger_window(cx);
         let bounds = |selector: &'static str, cx: &mut VisualTestContext| {
             draw(cx);
-            cx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} is drawn"))
+            cx.debug_bounds(selector)
+                .unwrap_or_else(|| panic!("{selector} is drawn"))
         };
-        let height = |selector: &'static str, cx: &mut VisualTestContext| f32::from(bounds(selector, cx).size.height);
+        let height = |selector: &'static str, cx: &mut VisualTestContext| {
+            f32::from(bounds(selector, cx).size.height)
+        };
         let drag = |selector: &'static str, dy: f32, cx: &mut VisualTestContext| {
             let from = bounds(selector, cx).bottom_right() - point(px(5.), px(5.));
             let to = |dy: f32| from + point(px(0.), px(dy));
@@ -374,17 +465,30 @@ mod tests {
             cx.simulate_mouse_move(to(dy), MouseButton::Left, Modifiers::none());
             cx.simulate_mouse_up(to(dy), MouseButton::Left, Modifiers::none());
         };
-        assert_eq!((height("debugger-prompt", cx), height("debugger-buffer", cx)), (120., 120.));
+        assert_eq!(
+            (height("debugger-prompt", cx), height("debugger-buffer", cx)),
+            (120., 120.)
+        );
 
         drag("debugger-prompt", 100., cx);
-        assert_eq!((height("debugger-prompt", cx), height("debugger-buffer", cx)), (220., 120.));
+        assert_eq!(
+            (height("debugger-prompt", cx), height("debugger-buffer", cx)),
+            (220., 120.)
+        );
         cx.update(|_, cx| debugger.update(cx, |d, cx| d.set_mode(DebugMode::Title, cx)));
-        assert_eq!(height("debugger-prompt", cx), 220., "the Title prompt is as tall");
+        assert_eq!(
+            height("debugger-prompt", cx),
+            220.,
+            "the Title prompt is as tall"
+        );
         drag("debugger-prompt", -300., cx);
         assert_eq!(height("debugger-prompt", cx), 120.);
 
         drag("debugger-buffer", 60., cx);
-        assert_eq!((height("debugger-prompt", cx), height("debugger-buffer", cx)), (120., 180.));
+        assert_eq!(
+            (height("debugger-prompt", cx), height("debugger-buffer", cx)),
+            (120., 180.)
+        );
         drag("debugger-buffer", -300., cx);
         assert_eq!(height("debugger-buffer", cx), 120.);
     }
@@ -393,13 +497,17 @@ mod tests {
     /// selected output. Here a field's own Copy takes the keystroke while it has focus,
     /// even with nothing selected.
     #[gpui_kit::test]
-    fn a_drag_over_the_output_takes_focus_from_the_fields_so_copy_copies_it(cx: &mut TestAppContext) {
+    fn a_drag_over_the_output_takes_focus_from_the_fields_so_copy_copies_it(
+        cx: &mut TestAppContext,
+    ) {
         let (debugger, view, cx) = debugger_window(cx);
         let buffer = cx.update(|window, _| {
             window
                 .elements()
                 .into_iter()
-                .find(|element| element.placeholder() == Some("Paste terminal buffer lines here..."))
+                .find(|element| {
+                    element.placeholder() == Some("Paste terminal buffer lines here...")
+                })
                 .expect("the buffer field")
                 .bounds()
         });
@@ -417,7 +525,10 @@ mod tests {
         });
         draw(cx);
         let error = "Model must be configured.";
-        assert_eq!(cx.update(|_, cx| debugger.read(cx).output().error().map(str::to_owned)), Some(error.to_owned()));
+        assert_eq!(
+            cx.update(|_, cx| debugger.read(cx).output().error().map(str::to_owned)),
+            Some(error.to_owned())
+        );
 
         // Drag over the output, then Copy.
         let from = first_selectable_line(buffer.bottom(), cx);
@@ -426,16 +537,30 @@ mod tests {
         cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
         cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
         draw(cx);
-        assert!(!buffer_focused(&view, cx), "the drag took focus from the buffer");
+        assert!(
+            !buffer_focused(&view, cx),
+            "the drag took focus from the buffer"
+        );
         cx.simulate_keystrokes(COPY);
-        assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some(error));
+        assert_eq!(
+            cx.read_from_clipboard()
+                .and_then(|item| item.text())
+                .as_deref(),
+            Some(error)
+        );
 
         // A click in the field still focuses it, and the copied text pastes there.
         cx.simulate_click(buffer.center(), Modifiers::none());
         draw(cx);
-        assert!(buffer_focused(&view, cx), "a click focuses the buffer again");
+        assert!(
+            buffer_focused(&view, cx),
+            "a click focuses the buffer again"
+        );
         cx.simulate_keystrokes(PASTE);
         draw(cx);
-        assert_eq!(cx.update(|_, cx| debugger.read(cx).buffer().to_owned()), format!("ls -la{error}"));
+        assert_eq!(
+            cx.update(|_, cx| debugger.read(cx).buffer().to_owned()),
+            format!("ls -la{error}")
+        );
     }
 }

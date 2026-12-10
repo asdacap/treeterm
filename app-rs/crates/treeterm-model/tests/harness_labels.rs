@@ -677,14 +677,22 @@ fn a_harness_with_screen_rules_is_told_from_its_screen_and_terminal_title(cx: &m
     // No classifier model: what the state becomes is the rules' doing.
     let (_, llm) = titling(&h, suggestion("new-branch"));
     let command = r#"sh -c 'stty -echo; echo answer-$((40+2)); read x; printf "\033]0;spin\007"; read x; printf "\033]0;\007"; read x'"#;
-    let store = open_store(cx, &h, bot_settings(command, TITLE_MODEL), llm.with_rules(rules));
+    let store = open_store(
+        cx,
+        &h,
+        bot_settings(command, TITLE_MODEL),
+        llm.with_rules(rules),
+    );
     let workspace = open_workspace(cx, &h, &store, json!({}));
     let (tab, terminal) = add_harness(cx, &workspace, "answer-42");
     // Output arrives in real time, its debounce on the test clock.
     let becomes = |cx: &mut TestAppContext, reason: &str| {
         for _ in 0..1000 {
             cx.run_until_parked();
-            let now = workspace.read_with(cx, |w, cx| w.analyzer(&tab).map(|a| a.read(cx).analyzer().reason().to_owned()));
+            let now = workspace.read_with(cx, |w, cx| {
+                w.analyzer(&tab)
+                    .map(|a| a.read(cx).analyzer().reason().to_owned())
+            });
             if now.is_some_and(|now| now.starts_with(reason)) {
                 return;
             }
@@ -697,7 +705,10 @@ fn a_harness_with_screen_rules_is_told_from_its_screen_and_terminal_title(cx: &m
     becomes(cx, "Screen rule prompt");
     type_into(cx, &terminal, "\r", "answer-42");
     becomes(cx, "Screen rule spinner");
-    assert_eq!(terminal.read_with(cx, |t, _| t.title().map(str::to_owned)), Some("spin".to_owned()));
+    assert_eq!(
+        terminal.read_with(cx, |t, _| t.title().map(str::to_owned)),
+        Some("spin".to_owned())
+    );
     type_into(cx, &terminal, "\r", "answer-42");
     becomes(cx, "Screen rule prompt");
 }
@@ -711,12 +722,18 @@ fn the_next_workspace_needing_the_user_is_found_round_the_sidebar(cx: &mut TestA
     cx.executor().allow_parking();
     let h = harness();
     let dir = tempfile::tempdir().unwrap();
-    let file = "id = 'sh'\n[[rules]]\nid = 'question'\nstate = 'blocked'\ncontains = ['proceed-42']";
+    let file =
+        "id = 'sh'\n[[rules]]\nid = 'question'\nstate = 'blocked'\ncontains = ['proceed-42']";
     std::fs::write(dir.path().join("sh.toml"), file).unwrap();
     let (rules, _) = treeterm_core::screen_rules::ScreenRules::load(dir.path());
     let (_, llm) = titling(&h, suggestion("new-branch"));
     let command = r#"sh -c 'echo proceed-$((40+2)); read x'"#;
-    let store = open_store(cx, &h, bot_settings(command, TITLE_MODEL), llm.with_rules(rules));
+    let store = open_store(
+        cx,
+        &h,
+        bot_settings(command, TITLE_MODEL),
+        llm.with_rules(rules),
+    );
     // All three published at once: a ref list replaces the one before.
     let refs: Vec<WorkspaceRef> = (0..3)
         .map(|place: usize| {
@@ -729,18 +746,32 @@ fn the_next_workspace_needing_the_user_is_found_round_the_sidebar(cx: &mut TestA
             WorkspaceRef { id, path: dir.to_string_lossy().into_owned() }
         })
         .collect();
-    let [quiet_id, waiting_id, unread_id]: [String; 3] =
-        refs.iter().map(|r| r.id.clone()).collect::<Vec<_>>().try_into().unwrap();
-    futures::executor::block_on(h.conn.update_session(refs, None, "test-writer")).unwrap().unwrap();
+    let [quiet_id, waiting_id, unread_id]: [String; 3] = refs
+        .iter()
+        .map(|r| r.id.clone())
+        .collect::<Vec<_>>()
+        .try_into()
+        .unwrap();
+    futures::executor::block_on(h.conn.update_session(refs, None, "test-writer"))
+        .unwrap()
+        .unwrap();
     let loaded = |s: &SessionStore, id: &str| s.workspace_store(id).cloned();
     wait_until(cx, &store, |s| {
-        [&quiet_id, &waiting_id, &unread_id].iter().all(|id| loaded(s, id).is_some())
+        [&quiet_id, &waiting_id, &unread_id]
+            .iter()
+            .all(|id| loaded(s, id).is_some())
     });
-    let (waiting, unread) =
-        store.read_with(cx, |s, _| (loaded(s, &waiting_id).unwrap(), loaded(s, &unread_id).unwrap()));
+    let (waiting, unread) = store.read_with(cx, |s, _| {
+        (
+            loaded(s, &waiting_id).unwrap(),
+            loaded(s, &unread_id).unwrap(),
+        )
+    });
     let (one, two) = (ConnectionId::new("one"), ConnectionId::new("two"));
     let sessions = [(one.clone(), store.clone())];
-    let next = |cx: &mut TestAppContext, shown: Option<(&ConnectionId, &str)>| cx.read(|cx| next_place(&sessions, shown, cx));
+    let next = |cx: &mut TestAppContext, shown: Option<(&ConnectionId, &str)>| {
+        cx.read(|cx| next_place(&sessions, shown, cx))
+    };
 
     assert_eq!(next(cx, None), None, "nothing needs the user yet");
     let (tab, _) = add_harness(cx, &waiting, "proceed-42");
@@ -753,18 +784,39 @@ fn the_next_workspace_needing_the_user_is_found_round_the_sidebar(cx: &mut TestA
         cx.executor().advance_clock(Duration::from_millis(100));
     }
     unread.update(cx, |w, cx| w.record_attention(cx));
-    let on_waiting = Some(Place { connection: one.clone(), workspace: waiting_id.clone(), needs: NeedsUser::Tab(tab) });
-    let on_unread = Some(Place { connection: one.clone(), workspace: unread_id.clone(), needs: NeedsUser::Unread });
+    let on_waiting = Some(Place {
+        connection: one.clone(),
+        workspace: waiting_id.clone(),
+        needs: NeedsUser::Tab(tab),
+    });
+    let on_unread = Some(Place {
+        connection: one.clone(),
+        workspace: unread_id.clone(),
+        needs: NeedsUser::Unread,
+    });
     assert_eq!(next(cx, None), on_waiting);
     assert_eq!(next(cx, Some((&one, &quiet_id))), on_waiting);
     assert_eq!(next(cx, Some((&one, &waiting_id))), on_unread);
-    assert_eq!(next(cx, Some((&one, &unread_id))), on_waiting, "round to the top");
-    assert_eq!(next(cx, Some((&two, &unread_id))), on_waiting, "a session no longer there");
+    assert_eq!(
+        next(cx, Some((&one, &unread_id))),
+        on_waiting,
+        "round to the top"
+    );
+    assert_eq!(
+        next(cx, Some((&two, &unread_id))),
+        on_waiting,
+        "a session no longer there"
+    );
 
     // Into the next session.
     let both = [(one.clone(), store.clone()), (two.clone(), store.clone())];
-    let from_last = cx.read(|cx| next_place(&both, Some((&one, &unread_id)), cx)).unwrap();
-    assert_eq!((from_last.connection, from_last.workspace), (two, waiting_id.clone()));
+    let from_last = cx
+        .read(|cx| next_place(&both, Some((&one, &unread_id)), cx))
+        .unwrap();
+    assert_eq!(
+        (from_last.connection, from_last.workspace),
+        (two, waiting_id.clone())
+    );
 
     // Never the one shown.
     unread.update(cx, |w, cx| {

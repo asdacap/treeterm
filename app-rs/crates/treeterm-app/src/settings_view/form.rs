@@ -11,8 +11,8 @@ use treeterm_core::keybinding::{Os, PrefixAction, format_accelerator};
 use treeterm_core::settings::{
     AiHarnessInstance, AppearanceSettings, BrowserInstance, ClassifiedState, ClassifierCriteria,
     CustomRunnerInstance, DebugSettings, GithubSettings, Instances, Keybindings, LlmSettings,
-    NotificationSettings, PrefixModeConfig, SandboxSettings, Settings, TerminalAnalyzerSettings, TerminalInstance,
-    TerminalSettings, WebAppInstance,
+    NotificationSettings, PrefixModeConfig, SandboxSettings, Settings, TerminalAnalyzerSettings,
+    TerminalInstance, TerminalSettings, WebAppInstance,
 };
 use treeterm_model::apps::AppRegistry;
 
@@ -82,7 +82,10 @@ pub struct FormError {
 
 impl FormError {
     fn new(section: Section, message: impl Into<String>) -> Self {
-        Self { section, message: message.into() }
+        Self {
+            section,
+            message: message.into(),
+        }
     }
 }
 
@@ -139,7 +142,8 @@ impl Texts {
             idle_debounce_unread: analyzer.idle_debounce_unread.as_millis().to_string(),
             prefix_key: settings.prefix_mode.prefix_key.clone(),
             prefix_timeout: settings.prefix_mode.timeout_ms.to_string(),
-            action_keys: PrefixAction::ALL.map(|action| action.stored_key(&settings.keybindings).to_owned()),
+            action_keys: PrefixAction::ALL
+                .map(|action| action.stored_key(&settings.keybindings).to_owned()),
             github_pat: settings.github.pat.clone(),
         }
     }
@@ -148,17 +152,38 @@ impl Texts {
     pub fn apply(&self, settings: &mut Settings) -> Result<(), FormError> {
         let font_size = match self.font_size.trim().parse::<f32>() {
             Ok(size) if size.is_finite() && size > 0. => size,
-            Ok(_) | Err(_) => return Err(FormError::new(Section::Terminal, "Font size must be a positive number")),
+            Ok(_) | Err(_) => {
+                return Err(FormError::new(
+                    Section::Terminal,
+                    "Font size must be a positive number",
+                ));
+            }
         };
-        let max_cols = whole_number::<u16>(&self.max_cols, 2)
-            .ok_or_else(|| FormError::new(Section::Terminal, "Max columns must be a whole number of at least 2"))?;
-        let buffer_lines = whole_number::<u32>(&self.buffer_lines, 1)
-            .ok_or_else(|| FormError::new(Section::Llm, "Buffer lines must be a whole number of at least 1"))?;
-        let idle_debounce = whole_number::<u64>(&self.idle_debounce, 0)
-            .ok_or_else(|| FormError::new(Section::Llm, "Idle debounce must be a whole number of milliseconds"))?;
-        let idle_debounce_unread = whole_number::<u64>(&self.idle_debounce_unread, 0).ok_or_else(|| {
-            FormError::new(Section::Llm, "Idle debounce when unread must be a whole number of milliseconds")
+        let max_cols = whole_number::<u16>(&self.max_cols, 2).ok_or_else(|| {
+            FormError::new(
+                Section::Terminal,
+                "Max columns must be a whole number of at least 2",
+            )
         })?;
+        let buffer_lines = whole_number::<u32>(&self.buffer_lines, 1).ok_or_else(|| {
+            FormError::new(
+                Section::Llm,
+                "Buffer lines must be a whole number of at least 1",
+            )
+        })?;
+        let idle_debounce = whole_number::<u64>(&self.idle_debounce, 0).ok_or_else(|| {
+            FormError::new(
+                Section::Llm,
+                "Idle debounce must be a whole number of milliseconds",
+            )
+        })?;
+        let idle_debounce_unread =
+            whole_number::<u64>(&self.idle_debounce_unread, 0).ok_or_else(|| {
+                FormError::new(
+                    Section::Llm,
+                    "Idle debounce when unread must be a whole number of milliseconds",
+                )
+            })?;
 
         let terminal = &mut settings.terminal;
         terminal.font_size = font_size;
@@ -202,17 +227,41 @@ fn whole_number<T: FromStr + PartialOrd>(text: &str, min: T) -> Option<T> {
 }
 
 /// The Font Size field (`<input type="number" min=8 max=32>`).
-pub const FONT_SIZE: NumberSpec = NumberSpec { min: 8., max: 32., step: 1. };
+pub const FONT_SIZE: NumberSpec = NumberSpec {
+    min: 8.,
+    max: 32.,
+    step: 1.,
+};
 /// The Max Columns field (`<input type="number" min=40 max=1000>`).
-pub const MAX_COLS: NumberSpec = NumberSpec { min: 40., max: 1000., step: 1. };
+pub const MAX_COLS: NumberSpec = NumberSpec {
+    min: 40.,
+    max: 1000.,
+    step: 1.,
+};
 /// The Buffer Lines field (`<input type="number" min=1 max=100>`).
-pub const BUFFER_LINES: NumberSpec = NumberSpec { min: 1., max: 100., step: 1. };
+pub const BUFFER_LINES: NumberSpec = NumberSpec {
+    min: 1.,
+    max: 100.,
+    step: 1.,
+};
 /// The Idle Debounce (ms) field (`<input type="number" min=0 step=100>`).
-pub const IDLE_DEBOUNCE: NumberSpec = NumberSpec { min: 0., max: f64::MAX, step: 100. };
+pub const IDLE_DEBOUNCE: NumberSpec = NumberSpec {
+    min: 0.,
+    max: f64::MAX,
+    step: 100.,
+};
 /// The Idle Debounce When Unread (ms) field (`<input type="number" min=0 step=100>`).
-pub const IDLE_DEBOUNCE_UNREAD: NumberSpec = NumberSpec { min: 0., max: f64::MAX, step: 100. };
+pub const IDLE_DEBOUNCE_UNREAD: NumberSpec = NumberSpec {
+    min: 0.,
+    max: f64::MAX,
+    step: 100.,
+};
 /// The prefix Timeout field (`<input type="number" min=500 max=5000 step=100>`).
-pub const PREFIX_TIMEOUT: NumberSpec = NumberSpec { min: 500., max: 5000., step: 100. };
+pub const PREFIX_TIMEOUT: NumberSpec = NumberSpec {
+    min: 500.,
+    max: 5000.,
+    step: 100.,
+};
 
 /// The timeout the Timeout field holds for `text`: Electron's `parseInt(value) || 1500`,
 /// where `value` is empty unless `text` is a valid number. Whole milliseconds, never 0;
@@ -235,7 +284,11 @@ pub fn prefix_timeout_ms(text: &str) -> f64 {
 /// `1500`, and `1500.7` turns into `1500`.
 pub fn prefix_timeout_field(text: &str) -> Option<String> {
     let ms = prefix_timeout_ms(text);
-    if number_value(text).unwrap_or(0.) == ms { None } else { Some(ms.to_string()) }
+    if number_value(text).unwrap_or(0.) == ms {
+        None
+    } else {
+        Some(ms.to_string())
+    }
 }
 
 /// JavaScript's `parseInt` of a valid number: its sign and leading digits (`1e3` is 1,
@@ -245,18 +298,28 @@ fn parse_int(text: &str) -> Option<f64> {
         Some(rest) => (-1., rest),
         None => (1., text),
     };
-    let end = unsigned.find(|c: char| !c.is_ascii_digit()).unwrap_or(unsigned.len());
+    let end = unsigned
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(unsigned.len());
     let digits = &unsigned[..end];
     if digits.is_empty() {
         return None;
     }
     // As a float, as JavaScript holds it: any run of digits is one.
-    Some(sign * digits.parse::<f64>().expect("ASCII digits parse as a float"))
+    Some(
+        sign * digits
+            .parse::<f64>()
+            .expect("ASCII digits parse as a float"),
+    )
 }
 
 /// Electron's safe-paths field: comma-separated, trimmed, empty entries dropped.
 pub fn parse_safe_paths(text: &str) -> Vec<String> {
-    text.split(',').map(str::trim).filter(|path| !path.is_empty()).map(str::to_owned).collect()
+    text.split(',')
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 fn action_key_mut(keybindings: &mut Keybindings, action: PrefixAction) -> &mut String {
@@ -351,11 +414,20 @@ pub fn apply_owned(edited: Settings, current: &mut Settings) {
         extra: _,
     } = terminal;
     let t = &mut current.terminal;
-    (t.font_size, t.font_family, t.cursor_style, t.cursor_blink) = (font_size, font_family, cursor_style, cursor_blink);
-    (t.show_raw_chars, t.allow_osc52_clipboard, t.max_cols, t.instances) =
-        (show_raw_chars, allow_osc52_clipboard, max_cols, instances);
+    (t.font_size, t.font_family, t.cursor_style, t.cursor_blink) =
+        (font_size, font_family, cursor_style, cursor_blink);
+    (
+        t.show_raw_chars,
+        t.allow_osc52_clipboard,
+        t.max_cols,
+        t.instances,
+    ) = (show_raw_chars, allow_osc52_clipboard, max_cols, instances);
 
-    let SandboxSettings { enabled_by_default, allow_network_by_default, extra: _ } = sandbox;
+    let SandboxSettings {
+        enabled_by_default,
+        allow_network_by_default,
+        extra: _,
+    } = sandbox;
     current.sandbox.enabled_by_default = enabled_by_default;
     current.sandbox.allow_network_by_default = allow_network_by_default;
 
@@ -365,24 +437,46 @@ pub fn apply_owned(edited: Settings, current: &mut Settings) {
     current.browser.instances = instances_of(browser);
 
     // The sound is the sidebar toggle's.
-    let NotificationSettings { sound_enabled: _, desktop_enabled, extra: _ } = notifications;
+    let NotificationSettings {
+        sound_enabled: _,
+        desktop_enabled,
+        extra: _,
+    } = notifications;
     current.notifications.desktop_enabled = desktop_enabled;
 
     let AppearanceSettings { theme, extra: _ } = appearance;
     current.appearance.theme = theme;
 
-    let PrefixModeConfig { enabled: _, prefix_key, timeout_ms, extra: _ } = prefix_mode;
+    let PrefixModeConfig {
+        enabled: _,
+        prefix_key,
+        timeout_ms,
+        extra: _,
+    } = prefix_mode;
     current.prefix_mode.prefix_key = prefix_key;
     current.prefix_mode.timeout_ms = timeout_ms;
 
-    let Keybindings { new_tab, close_tab, next_tab, prev_tab, open_settings, workspace_focus, next_attention, extra: _ } =
-        keybindings;
+    let Keybindings {
+        new_tab,
+        close_tab,
+        next_tab,
+        prev_tab,
+        open_settings,
+        workspace_focus,
+        next_attention,
+        extra: _,
+    } = keybindings;
     let k = &mut current.keybindings;
     (k.new_tab, k.close_tab, k.next_tab) = (new_tab, close_tab, next_tab);
     (k.prev_tab, k.open_settings, k.workspace_focus) = (prev_tab, open_settings, workspace_focus);
     k.next_attention = next_attention;
 
-    let LlmSettings { base_url, api_key, model, extra: _ } = llm;
+    let LlmSettings {
+        base_url,
+        api_key,
+        model,
+        extra: _,
+    } = llm;
     (current.llm.base_url, current.llm.api_key, current.llm.model) = (base_url, api_key, model);
 
     let TerminalAnalyzerSettings {
@@ -400,9 +494,12 @@ pub fn apply_owned(edited: Settings, current: &mut Settings) {
         extra: _,
     } = terminal_analyzer;
     let a = &mut current.terminal_analyzer;
-    (a.provider, a.title_model, a.model, a.system_prompt) = (provider, title_model, model, system_prompt);
-    (a.title_system_prompt, a.reasoning_effort, a.safe_paths) = (title_system_prompt, reasoning_effort, safe_paths);
-    (a.buffer_lines, a.idle_debounce, a.idle_debounce_unread) = (buffer_lines, idle_debounce, idle_debounce_unread);
+    (a.provider, a.title_model, a.model, a.system_prompt) =
+        (provider, title_model, model, system_prompt);
+    (a.title_system_prompt, a.reasoning_effort, a.safe_paths) =
+        (title_system_prompt, reasoning_effort, safe_paths);
+    (a.buffer_lines, a.idle_debounce, a.idle_debounce_unread) =
+        (buffer_lines, idle_debounce, idle_debounce_unread);
     let ClassifierCriteria {
         working,
         safe_permission_requested,
@@ -414,22 +511,39 @@ pub fn apply_owned(edited: Settings, current: &mut Settings) {
         extra: _,
     } = criteria;
     let c = &mut a.criteria;
-    (c.working, c.safe_permission_requested, c.permission_request) = (working, safe_permission_requested, permission_request);
-    (c.completed, c.user_input_required, c.application_error, c.idle) =
-        (completed, user_input_required, application_error, idle);
+    (c.working, c.safe_permission_requested, c.permission_request) =
+        (working, safe_permission_requested, permission_request);
+    (
+        c.completed,
+        c.user_input_required,
+        c.application_error,
+        c.idle,
+    ) = (completed, user_input_required, application_error, idle);
 
-    let GithubSettings { pat, autodetect_via_gh, extra: _ } = github;
+    let GithubSettings {
+        pat,
+        autodetect_via_gh,
+        extra: _,
+    } = github;
     current.github.pat = pat;
     current.github.autodetect_via_gh = autodetect_via_gh;
 
     current.global_default_application_id = global_default_application_id;
 
-    let DebugSettings { show_badge, extra: _ } = debug;
+    let DebugSettings {
+        show_badge,
+        extra: _,
+    } = debug;
     current.debug.show_badge = show_badge;
 }
 
 /// The list of an instances section, without the keys it does not know.
-fn instances_of<T>(Instances { instances, extra: _ }: Instances<T>) -> Vec<T> {
+fn instances_of<T>(
+    Instances {
+        instances,
+        extra: _,
+    }: Instances<T>,
+) -> Vec<T> {
     instances
 }
 
@@ -445,7 +559,10 @@ pub struct AppChoice {
 pub fn default_app_choices(settings: &Settings) -> Vec<AppChoice> {
     AppRegistry::from_settings(settings)
         .all()
-        .map(|app| AppChoice { id: app.id.clone(), label: app.name.clone() })
+        .map(|app| AppChoice {
+            id: app.id.clone(),
+            label: app.name.clone(),
+        })
         .collect()
 }
 
@@ -472,8 +589,14 @@ impl SandboxSupport {
         match os {
             Os::MacOs => SandboxSupport::Available,
             Os::Linux => {
-                let found = path.is_some_and(|path| std::env::split_paths(path).any(|dir| is_executable(&dir.join("bwrap"))));
-                if found { SandboxSupport::Available } else { SandboxSupport::MissingBwrap }
+                let found = path.is_some_and(|path| {
+                    std::env::split_paths(path).any(|dir| is_executable(&dir.join("bwrap")))
+                });
+                if found {
+                    SandboxSupport::Available
+                } else {
+                    SandboxSupport::MissingBwrap
+                }
             }
         }
     }
@@ -529,7 +652,10 @@ pub fn dom_key(key: &str, key_char: Option<&str>) -> String {
     if !named.is_empty() {
         return named.to_owned();
     }
-    if let Some(n) = key.strip_prefix('f').filter(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())) {
+    if let Some(n) = key
+        .strip_prefix('f')
+        .filter(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+    {
         return format!("F{n}");
     }
     match key_char {
@@ -540,12 +666,21 @@ pub fn dom_key(key: &str, key_char: Option<&str>) -> String {
 
 /// `handleKeyDown` recording an action key: one key, lower-cased if it is a character.
 pub fn recorded_action_key(dom_key: &str) -> String {
-    if dom_key.chars().count() == 1 { dom_key.to_lowercase() } else { dom_key.to_owned() }
+    if dom_key.chars().count() == 1 {
+        dom_key.to_lowercase()
+    } else {
+        dom_key.to_owned()
+    }
 }
 
 /// `handleKeyDown` recording the prefix key: `CommandOrControl` (Cmd or Ctrl), `Alt`,
 /// `Shift`, then the key, upper-cased if it is a character.
-pub fn recorded_prefix_key(dom_key: &str, command_or_control: bool, alt: bool, shift: bool) -> String {
+pub fn recorded_prefix_key(
+    dom_key: &str,
+    command_or_control: bool,
+    alt: bool,
+    shift: bool,
+) -> String {
     let mut parts: Vec<String> = Vec::new();
     if command_or_control {
         parts.push("CommandOrControl".to_owned());
@@ -556,7 +691,11 @@ pub fn recorded_prefix_key(dom_key: &str, command_or_control: bool, alt: bool, s
     if shift {
         parts.push("Shift".to_owned());
     }
-    parts.push(if dom_key.chars().count() == 1 { dom_key.to_uppercase() } else { dom_key.to_owned() });
+    parts.push(if dom_key.chars().count() == 1 {
+        dom_key.to_uppercase()
+    } else {
+        dom_key.to_owned()
+    });
     parts.join("+")
 }
 
@@ -579,8 +718,8 @@ pub fn new_id(prefix: &str, now_ms: u128, taken: impl Fn(&str) -> bool) -> Strin
 mod tests {
     use treeterm_core::settings::{ClassifierProvider, CursorStyle, ReasoningEffort, Theme};
 
-    use crate::settings_view::instance::InstanceForm;
     use super::*;
+    use crate::settings_view::instance::InstanceForm;
 
     #[test]
     fn recorded_keys_follow_electrons_recorder() {
@@ -591,11 +730,20 @@ mod tests {
         assert_eq!(dom_key(",", Some(",")), ",");
         assert_eq!(recorded_action_key("C"), "c");
         assert_eq!(recorded_action_key("Tab"), "Tab");
-        assert_eq!(recorded_prefix_key("b", true, false, true), "CommandOrControl+Shift+B");
+        assert_eq!(
+            recorded_prefix_key("b", true, false, true),
+            "CommandOrControl+Shift+B"
+        );
         assert_eq!(recorded_prefix_key("F2", false, true, false), "Alt+F2");
         assert_eq!(format_prefix_key("Control+B", Os::MacOs), "Ctrl + B");
-        assert_eq!(format_prefix_key("CommandOrControl+K", Os::MacOs), "Cmd + K");
-        assert_eq!(format_prefix_key("CommandOrControl+K", Os::Linux), "Ctrl + K");
+        assert_eq!(
+            format_prefix_key("CommandOrControl+K", Os::MacOs),
+            "Cmd + K"
+        );
+        assert_eq!(
+            format_prefix_key("CommandOrControl+K", Os::Linux),
+            "Ctrl + K"
+        );
         assert_eq!(format_prefix_key("", Os::MacOs), "(none)");
     }
 
@@ -688,7 +836,11 @@ mod tests {
             (PREFIX_TIMEOUT, "450", Increment, Some("500")),
         ];
         for (spec, text, action, stepped) in cases {
-            assert_eq!(spin(text, action, spec).as_deref(), stepped, "{spec:?} {text:?} {action:?}");
+            assert_eq!(
+                spin(text, action, spec).as_deref(),
+                stepped,
+                "{spec:?} {text:?} {action:?}"
+            );
         }
     }
 
@@ -737,13 +889,24 @@ mod tests {
     #[test]
     fn the_prefix_timeout_is_saved_as_electron_stores_it() {
         let mut settings = Settings::default();
-        let cases = [("", 1500), ("0", 1500), ("1500.7", 1500), ("5", 5), ("-5", -5), ("9000", 9000)];
+        let cases = [
+            ("", 1500),
+            ("0", 1500),
+            ("1500.7", 1500),
+            ("5", 5),
+            ("-5", -5),
+            ("9000", 9000),
+        ];
         for (text, ms) in cases {
             let mut texts = texts();
             texts.prefix_timeout = text.into();
             texts.apply(&mut settings).unwrap();
             assert_eq!(settings.prefix_mode.timeout_ms, ms, "{text:?}");
-            assert_eq!(Texts::from_settings(&settings).prefix_timeout, ms.to_string(), "{text:?}");
+            assert_eq!(
+                Texts::from_settings(&settings).prefix_timeout,
+                ms.to_string(),
+                "{text:?}"
+            );
         }
         let mut texts = texts();
         texts.prefix_timeout = "99999999999999999999".into();
@@ -757,11 +920,31 @@ mod tests {
     #[test]
     fn invalid_text_names_the_field_and_its_section_and_writes_nothing() {
         let cases: [InvalidCase; 6] = [
-            (|t| t.font_size = "big".into(), Section::Terminal, "Font size must be a positive number"),
-            (|t| t.font_size = "0".into(), Section::Terminal, "Font size must be a positive number"),
-            (|t| t.max_cols = "1".into(), Section::Terminal, "Max columns must be a whole number of at least 2"),
-            (|t| t.buffer_lines = "0".into(), Section::Llm, "Buffer lines must be a whole number of at least 1"),
-            (|t| t.idle_debounce = "-5".into(), Section::Llm, "Idle debounce must be a whole number of milliseconds"),
+            (
+                |t| t.font_size = "big".into(),
+                Section::Terminal,
+                "Font size must be a positive number",
+            ),
+            (
+                |t| t.font_size = "0".into(),
+                Section::Terminal,
+                "Font size must be a positive number",
+            ),
+            (
+                |t| t.max_cols = "1".into(),
+                Section::Terminal,
+                "Max columns must be a whole number of at least 2",
+            ),
+            (
+                |t| t.buffer_lines = "0".into(),
+                Section::Llm,
+                "Buffer lines must be a whole number of at least 1",
+            ),
+            (
+                |t| t.idle_debounce = "-5".into(),
+                Section::Llm,
+                "Idle debounce must be a whole number of milliseconds",
+            ),
             (
                 |t| t.idle_debounce_unread = "1.5".into(),
                 Section::Llm,
@@ -775,7 +958,11 @@ mod tests {
             let mut settings = Settings::default();
             let error = texts.apply(&mut settings).unwrap_err();
             assert_eq!(error.section, section, "{message}");
-            assert!(error.message.starts_with(message), "{} does not start with {message}", error.message);
+            assert!(
+                error.message.starts_with(message),
+                "{} does not start with {message}",
+                error.message
+            );
             assert_eq!(settings, Settings::default(), "{message}");
         }
     }
@@ -795,7 +982,9 @@ mod tests {
         let mut draft = Settings::default();
         draft.terminal.cursor_style = CursorStyle::Bar;
         let mut lists = lists(&draft);
-        lists.browsers.push(BrowserInstance::added("browser-1".into()));
+        lists
+            .browsers
+            .push(BrowserInstance::added("browser-1".into()));
         let mut texts = texts();
         texts.font_family = "  Iosevka  ".into();
         let edited = build(&draft, &texts, lists).unwrap();
@@ -823,10 +1012,19 @@ mod tests {
     fn apply_owned_writes_the_dialog_fields_and_keeps_the_others() {
         let mut edited = Settings::default();
         edited.terminal.show_raw_chars = true;
-        edited.terminal.instances.push(TerminalInstance::added("term-1".into()));
+        edited
+            .terminal
+            .instances
+            .push(TerminalInstance::added("term-1".into()));
         edited.sandbox.enabled_by_default = true;
-        edited.custom_runner.instances.push(CustomRunnerInstance::added("runner-1".into()));
-        edited.web_app.instances.push(WebAppInstance::added("webapp-1".into()));
+        edited
+            .custom_runner
+            .instances
+            .push(CustomRunnerInstance::added("runner-1".into()));
+        edited
+            .web_app
+            .instances
+            .push(WebAppInstance::added("webapp-1".into()));
         edited.appearance.theme = Theme::Light;
         edited.prefix_mode.prefix_key = "Alt+A".into();
         edited.keybindings.prev_tab = "b".into();
@@ -844,7 +1042,10 @@ mod tests {
         edited.notifications.desktop_enabled = false;
         edited.extra.insert("fromDraft".into(), true.into());
 
-        let mut current = Settings { recent_directories: vec!["/elsewhere".into()], ..Settings::default() };
+        let mut current = Settings {
+            recent_directories: vec!["/elsewhere".into()],
+            ..Settings::default()
+        };
         current.daemon.scrollback_lines = 5;
         current.terminal.extra.insert("newer".into(), 1.into());
         apply_owned(edited.clone(), &mut current);
@@ -896,29 +1097,54 @@ mod tests {
         );
         assert_eq!(default_app_label(&choices, "terminal"), "Terminal");
         assert_eq!(default_app_label(&choices, "terminal-term-1"), "Zsh");
-        assert_eq!(default_app_label(&choices, "webapp-next"), "webapp-next (not available)");
+        assert_eq!(
+            default_app_label(&choices, "webapp-next"),
+            "webapp-next (not available)"
+        );
     }
 
     #[test]
     fn sandbox_needs_bwrap_on_linux_only() {
-        assert_eq!(SandboxSupport::detect(Os::MacOs, None), SandboxSupport::Available);
-        assert_eq!(SandboxSupport::detect(Os::Linux, None), SandboxSupport::MissingBwrap);
+        assert_eq!(
+            SandboxSupport::detect(Os::MacOs, None),
+            SandboxSupport::Available
+        );
+        assert_eq!(
+            SandboxSupport::detect(Os::Linux, None),
+            SandboxSupport::MissingBwrap
+        );
 
-        let dir = std::env::temp_dir().join(format!("treeterm-settings-bwrap-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("treeterm-settings-bwrap-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = std::env::join_paths([Path::new("/nonexistent"), &dir]).unwrap();
-        assert_eq!(SandboxSupport::detect(Os::Linux, Some(&path)), SandboxSupport::MissingBwrap);
+        assert_eq!(
+            SandboxSupport::detect(Os::Linux, Some(&path)),
+            SandboxSupport::MissingBwrap
+        );
         let bwrap = dir.join("bwrap");
         std::fs::write(&bwrap, "").unwrap();
-        assert_eq!(SandboxSupport::detect(Os::Linux, Some(&path)), SandboxSupport::MissingBwrap, "not executable");
+        assert_eq!(
+            SandboxSupport::detect(Os::Linux, Some(&path)),
+            SandboxSupport::MissingBwrap,
+            "not executable"
+        );
         std::fs::set_permissions(&bwrap, std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert_eq!(SandboxSupport::detect(Os::Linux, Some(&path)), SandboxSupport::Available);
+        assert_eq!(
+            SandboxSupport::detect(Os::Linux, Some(&path)),
+            SandboxSupport::Available
+        );
         std::fs::remove_dir_all(&dir).unwrap();
 
         assert!(SandboxSupport::Available.is_available());
         assert_eq!(SandboxSupport::Available.warning(), None);
         assert!(!SandboxSupport::MissingBwrap.is_available());
-        assert!(SandboxSupport::MissingBwrap.warning().unwrap().contains("bwrap"));
+        assert!(
+            SandboxSupport::MissingBwrap
+                .warning()
+                .unwrap()
+                .contains("bwrap")
+        );
     }
 
     #[test]
@@ -930,7 +1156,12 @@ mod tests {
     #[test]
     fn sections_are_listed_once_each() {
         for section in Section::ALL {
-            assert_eq!(Section::ALL.iter().filter(|s| **s == section).count(), 1, "{}", section.label());
+            assert_eq!(
+                Section::ALL.iter().filter(|s| **s == section).count(),
+                1,
+                "{}",
+                section.label()
+            );
         }
     }
 }

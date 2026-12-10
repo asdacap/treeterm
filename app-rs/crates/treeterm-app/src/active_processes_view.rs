@@ -6,9 +6,12 @@ use std::rc::{Rc, Weak};
 
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Context, Entity, FontWeight, SharedString, Subscription, Window, div, px, rgb};
+use gpui_kit::{
+    AnyElement, App, Context, Entity, FontWeight, SharedString, Subscription, Window, div, px, rgb,
+};
 use treeterm_model::active_processes::{
-    ActiveProcesses, ProcessList, ViewerStatus, display_name, relative_time, viewer_status, workspace_labels,
+    ActiveProcesses, ProcessList, ViewerStatus, display_name, relative_time, viewer_status,
+    workspace_labels,
 };
 use treeterm_model::app_store::AppStore;
 use treeterm_model::session_store::SessionStore;
@@ -27,7 +30,11 @@ pub struct ActiveProcessesView {
 }
 
 impl ActiveProcessesView {
-    pub(crate) fn new(session: &Entity<SessionStore>, settings: treeterm_core::settings::TerminalSettings, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(
+        session: &Entity<SessionStore>,
+        settings: treeterm_core::settings::TerminalSettings,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let conn = session.read(cx).connection().clone();
         let model = cx.new(|cx| ActiveProcesses::new(conn, settings, cx));
         let observe = cx.observe(&model, |_, _, cx| cx.notify());
@@ -44,7 +51,11 @@ impl ActiveProcessesView {
 
     /// The view of the selected process's terminal, made when the selection changes, and
     /// what the viewer shows.
-    fn terminal_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<(ViewerStatus, Entity<TerminalView>)> {
+    fn terminal_view(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<(ViewerStatus, Entity<TerminalView>)> {
         let (id, terminal) = {
             let model = self.model.read(cx);
             let (id, terminal) = model.selected()?;
@@ -79,7 +90,12 @@ impl ActiveProcessesView {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis() as i64)
             .unwrap_or_default();
-        let mut list = div().id("process-list").flex().flex_col().size_full().overflow_y_scroll();
+        let mut list = div()
+            .id("process-list")
+            .flex()
+            .flex_col()
+            .size_full()
+            .overflow_y_scroll();
         for session in sessions {
             let is_selected = selected.as_deref() == Some(session.id.as_str());
             let id = session.id.clone();
@@ -113,7 +129,9 @@ impl ActiveProcessesView {
                             .child(session.id.chars().take(8).collect::<String>())
                             .child(relative_time(session.created_at, now)),
                     )
-                    .on_click(cx.listener(move |view, _, _, cx| view.model.update(cx, |m, cx| m.select_and_relist(&id, cx)))),
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.model.update(cx, |m, cx| m.select_and_relist(&id, cx))
+                    })),
             );
         }
         list.into_any_element()
@@ -176,7 +194,13 @@ pub(crate) fn attach_failed(message: String) -> AnyElement {
                         .font_weight(FontWeight::BOLD)
                         .child("Failed to attach to process"),
                 )
-                .child(div().text_size(px(13.)).line_height(ui::normal_line(13.)).opacity(0.8).child(message)),
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .line_height(ui::normal_line(13.))
+                        .opacity(0.8)
+                        .child(message),
+                ),
         )
         .into_any_element()
 }
@@ -231,10 +255,18 @@ impl Render for ActiveProcessesView {
                                 .cursor_pointer()
                                 .hover(|d| d.opacity(0.9))
                                 .child("Stop Process")
-                                .on_click(cx.listener(|view, _, _, cx| view.model.update(cx, |m, cx| m.stop(cx)))),
+                                .on_click(cx.listener(|view, _, _, cx| {
+                                    view.model.update(cx, |m, cx| m.stop(cx))
+                                })),
                         )
                         .when_some(stop_error, |d, text| {
-                            d.child(div().text_size(px(12.)).text_color(error).truncate().child(text))
+                            d.child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(error)
+                                    .truncate()
+                                    .child(text),
+                            )
                         }),
                 )
                 .child(pty_viewer(status, terminal))
@@ -245,13 +277,26 @@ impl Render for ActiveProcessesView {
         let height = f32::from(window.viewport_size().height) * 0.7;
         ui::dialog_root(cx)
             .h(px(height))
-            .child(ui::dialog_header("Active Processes", "×", colors(cx).text_primary, cx))
+            .child(ui::dialog_header(
+                "Active Processes",
+                "×",
+                colors(cx).text_primary,
+                cx,
+            ))
             .child(
                 div()
                     .flex()
                     .flex_1()
                     .min_h_0()
-                    .child(div().w(px(260.)).flex_shrink_0().h_full().border_r_1().border_color(border).child(list))
+                    .child(
+                        div()
+                            .w(px(260.))
+                            .flex_shrink_0()
+                            .h_full()
+                            .border_r_1()
+                            .border_color(border)
+                            .child(list),
+                    )
                     .child(div().flex_1().min_w_0().h_full().child(detail)),
             )
     }
@@ -335,8 +380,15 @@ impl CloseConfirm {
 /// Ask before closing when child workspaces are still unmerged (`CloseConfirmDialog.tsx`);
 /// Close Anyway does `close_anyway`. Only the dialog keeps the confirmation, so the handle
 /// returned upgrades while it is open.
-pub fn confirm_close(unmerged: Unmerged, close_anyway: CloseAnyway, window: &mut Window, cx: &mut App) -> Weak<CloseConfirm> {
-    let confirm = Rc::new(CloseConfirm { close_anyway: Rc::new(RefCell::new(close_anyway)) });
+pub fn confirm_close(
+    unmerged: Unmerged,
+    close_anyway: CloseAnyway,
+    window: &mut Window,
+    cx: &mut App,
+) -> Weak<CloseConfirm> {
+    let confirm = Rc::new(CloseConfirm {
+        close_anyway: Rc::new(RefCell::new(close_anyway)),
+    });
     let open = Rc::downgrade(&confirm);
     window.open_dialog(cx, move |dialog, _, cx| {
         let c = colors(cx);

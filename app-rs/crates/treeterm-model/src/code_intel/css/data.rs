@@ -35,9 +35,12 @@ struct CssData {
 /// The property named exactly `name` (`getProperty`).
 pub(super) fn property(name: &str) -> Option<&'static Property> {
     static DATA: LazyLock<CssData> = LazyLock::new(|| {
-        serde_json::from_str(include_str!("../data/css.json")).unwrap_or_else(|error| panic!("data/css.json: {error}"))
+        serde_json::from_str(include_str!("../data/css.json"))
+            .unwrap_or_else(|error| panic!("data/css.json: {error}"))
     });
-    DATA.properties.iter().find(|property| property.name == name)
+    DATA.properties
+        .iter()
+        .find(|property| property.name == name)
 }
 
 /// `textToMarkedString`: `text` with markdown's syntax characters escaped, and `<` and `>`
@@ -46,7 +49,8 @@ fn marked(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {
-            '\\' | '`' | '*' | '_' | '{' | '}' | '[' | ']' | '(' | ')' | '#' | '+' | '-' | '.' | '!' => {
+            '\\' | '`' | '*' | '_' | '{' | '}' | '[' | ']' | '(' | ')' | '#' | '+' | '-' | '.'
+            | '!' => {
                 out.push('\\');
                 out.push(c);
             }
@@ -77,7 +81,11 @@ fn browser_label(browsers: &[String]) -> Option<String> {
             "O" => "Opera",
             _ => "",
         };
-        if version.is_empty() { name.to_owned() } else { format!("{name} {version}") }
+        if version.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{name} {version}")
+        }
     });
     Some(label.collect::<Vec<_>>().join(", "))
 }
@@ -86,11 +94,18 @@ impl Property {
     /// The hover's markdown (`getEntryMarkdownDescription`): its status, description,
     /// browsers, syntax and references; `None` for a property without a description.
     pub(super) fn documentation(&self) -> Option<String> {
-        let description = self.description.as_deref().filter(|description| !description.is_empty())?;
+        let description = self
+            .description
+            .as_deref()
+            .filter(|description| !description.is_empty())?;
         let mut value = match self.status.as_deref() {
-            Some("experimental") => "\u{26a0}\u{fe0f} Property is experimental. Be cautious when using it.\u{fe0f}\n\n",
+            Some("experimental") => {
+                "\u{26a0}\u{fe0f} Property is experimental. Be cautious when using it.\u{fe0f}\n\n"
+            }
             Some("nonstandard") => "\u{1f6a8}\u{fe0f} Property is nonstandard. Avoid using it.\n\n",
-            Some("obsolete") => "\u{1f6a8}\u{fe0f}\u{fe0f}\u{fe0f} Property is obsolete. Avoid using it.\n\n",
+            Some("obsolete") => {
+                "\u{1f6a8}\u{fe0f}\u{fe0f}\u{fe0f} Property is obsolete. Avoid using it.\n\n"
+            }
             Some(_) | None => "",
         }
         .to_owned();
@@ -102,8 +117,11 @@ impl Property {
             value.push_str(&format!("\n\nSyntax: {}", marked(syntax)));
         }
         if !self.references.is_empty() {
-            let links: Vec<String> =
-                self.references.iter().map(|reference| format!("[{}]({})", reference.name, reference.url)).collect();
+            let links: Vec<String> = self
+                .references
+                .iter()
+                .map(|reference| format!("[{}]({})", reference.name, reference.url))
+                .collect();
             value.push_str("\n\n");
             value.push_str(&links.join(" | "));
         }
@@ -126,19 +144,31 @@ mod tests {
                  Syntax: &lt;color&gt;\n\n[MDN Reference](https://developer.mozilla.org/docs/Web/CSS/color)"
             )
         );
-        let zoom = property("zoom").expect("zoom").documentation().expect("documented");
+        let zoom = property("zoom")
+            .expect("zoom")
+            .documentation()
+            .expect("documented");
         assert!(zoom.starts_with(
             "\u{1f6a8}\u{fe0f} Property is nonstandard. Avoid using it.\n\nNon\\-standard\\. Specifies the magnification"
         ));
-        assert!(zoom.contains("\n\n(Edge 12, Firefox, Safari 3, Chrome 1, IE 5, Opera 15)\n\n"), "{zoom}");
+        assert!(
+            zoom.contains("\n\n(Edge 12, Firefox, Safari 3, Chrome 1, IE 5, Opera 15)\n\n"),
+            "{zoom}"
+        );
         // Exactly the name, in its case.
         assert!(property("COLOR").is_none() && property("--x").is_none());
     }
 
     #[test]
     fn markdown_syntax_is_escaped() {
-        assert_eq!(marked("a-b. [c] <d> e_f!"), "a\\-b\\. \\[c\\] &lt;d&gt; e\\_f\\!");
+        assert_eq!(
+            marked("a-b. [c] <d> e_f!"),
+            "a\\-b\\. \\[c\\] &lt;d&gt; e\\_f\\!"
+        );
         assert_eq!(browser_label(&[]), None);
-        assert_eq!(browser_label(&["O3.5".to_owned(), "X".to_owned()]).as_deref(), Some("Opera 3, "));
+        assert_eq!(
+            browser_label(&["O3.5".to_owned(), "X".to_owned()]).as_deref(),
+            Some("Opera 3, ")
+        );
     }
 }

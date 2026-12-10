@@ -29,23 +29,39 @@ fn eol_of(text: &str) -> &'static str {
 
 /// `computeIndentLevel`: how many indent steps a line's leading spaces and tabs make.
 fn indent_level(line: &str, tab_size: usize) -> usize {
-    let columns: usize = line.bytes().map_while(|byte| match byte {
-        b' ' => Some(1),
-        b'\t' => Some(tab_size),
-        _ => None,
-    }).sum();
+    let columns: usize = line
+        .bytes()
+        .map_while(|byte| match byte {
+            b' ' => Some(1),
+            b'\t' => Some(tab_size),
+            _ => None,
+        })
+        .sum();
     columns / tab_size
 }
 
 /// The edits that format `document`, or the lines `range` touches of it (indented from
 /// where the first of them is), with `indentation`.
-pub(in crate::code_intel) fn format(document: &str, range: Option<Range<usize>>, indentation: Indentation) -> Vec<TextEdit> {
+pub(in crate::code_intel) fn format(
+    document: &str,
+    range: Option<Range<usize>>,
+    indentation: Indentation,
+) -> Vec<TextEdit> {
     let bytes = document.as_bytes();
-    let tab_size = if indentation.tab_size == 0 { 4 } else { indentation.tab_size };
+    let tab_size = if indentation.tab_size == 0 {
+        4
+    } else {
+        indentation.tab_size
+    };
     let (start, text, initial_level) = match &range {
         Some(range) => {
-            let start = (0..range.start).rev().find(|&at| is_eol(bytes[at])).map_or(0, |at| at + 1);
-            let end = (range.end..document.len()).find(|&at| is_eol(bytes[at])).unwrap_or(document.len());
+            let start = (0..range.start)
+                .rev()
+                .find(|&at| is_eol(bytes[at]))
+                .map_or(0, |at| at + 1);
+            let end = (range.end..document.len())
+                .find(|&at| is_eol(bytes[at]))
+                .unwrap_or(document.len());
             let text = &document[start..end];
             (start, text, indent_level(text, tab_size))
         }
@@ -78,19 +94,31 @@ pub(in crate::code_intel) fn format(document: &str, range: Option<Range<usize>>,
         *has_error = token == Token::Unknown || scanner.error != ScanError::None;
         token
     };
-    let add_edit = |edits: &mut Vec<TextEdit>, has_error: bool, new_text: String, from: usize, to: usize| {
-        let to = to.min(document.len());
-        let in_range = range.as_ref().is_none_or(|range| from < range.end && to > range.start);
-        if !has_error && in_range && from <= to && document[from..to] != new_text {
-            edits.push(TextEdit { range: from..to, text: new_text });
-        }
-    };
+    let add_edit =
+        |edits: &mut Vec<TextEdit>, has_error: bool, new_text: String, from: usize, to: usize| {
+            let to = to.min(document.len());
+            let in_range = range
+                .as_ref()
+                .is_none_or(|range| from < range.end && to > range.start);
+            if !has_error && in_range && from <= to && document[from..to] != new_text {
+                edits.push(TextEdit {
+                    range: from..to,
+                    text: new_text,
+                });
+            }
+        };
     let token_end = |scanner: &Scanner<'_>| start + scanner.token_offset + scanner.token_len();
 
     let mut first = scan_next(&mut scanner, &mut line_breaks, &mut has_error);
     if first != Token::Eof {
         let first_start = start + scanner.token_offset;
-        add_edit(&mut edits, has_error, indent.repeat(initial_level), start, first_start);
+        add_edit(
+            &mut edits,
+            has_error,
+            indent.repeat(initial_level),
+            start,
+            first_start,
+        );
     }
     while first != Token::Eof {
         let mut first_end = token_end(&scanner);
@@ -99,10 +127,20 @@ pub(in crate::code_intel) fn format(document: &str, range: Option<Range<usize>>,
         let mut needs_line_break = false;
         while line_breaks == 0 && matches!(second, Token::LineComment | Token::BlockComment) {
             let comment_start = start + scanner.token_offset;
-            add_edit(&mut edits, has_error, " ".to_owned(), first_end, comment_start);
+            add_edit(
+                &mut edits,
+                has_error,
+                " ".to_owned(),
+                first_end,
+                comment_start,
+            );
             first_end = token_end(&scanner);
             needs_line_break = second == Token::LineComment;
-            replace = if needs_line_break { new_line(level) } else { String::new() };
+            replace = if needs_line_break {
+                new_line(level)
+            } else {
+                String::new()
+            };
             second = scan_next(&mut scanner, &mut line_breaks, &mut has_error);
         }
         let closes = match second {
@@ -124,9 +162,18 @@ pub(in crate::code_intel) fn format(document: &str, range: Option<Range<usize>>,
                 Token::Comma | Token::LineComment => replace = new_line(level),
                 Token::BlockComment if line_breaks > 0 => replace = new_line(level),
                 Token::BlockComment | Token::Colon if !needs_line_break => replace = " ".to_owned(),
-                Token::String if second == Token::Colon && !needs_line_break => replace = String::new(),
-                Token::Null | Token::True | Token::False | Token::Number | Token::CloseBrace | Token::CloseBracket => {
-                    if matches!(second, Token::LineComment | Token::BlockComment) && !needs_line_break {
+                Token::String if second == Token::Colon && !needs_line_break => {
+                    replace = String::new()
+                }
+                Token::Null
+                | Token::True
+                | Token::False
+                | Token::Number
+                | Token::CloseBrace
+                | Token::CloseBracket => {
+                    if matches!(second, Token::LineComment | Token::BlockComment)
+                        && !needs_line_break
+                    {
                         replace = " ".to_owned();
                     } else if second != Token::Comma && second != Token::Eof {
                         has_error = true;
@@ -168,21 +215,39 @@ mod tests {
             formatted(text, None, SPACES),
             "{\n    \"a\": 1,\n    \"b\": [\n        true,\n        null,\n        {}\n    ],\n    \"c\": {\n        \"d\": \"x\"\n    },\n    \"e\": []\n}"
         );
-        let tabs = Indentation { unit: IndentUnit::Tab, tab_size: 2 };
-        assert_eq!(formatted("[1,[2]]\n", None, tabs), "[\n\t1,\n\t[\n\t\t2\n\t]\n]");
-        let two = Indentation { unit: IndentUnit::Spaces, tab_size: 2 };
-        assert_eq!(formatted("{\r\n\"a\":1}", None, two), "{\r\n  \"a\": 1\r\n}");
+        let tabs = Indentation {
+            unit: IndentUnit::Tab,
+            tab_size: 2,
+        };
+        assert_eq!(
+            formatted("[1,[2]]\n", None, tabs),
+            "[\n\t1,\n\t[\n\t\t2\n\t]\n]"
+        );
+        let two = Indentation {
+            unit: IndentUnit::Spaces,
+            tab_size: 2,
+        };
+        assert_eq!(
+            formatted("{\r\n\"a\":1}", None, two),
+            "{\r\n  \"a\": 1\r\n}"
+        );
     }
 
     #[test]
     fn comments_keep_their_lines() {
         let text = "{ // top\n\"a\": 1, /* b */ \"c\": 2 /* d */\n// last\n}";
-        assert_eq!(formatted(text, None, SPACES), "{ // top\n    \"a\": 1, /* b */\n    \"c\": 2 /* d */\n    // last\n}");
+        assert_eq!(
+            formatted(text, None, SPACES),
+            "{ // top\n    \"a\": 1, /* b */\n    \"c\": 2 /* d */\n    // last\n}"
+        );
     }
 
     #[test]
     fn what_the_scanner_cannot_read_is_left_as_it_is() {
-        assert_eq!(formatted("{\"a\": tru e,\"b\":1}", None, SPACES), "{\n    \"a\": tru e,\n    \"b\": 1\n}");
+        assert_eq!(
+            formatted("{\"a\": tru e,\"b\":1}", None, SPACES),
+            "{\n    \"a\": tru e,\n    \"b\": 1\n}"
+        );
         assert_eq!(formatted("[1 2]", None, SPACES), "[\n    1 2\n]");
         assert_eq!(formatted("", None, SPACES), "");
         assert_eq!(formatted("/*", None, SPACES), "/*");

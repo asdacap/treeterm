@@ -8,8 +8,8 @@ use std::io;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyWindowHandle, App, Context, Entity, FontWeight, HighlightStyle, KeyBinding, Menu, MenuItem, StyledText,
-    Window, WindowOptions, div, px,
+    AnyWindowHandle, App, Context, Entity, FontWeight, HighlightStyle, KeyBinding, Menu, MenuItem,
+    StyledText, Window, WindowOptions, div, px,
 };
 use treeterm_core::crash_report::{self, CrashReport};
 
@@ -46,14 +46,26 @@ pub struct CrashView {
 
 /// The crash screen in a window opened with the app's `window` options, under a menu that
 /// only quits. Closing the window quits.
-pub fn open(report: CrashReport, window: WindowOptions, cx: &mut App) -> (AnyWindowHandle, Entity<CrashView>) {
-    let quit = if cfg!(target_os = "macos") { "cmd-q" } else { "ctrl-q" };
+pub fn open(
+    report: CrashReport,
+    window: WindowOptions,
+    cx: &mut App,
+) -> (AnyWindowHandle, Entity<CrashView>) {
+    let quit = if cfg!(target_os = "macos") {
+        "cmd-q"
+    } else {
+        "ctrl-q"
+    };
     cx.bind_keys([KeyBinding::new(quit, Quit, None)]);
     cx.on_action(|_: &Quit, cx| cx.quit());
-    cx.set_menus(vec![Menu::new("TreeTerm").items([MenuItem::action("Quit TreeTerm", Quit)])]);
+    cx.set_menus(vec![
+        Menu::new("TreeTerm").items([MenuItem::action("Quit TreeTerm", Quit)]),
+    ]);
     let relaunch: Relaunch = Box::new(|| crash_report::relaunch(&[]));
-    let (handle, view) = gpui_kit::open_window(window, cx, |_, cx| cx.new(|_| CrashView::new(report, relaunch)))
-        .expect("open the crash screen");
+    let (handle, view) = gpui_kit::open_window(window, cx, |_, cx| {
+        cx.new(|_| CrashView::new(report, relaunch))
+    })
+    .expect("open the crash screen");
     cx.on_window_closed(|cx, _| {
         if cx.windows().is_empty() {
             cx.quit();
@@ -65,7 +77,12 @@ pub fn open(report: CrashReport, window: WindowOptions, cx: &mut App) -> (AnyWin
 
 impl CrashView {
     pub fn new(report: CrashReport, relaunch: Relaunch) -> Self {
-        Self { report, stack: Stack::Hidden, reload: Reload::NotPressed, relaunch }
+        Self {
+            report,
+            stack: Stack::Hidden,
+            reload: Reload::NotPressed,
+            relaunch,
+        }
     }
 
     fn toggle_stack(&mut self, cx: &mut Context<Self>) {
@@ -108,11 +125,21 @@ impl CrashView {
     /// over the stack while it is open.
     fn details(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let c = colors(cx);
-        let (bg, bg_secondary, border, hover, primary, secondary) =
-            (c.bg_primary, c.bg_secondary, c.border, c.bg_hover, c.text_primary, c.text_secondary);
+        let (bg, bg_secondary, border, hover, primary, secondary) = (
+            c.bg_primary,
+            c.bg_secondary,
+            c.border,
+            c.bg_hover,
+            c.text_primary,
+            c.text_secondary,
+        );
         const LABEL: &str = "Error:";
-        let bold = HighlightStyle { font_weight: Some(FontWeight::BOLD), ..Default::default() };
-        let message = StyledText::new(format!("{LABEL} {}", self.report.message)).with_highlights([(0..LABEL.len(), bold)]);
+        let bold = HighlightStyle {
+            font_weight: Some(FontWeight::BOLD),
+            ..Default::default()
+        };
+        let message = StyledText::new(format!("{LABEL} {}", self.report.message))
+            .with_highlights([(0..LABEL.len(), bold)]);
         let toggle_label = match self.stack {
             Stack::Hidden => "Show Stack Trace",
             Stack::Shown => "Hide Stack Trace",
@@ -151,7 +178,12 @@ impl CrashView {
                 .text_size(px(11.))
                 .line_height(ui::normal_line(11.))
                 .text_color(secondary)
-                .child(div().flex_shrink_0().whitespace_nowrap().child(self.report.stack.clone()))
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .whitespace_nowrap()
+                        .child(self.report.stack.clone()),
+                )
         });
         div()
             .flex()
@@ -172,7 +204,14 @@ impl CrashView {
                     .child(message),
             )
             // `.app-error-stack-container`, 12px below the message.
-            .child(div().mt(px(12.)).flex().flex_col().child(div().flex().child(toggle)).children(stack))
+            .child(
+                div()
+                    .mt(px(12.))
+                    .flex()
+                    .flex_col()
+                    .child(div().flex().child(toggle))
+                    .children(stack),
+            )
     }
 }
 
@@ -180,7 +219,13 @@ impl Render for CrashView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let details = self.details(window, cx);
         let c = colors(cx);
-        let (bg, primary, secondary, accent, red) = (c.bg_primary, c.text_primary, c.text_secondary, c.accent, c.error);
+        let (bg, primary, secondary, accent, red) = (
+            c.bg_primary,
+            c.text_primary,
+            c.text_secondary,
+            c.accent,
+            c.error,
+        );
         // `.app-error-reload-btn`: accent, white 14px text, 10px 24px, 90% opaque on hover.
         let reload = ui::key_button("app-error-reload", 4., window, cx)
             .px(px(24.))
@@ -247,11 +292,17 @@ mod tests {
     use super::*;
 
     fn report() -> CrashReport {
-        CrashReport { message: "boom".into(), stack: "panicked at src/main.rs:1:1:\n   0: treeterm::main".into() }
+        CrashReport {
+            message: "boom".into(),
+            stack: "panicked at src/main.rs:1:1:\n   0: treeterm::main".into(),
+        }
     }
 
     /// The crash screen, starting the app again with `relaunch`.
-    fn show(relaunch: Relaunch, cx: &mut TestAppContext) -> (Entity<CrashView>, &mut VisualTestContext) {
+    fn show(
+        relaunch: Relaunch,
+        cx: &mut TestAppContext,
+    ) -> (Entity<CrashView>, &mut VisualTestContext) {
         cx.update(|cx| {
             gpui_kit::init(cx);
             crate::theme::install(cx);
@@ -266,7 +317,9 @@ mod tests {
     }
 
     fn click(selector: &'static str, cx: &mut VisualTestContext) {
-        let bounds = cx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} is drawn"));
+        let bounds = cx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector} is drawn"));
         cx.simulate_click(bounds.center(), Modifiers::none());
         draw(cx);
     }

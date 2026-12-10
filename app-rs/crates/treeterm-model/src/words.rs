@@ -42,9 +42,14 @@ fn pattern(source: &str) -> Regex {
 /// Monaco's `createWordRegExp(allowed)`: a number with a decimal point, or a run of
 /// characters that are neither whitespace nor a word separator other than `allowed`.
 fn separated_words(allowed: &str) -> Regex {
-    let separators: String =
-        WORD_SEPARATORS.chars().filter(|c| !allowed.contains(*c)).map(|c| regex::escape(&c.to_string())).collect();
-    pattern(&format!(r"(-?[0-9]*\.[0-9][0-9A-Za-z_]*)|([^{separators}\s]+)"))
+    let separators: String = WORD_SEPARATORS
+        .chars()
+        .filter(|c| !allowed.contains(*c))
+        .map(|c| regex::escape(&c.to_string()))
+        .collect();
+    pattern(&format!(
+        r"(-?[0-9]*\.[0-9][0-9A-Za-z_]*)|([^{separators}\s]+)"
+    ))
 }
 
 /// The word pattern of Monaco's `language` (as `detect_monaco_language` names it, or a
@@ -62,7 +67,8 @@ fn word_pattern(language: &str) -> &'static Regex {
     static RAZOR: LazyLock<Regex> = LazyLock::new(|| separated_words("#%?"));
     static POWERSHELL: LazyLock<Regex> = LazyLock::new(|| separated_words("$-"));
     // The JSON language service's configuration (`jsonMode`).
-    static JSON: LazyLock<Regex> = LazyLock::new(|| pattern(r#"(-?[0-9]*\.[0-9][0-9A-Za-z_]*)|([^\[\{\]\}:",\s]+)"#));
+    static JSON: LazyLock<Regex> =
+        LazyLock::new(|| pattern(r#"(-?[0-9]*\.[0-9][0-9A-Za-z_]*)|([^\[\{\]\}:",\s]+)"#));
     static CSS: LazyLock<Regex> = LazyLock::new(|| {
         pattern(r"(#?-?[0-9]*\.[0-9][0-9A-Za-z_]*%?)|((::|[@#.!:])?[0-9A-Za-z_\-?]+%?)|::|[@#.!:]")
     });
@@ -73,7 +79,9 @@ fn word_pattern(language: &str) -> &'static Regex {
         pattern(r"(#?-?[0-9]*\.[0-9][0-9A-Za-z_]*%?)|([@#!.:]?[0-9A-Za-z_\-?]+%?)|[@#!.]")
     });
     static SCALA: LazyLock<Regex> = LazyLock::new(|| {
-        pattern(r"(unary_[@\~!\#%\^\&*()\-=+\\|:<>/?]+)|([a-zA-Z_$][0-9A-Za-z_$]*?_=)|(`[^`]+`)|([a-zA-Z_$][0-9A-Za-z_$]*)")
+        pattern(
+            r"(unary_[@\~!\#%\^\&*()\-=+\\|:<>/?]+)|([a-zA-Z_$][0-9A-Za-z_$]*?_=)|(`[^`]+`)|([a-zA-Z_$][0-9A-Za-z_$]*)",
+        )
     });
     match language {
         "typescript" | "javascript" | "php" => &DOLLAR,
@@ -109,7 +117,10 @@ fn pattern_words<'a>(pattern: &'a Regex, text: &'a str) -> impl Iterator<Item = 
 /// The bytes of the first word `pattern` reads in `text` that touches byte `at` on either
 /// side (`getWordAtText`).
 fn word_touching(pattern: &Regex, text: &str, at: usize) -> Option<Range<usize>> {
-    pattern.find_iter(text).map(|found| found.range()).find(|found| found.start <= at && at <= found.end)
+    pattern
+        .find_iter(text)
+        .map(|found| found.range())
+        .find(|found| found.start <= at && at <= found.end)
 }
 
 /// The bytes of the word `pattern` reads at byte `offset` of `text`, touching it on either
@@ -120,7 +131,8 @@ fn pattern_word_around(pattern: &Regex, text: &str, offset: usize) -> Range<usiz
     }
     let start = text[..offset].rfind('\n').map_or(0, |index| index + 1);
     let (_, line) = lines(&text[start..]).next().unwrap_or((0, ""));
-    word_touching(pattern, line, offset - start).map_or(offset..offset, |word| start + word.start..start + word.end)
+    word_touching(pattern, line, offset - start)
+        .map_or(offset..offset, |word| start + word.start..start + word.end)
 }
 
 /// The word at byte `offset` of `text`, a file of Monaco's `language`, as Monaco's
@@ -168,16 +180,19 @@ fn word_around(text: &str, offset: usize) -> Range<usize> {
         .take_while(|(_, c)| is_word_char(*c))
         .last()
         .map_or(offset, |(index, _)| index);
-    let end =
-        text[offset..].char_indices().find(|(_, c)| !is_word_char(*c)).map_or(text.len(), |(index, _)| offset + index);
+    let end = text[offset..]
+        .char_indices()
+        .find(|(_, c)| !is_word_char(*c))
+        .map_or(text.len(), |(index, _)| offset + index);
     start..end
 }
 
 /// The words of `text`, each with the bytes it spans.
 fn words(text: &str) -> impl Iterator<Item = (Range<usize>, &str)> {
     let mut start = None;
-    text.char_indices().chain(std::iter::once((text.len(), ' '))).filter_map(move |(index, c)| {
-        match (start, is_word_char(c)) {
+    text.char_indices()
+        .chain(std::iter::once((text.len(), ' ')))
+        .filter_map(move |(index, c)| match (start, is_word_char(c)) {
             (None, true) => {
                 start = Some(index);
                 None
@@ -187,16 +202,19 @@ fn words(text: &str) -> impl Iterator<Item = (Range<usize>, &str)> {
                 Some((from..index, &text[from..index]))
             }
             (None, false) | (Some(_), true) => None,
-        }
-    })
+        })
 }
 
 /// Whether JavaScript's `Number(word)` reads `word` as a number, as Monaco's worker asks
 /// before suggesting it: a decimal number with an optional sign, decimal point and
 /// exponent, `Infinity`, or a hexadecimal, octal or binary integer (`0x1f`).
 fn is_number(word: &str) -> bool {
-    let digits = |text: &str, radix: u32| !text.is_empty() && text.chars().all(|c| c.is_digit(radix));
-    let radix = |lower: &str, upper: &str| word.strip_prefix(lower).or_else(|| word.strip_prefix(upper));
+    let digits =
+        |text: &str, radix: u32| !text.is_empty() && text.chars().all(|c| c.is_digit(radix));
+    let radix = |lower: &str, upper: &str| {
+        word.strip_prefix(lower)
+            .or_else(|| word.strip_prefix(upper))
+    };
     if let Some(rest) = radix("0x", "0X") {
         return digits(rest, 16);
     }
@@ -214,7 +232,8 @@ fn is_number(word: &str) -> bool {
         Some((mantissa, exponent)) => (mantissa, Some(exponent)),
         None => (unsigned, None),
     };
-    let exponent_ok = exponent.is_none_or(|exponent| digits(exponent.strip_prefix(['+', '-']).unwrap_or(exponent), 10));
+    let exponent_ok = exponent
+        .is_none_or(|exponent| digits(exponent.strip_prefix(['+', '-']).unwrap_or(exponent), 10));
     let mantissa_ok = match mantissa.split_once('.') {
         Some((whole, fraction)) => {
             (whole.is_empty() || digits(whole, 10))
@@ -251,13 +270,22 @@ pub struct Suggestions {
 /// camelCase hump), but never that word itself or a number. The best matches come first,
 /// then in byte order (the label order Monaco breaks ties with). With nothing typed (asked
 /// for), every word, in byte order.
-pub fn suggestions(text: &str, others: &[String], offset: usize, trigger: Trigger, language: &str) -> Suggestions {
+pub fn suggestions(
+    text: &str,
+    others: &[String],
+    offset: usize,
+    trigger: Trigger,
+    language: &str,
+) -> Suggestions {
     let pattern = word_pattern(language);
     let word = pattern_word_around(pattern, text, offset);
     let replace = word.start..offset.max(word.start);
     let typed = &text[replace.clone()];
     if typed.is_empty() && trigger == Trigger::Typing {
-        return Suggestions { replace, words: Vec::new() };
+        return Suggestions {
+            replace,
+            words: Vec::new(),
+        };
     }
     let current = &text[word];
     let mut seen = HashSet::new();
@@ -275,10 +303,19 @@ pub fn suggestions(text: &str, others: &[String], offset: usize, trigger: Trigge
     let mut ranked: Vec<(i32, &str)> = if typed.is_empty() {
         found.into_iter().map(|word| (0, word)).collect()
     } else {
-        found.into_iter().filter_map(|word| Some((fuzzy::score(typed, word)?.score, word))).collect()
+        found
+            .into_iter()
+            .filter_map(|word| Some((fuzzy::score(typed, word)?.score, word)))
+            .collect()
     };
     ranked.sort_by(|(score_a, a), (score_b, b)| score_b.cmp(score_a).then_with(|| a.cmp(b)));
-    Suggestions { replace, words: ranked.into_iter().map(|(_, word)| word.to_owned()).collect() }
+    Suggestions {
+        replace,
+        words: ranked
+            .into_iter()
+            .map(|(_, word)| word.to_owned())
+            .collect(),
+    }
 }
 
 /// Whether typing the character before byte `offset` of `text`, a file of Monaco's
@@ -359,11 +396,17 @@ pub fn all_occurrences(text: &str, selection: Range<usize>) -> Vec<Range<usize>>
         if current.is_empty() {
             return Vec::new();
         }
-        words(text).filter(|(_, candidate)| *candidate == current).map(|(range, _)| range).collect()
+        words(text)
+            .filter(|(_, candidate)| *candidate == current)
+            .map(|(range, _)| range)
+            .collect()
     } else {
         find_ignoring_case(text, &text[selection.clone()])
     };
-    if let Some(primary) = found.iter().position(|range| range.start <= selection.end && selection.start <= range.end) {
+    if let Some(primary) = found
+        .iter()
+        .position(|range| range.start <= selection.end && selection.start <= range.end)
+    {
         found.swap(0, primary);
     }
     found
@@ -380,27 +423,57 @@ mod tests {
 
     /// The suggestions at `cursor` in `text`, a file of Monaco's `language`.
     fn words_in(language: &str, text: &str, cursor: &str, trigger: Trigger) -> Vec<String> {
-        suggestions(&text.replace(cursor, ""), &[], text.find(cursor).unwrap(), trigger, language).words
+        suggestions(
+            &text.replace(cursor, ""),
+            &[],
+            text.find(cursor).unwrap(),
+            trigger,
+            language,
+        )
+        .words
     }
 
     #[test]
     fn suggests_the_words_starting_with_what_was_typed_in_any_case() {
         let text = "fooBar foobar Football bar food\nfo|";
-        assert_eq!(words_at(text, "|", Trigger::Typing), ["fooBar", "foobar", "food", "Football"]);
+        assert_eq!(
+            words_at(text, "|", Trigger::Typing),
+            ["fooBar", "foobar", "food", "Football"]
+        );
         // What was typed replaces only the part before the cursor.
         let at = text.find('|').unwrap();
-        assert_eq!(suggestions(&text.replace('|', ""), &[], at, Trigger::Typing, "plaintext").replace, at - 2..at);
+        assert_eq!(
+            suggestions(
+                &text.replace('|', ""),
+                &[],
+                at,
+                Trigger::Typing,
+                "plaintext"
+            )
+            .replace,
+            at - 2..at
+        );
     }
 
     #[test]
     fn suggests_words_with_the_typed_letters_in_order_from_a_word_start_or_hump() {
         // `ba` starts the hump of `fooBar` and the part after `_`; `foobar` and `sidebar`
         // have no `b` at a word start.
-        assert_eq!(words_at("foobar fooBar sidebar foo_bar\nba|", "|", Trigger::Typing), ["fooBar", "foo_bar"]);
-        assert_eq!(words_at("foobar fooBar foo_bar\noo|", "|", Trigger::Typing), Vec::<String>::new());
+        assert_eq!(
+            words_at("foobar fooBar sidebar foo_bar\nba|", "|", Trigger::Typing),
+            ["fooBar", "foo_bar"]
+        );
+        assert_eq!(
+            words_at("foobar fooBar foo_bar\noo|", "|", Trigger::Typing),
+            Vec::<String>::new()
+        );
         // The best matches first: a prefix, then the closest humps; ties in byte order.
         assert_eq!(
-            words_at("fooBar foo_bar fileBuffer fbx Fb oops\nfb|", "|", Trigger::Typing),
+            words_at(
+                "fooBar foo_bar fileBuffer fbx Fb oops\nfb|",
+                "|",
+                Trigger::Typing
+            ),
             ["Fb", "fbx", "fooBar", "fileBuffer", "foo_bar"]
         );
     }
@@ -439,22 +512,41 @@ mod tests {
 
     #[test]
     fn never_suggests_the_word_being_typed_numbers_or_a_word_twice() {
-        assert_eq!(words_at("food food fo 12 0x1f 1e3 1x Infinity\nf|o", "|", Trigger::Typing), ["food"]);
+        assert_eq!(
+            words_at(
+                "food food fo 12 0x1f 1e3 1x Infinity\nf|o",
+                "|",
+                Trigger::Typing
+            ),
+            ["food"]
+        );
         assert_eq!(words_at("x1 x2 x1\nx|", "|", Trigger::Typing), ["x1", "x2"]);
-        assert_eq!(words_at("1x 12 1e 0b2\n1|", "|", Trigger::Typing), ["1e", "1x"]);
+        assert_eq!(
+            words_at("1x 12 1e 0b2\n1|", "|", Trigger::Typing),
+            ["1e", "1x"]
+        );
     }
 
     #[test]
     fn words_end_at_separators_and_whitespace() {
-        assert_eq!(words_at("a.alpha(beta) a-ant\ta_b\na|", "|", Trigger::Typing), ["a_b", "alpha", "ant"]);
+        assert_eq!(
+            words_at("a.alpha(beta) a-ant\ta_b\na|", "|", Trigger::Typing),
+            ["a_b", "alpha", "ant"]
+        );
     }
 
     #[test]
     fn words_are_read_with_the_languages_word_pattern() {
         let typed = |language: &str, text: &str| words_in(language, text, "|", Trigger::Typing);
         // CSS, SCSS and Less: `-` joins words, which may start with `.`, `#`, `@`, `!` or `:`.
-        assert_eq!(typed("css", ".btn-primary { font-size: 1.5em }\n.btn|"), [".btn-primary"]);
-        assert_eq!(typed("css", ".btn-primary { font-size: 1.5em }\nfo|"), ["font-size"]);
+        assert_eq!(
+            typed("css", ".btn-primary { font-size: 1.5em }\n.btn|"),
+            [".btn-primary"]
+        );
+        assert_eq!(
+            typed("css", ".btn-primary { font-size: 1.5em }\nfo|"),
+            ["font-size"]
+        );
         assert_eq!(typed("scss", "$base-color: red;\n$b|"), ["$base-color"]);
         assert_eq!(typed("less", "@base-color: red;\n@b|"), ["@base-color"]);
         // HTML: `-`, `#`, `%` and `?` join words.
@@ -462,29 +554,62 @@ mod tests {
         // `$` joins TypeScript, JavaScript and PHP words; `@` Java, Kotlin and C# ones.
         assert_eq!(typed("php", "$name = $this->name;\n$n|"), ["$name"]);
         assert_eq!(typed("javascript", "const $el = jQuery;\n$|"), ["$el"]);
-        assert_eq!(typed("kotlin", "@JvmStatic fun f() {}\n@J|"), ["@JvmStatic"]);
+        assert_eq!(
+            typed("kotlin", "@JvmStatic fun f() {}\n@J|"),
+            ["@JvmStatic"]
+        );
         assert_eq!(typed("csharp", "var @class = 1;\n@c|"), ["@class"]);
         // JSON: only brackets, `:`, `"`, `,` and whitespace end words.
-        assert_eq!(typed("json", "{\"key-name\": -1.5, \"a+b\": true}\nk|"), ["key-name"]);
+        assert_eq!(
+            typed("json", "{\"key-name\": -1.5, \"a+b\": true}\nk|"),
+            ["key-name"]
+        );
         // Scala: setters and backquoted names are words.
-        assert_eq!(typed("scala", "def value_=(v: Int) = `my val`\nva|"), ["value_=", "`my val`"]);
+        assert_eq!(
+            typed("scala", "def value_=(v: Int) = `my val`\nva|"),
+            ["value_=", "`my val`"]
+        );
         // Elsewhere `-`, `$` and `@` end words; a picked word replaces the typed one from its start.
         assert_eq!(typed("rust", "nav-item $name @attr\nna|"), ["name", "nav"]);
         let text = "$name\n$n";
-        assert_eq!(suggestions(text, &[], text.len(), Trigger::Typing, "php").replace, 6..8);
-        assert_eq!(suggestions(text, &[], text.len(), Trigger::Typing, "rust").replace, 7..8);
+        assert_eq!(
+            suggestions(text, &[], text.len(), Trigger::Typing, "php").replace,
+            6..8
+        );
+        assert_eq!(
+            suggestions(text, &[], text.len(), Trigger::Typing, "rust").replace,
+            7..8
+        );
     }
 
     #[test]
     fn numbers_are_what_javascript_reads_as_one() {
-        for number in ["12", "-1.5", "+3", ".5", "1.", "1e3", "1.5E-3", "0x1F", "0o17", "0b101", "Infinity", "-Infinity"] {
+        for number in [
+            "12",
+            "-1.5",
+            "+3",
+            ".5",
+            "1.",
+            "1e3",
+            "1.5E-3",
+            "0x1F",
+            "0o17",
+            "0b101",
+            "Infinity",
+            "-Infinity",
+        ] {
             assert!(is_number(number), "{number}");
         }
-        for word in [".", "-", "1e", "e3", "1.2.3", "1.5em", "0x", "0b2", "-0x1f", "1_000", "#1.5", "10%"] {
+        for word in [
+            ".", "-", "1e", "e3", "1.2.3", "1.5em", "0x", "0b2", "-0x1f", "1_000", "#1.5", "10%",
+        ] {
             assert!(!is_number(word), "{word}");
         }
         // A CSS word that is a number (`.5`) is not suggested; one with a unit is.
-        assert_eq!(words_in("css", "a { margin: 1.5px .5 }\n.|", "|", Trigger::Typing), ["1.5px"]);
+        assert_eq!(
+            words_in("css", "a { margin: 1.5px .5 }\n.|", "|", Trigger::Typing),
+            ["1.5px"]
+        );
     }
 
     /// The other open files of the language give their words too, once each, but never the
@@ -493,14 +618,26 @@ mod tests {
     fn suggests_the_words_of_the_other_open_files_too() {
         let others = ["fond food 12 fo".to_owned(), "fox fond".to_owned()];
         let text = "food\nfo";
-        assert_eq!(suggestions(text, &others, text.len(), Trigger::Typing, "plaintext").words, ["fond", "food", "fox"]);
-        assert_eq!(suggestions("", &others, 0, Trigger::Invoked, "plaintext").words, ["fo", "fond", "food", "fox"]);
+        assert_eq!(
+            suggestions(text, &others, text.len(), Trigger::Typing, "plaintext").words,
+            ["fond", "food", "fox"]
+        );
+        assert_eq!(
+            suggestions("", &others, 0, Trigger::Invoked, "plaintext").words,
+            ["fo", "fond", "food", "fox"]
+        );
     }
 
     #[test]
     fn suggests_nothing_while_typing_outside_a_word_but_everything_when_asked() {
-        assert_eq!(words_at("alpha beta\n|", "|", Trigger::Typing), Vec::<String>::new());
-        assert_eq!(words_at("beta alpha 7\n|", "|", Trigger::Invoked), ["alpha", "beta"]);
+        assert_eq!(
+            words_at("alpha beta\n|", "|", Trigger::Typing),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            words_at("beta alpha 7\n|", "|", Trigger::Invoked),
+            ["alpha", "beta"]
+        );
     }
 
     /// The word at `|` in `text`, a file of Monaco's `language`.
@@ -510,7 +647,10 @@ mod tests {
 
     #[test]
     fn the_word_at_the_cursor_is_read_with_the_languages_word_pattern() {
-        assert_eq!(word_at_bar("css", "a { back|ground-color: red }"), "background-color");
+        assert_eq!(
+            word_at_bar("css", "a { back|ground-color: red }"),
+            "background-color"
+        );
         assert_eq!(word_at_bar("typescript", "const $e|l = 1"), "$el");
         assert_eq!(word_at_bar("plaintext", "cost $pr|ice"), "price");
         assert_eq!(word_at_bar("json", "{\"a-|b\": 1}"), "a-b");
@@ -538,11 +678,24 @@ mod tests {
         assert_eq!(word_at_bar("html", vue), "foo?");
         assert_eq!(word_at_bar("html", "<p>this.$em|it</p>"), "emit");
         assert_eq!(word_at_bar("html", "<p>cou|nt-1</p>"), "count-1");
-        let script = "<template><p/></template>\n<script>\nexport default {\n  m() { return {} },\n}\n";
-        assert_eq!(word_at_bar("html", &format!("{script}const n = fo|o?.bar;\n</script>")), "foo");
-        assert_eq!(word_at_bar("html", &format!("{script}this.$em|it('done');\n</script>")), "$emit");
-        assert_eq!(word_at_bar("html", &format!("{script}let n = cou|nt-1;\n</script>")), "count");
-        assert_eq!(word_at_bar("html", "<style scoped>\n.b|tn { color: red }\n</style>"), ".btn");
+        let script =
+            "<template><p/></template>\n<script>\nexport default {\n  m() { return {} },\n}\n";
+        assert_eq!(
+            word_at_bar("html", &format!("{script}const n = fo|o?.bar;\n</script>")),
+            "foo"
+        );
+        assert_eq!(
+            word_at_bar("html", &format!("{script}this.$em|it('done');\n</script>")),
+            "$emit"
+        );
+        assert_eq!(
+            word_at_bar("html", &format!("{script}let n = cou|nt-1;\n</script>")),
+            "count"
+        );
+        assert_eq!(
+            word_at_bar("html", "<style scoped>\n.b|tn { color: red }\n</style>"),
+            ".btn"
+        );
         // Tags in any case; not in a comment; and after the block, HTML again.
         assert_eq!(word_at_bar("html", "<SCRIPT>\n$|x\n</SCRIPT>"), "$x");
         assert_eq!(word_at_bar("html", "<!-- <script> -->\n$|x"), "x");
@@ -551,14 +704,41 @@ mod tests {
 
     #[test]
     fn a_script_or_style_type_names_the_language_of_its_block() {
-        assert_eq!(word_at_bar("html", "<script type=\"module\">$|x</script>"), "$x");
-        assert_eq!(word_at_bar("html", "<script type='text/typescript'>$|x</script>"), "$x");
+        assert_eq!(
+            word_at_bar("html", "<script type=\"module\">$|x</script>"),
+            "$x"
+        );
+        assert_eq!(
+            word_at_bar("html", "<script type='text/typescript'>$|x</script>"),
+            "$x"
+        );
         // A language Monaco does not know reads words with its default pattern.
-        assert_eq!(word_at_bar("html", "<script type=\"text/x-template\">$|x</script>"), "x");
-        assert_eq!(word_at_bar("html", "<script type=\"text/x-handlebars-template\">{{fo|o-bar}}</script>"), "foo-bar");
-        assert_eq!(word_at_bar("html", "<style type=\"text/scss\">$base-co|lor: red;</style>"), "$base-color");
+        assert_eq!(
+            word_at_bar("html", "<script type=\"text/x-template\">$|x</script>"),
+            "x"
+        );
+        assert_eq!(
+            word_at_bar(
+                "html",
+                "<script type=\"text/x-handlebars-template\">{{fo|o-bar}}</script>"
+            ),
+            "foo-bar"
+        );
+        assert_eq!(
+            word_at_bar(
+                "html",
+                "<style type=\"text/scss\">$base-co|lor: red;</style>"
+            ),
+            "$base-color"
+        );
         // HTML in a script block hands its own blocks on.
-        assert_eq!(word_at_bar("html", "<script type=\"text/html\">\n<style>.b|tn{}</style>\n</script>"), ".btn");
+        assert_eq!(
+            word_at_bar(
+                "html",
+                "<script type=\"text/html\">\n<style>.b|tn{}</style>\n</script>"
+            ),
+            ".btn"
+        );
     }
 
     #[test]
@@ -573,24 +753,51 @@ mod tests {
     #[test]
     fn php_hands_script_and_style_blocks_outside_its_code_on() {
         assert_eq!(word_at_bar("php", "<style>\n.b|tn { }\n</style>"), ".btn");
-        assert_eq!(word_at_bar("php", "<style>\n<?php echo $co|lor ?>\n</style>"), "$color");
-        assert_eq!(word_at_bar("php", "<style>\n<?php echo $color ?> .b|tn\n</style>"), ".btn");
+        assert_eq!(
+            word_at_bar("php", "<style>\n<?php echo $co|lor ?>\n</style>"),
+            "$color"
+        );
+        assert_eq!(
+            word_at_bar("php", "<style>\n<?php echo $color ?> .b|tn\n</style>"),
+            ".btn"
+        );
         // In PHP's code, and in its strings, tags are text.
-        assert_eq!(word_at_bar("php", "<?php\necho \"<style>\";\n$na|me = 1;\n"), "$name");
-        assert_eq!(word_at_bar("php", "<?php $s = '?><style>';\n$na|me = 1;"), "$name");
-        assert_eq!(word_at_bar("php", "<?php $s = 1; ?>\n<style>\n.b|tn\n</style>"), ".btn");
+        assert_eq!(
+            word_at_bar("php", "<?php\necho \"<style>\";\n$na|me = 1;\n"),
+            "$name"
+        );
+        assert_eq!(
+            word_at_bar("php", "<?php $s = '?><style>';\n$na|me = 1;"),
+            "$name"
+        );
+        assert_eq!(
+            word_at_bar("php", "<?php $s = 1; ?>\n<style>\n.b|tn\n</style>"),
+            ".btn"
+        );
         // PHP's tags are in lower case only.
         assert_eq!(word_at_bar("php", "<STYLE>\n.b|tn\n</STYLE>"), "btn");
     }
 
     #[test]
     fn a_markdown_code_fence_is_read_in_its_language() {
-        assert_eq!(word_at_bar("markdown", "Text $x\n\n```ts\nconst $|x = 1;\n```\n"), "$x");
-        assert_eq!(word_at_bar("markdown", "```ts\nconst $x = 1;\n```\n\n$|x"), "x");
-        assert_eq!(word_at_bar("markdown", "  ```css title=\"a\"\n.b|tn {}\n  ```"), ".btn");
+        assert_eq!(
+            word_at_bar("markdown", "Text $x\n\n```ts\nconst $|x = 1;\n```\n"),
+            "$x"
+        );
+        assert_eq!(
+            word_at_bar("markdown", "```ts\nconst $x = 1;\n```\n\n$|x"),
+            "x"
+        );
+        assert_eq!(
+            word_at_bar("markdown", "  ```css title=\"a\"\n.b|tn {}\n  ```"),
+            ".btn"
+        );
         assert_eq!(word_at_bar("markdown", "```mermaid\n$|x\n```"), "x");
         assert_eq!(word_at_bar("markdown", "```\n$|x\n```"), "x");
-        assert_eq!(word_at_bar("markdown", "```html\n<style>\n.b|tn {}\n</style>\n```"), ".btn");
+        assert_eq!(
+            word_at_bar("markdown", "```html\n<style>\n.b|tn {}\n</style>\n```"),
+            ".btn"
+        );
         // Raw HTML's script blocks too, but not one in inline code.
         assert_eq!(word_at_bar("markdown", "<script>\n$|x\n</script>"), "$x");
         assert_eq!(word_at_bar("markdown", "Add a `<script>` tag.\n\n$|x"), "x");
@@ -608,7 +815,13 @@ mod tests {
     fn a_collapsed_cursor_changes_the_word_wherever_it_stands_alone_in_the_same_case() {
         let text = "foo foobar Foo xfoo foo.bar (foo)";
         let ranges = all_occurrences(text, 21..21);
-        assert_eq!(ranges.iter().map(|range| &text[range.clone()]).collect::<Vec<_>>(), ["foo"; 3]);
+        assert_eq!(
+            ranges
+                .iter()
+                .map(|range| &text[range.clone()])
+                .collect::<Vec<_>>(),
+            ["foo"; 3]
+        );
         assert_eq!(ranges, [20..23, 0..3, 29..32]);
         // At the end of a word.
         assert_eq!(all_occurrences(text, 3..3)[0], 0..3);
@@ -627,6 +840,9 @@ mod tests {
         let text = "Foo foobar FOO.x fo";
         assert_eq!(all_occurrences(text, 4..7), [4..7, 0..3, 11..14]);
         assert_eq!(all_occurrences("aaa", 1..3), vec![0..2]);
-        assert_eq!(all_occurrences("Straße STRASSE straße", 0..7), [0..7, 16..23]);
+        assert_eq!(
+            all_occurrences("Straße STRASSE straße", 0..7),
+            [0..7, 16..23]
+        );
     }
 }

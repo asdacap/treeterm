@@ -6,9 +6,11 @@
 //! the history, reload and stop calls wry does not wrap, and the Edit menu's commands on a
 //! page.
 
+pub use platform::{
+    NavObserver, edit, go_back, go_forward, observe, reload_from_origin, stop_loading,
+};
 #[cfg(target_os = "macos")]
 pub use platform::{send_edit, web_page_has_focus};
-pub use platform::{NavObserver, edit, go_back, go_forward, observe, reload_from_origin, stop_loading};
 
 /// An Edit menu command, as a web page takes it (Electron's edit roles on a focused
 /// `<webview>`).
@@ -304,7 +306,8 @@ mod platform {
 
     /// The shared application. GPUI calls the app back on the main thread, as AppKit requires.
     fn app() -> Retained<objc2_app_kit::NSApplication> {
-        let main_thread = objc2::MainThreadMarker::new().expect("AppKit is called from the main thread");
+        let main_thread =
+            objc2::MainThreadMarker::new().expect("AppKit is called from the main thread");
         objc2_app_kit::NSApplication::sharedApplication(main_thread)
     }
 
@@ -330,7 +333,10 @@ mod platform {
         let action = objc2::runtime::Sel::register(command.selector());
         // SAFETY: an action message, sent down the responder chain on the main thread.
         if !unsafe { app().sendAction_to_from(action, None, None) } {
-            tracing::warn!(?command, "nothing in the responder chain took the Edit command");
+            tracing::warn!(
+                ?command,
+                "nothing in the responder chain took the Edit command"
+            );
         }
     }
 

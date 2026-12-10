@@ -18,9 +18,18 @@ pub const REPO_SEARCH_DEBOUNCE: Duration = Duration::from_millis(250);
 pub enum RepoResults {
     /// Nothing to search for.
     Idle,
-    Searching { hits: Vec<RepoHit> },
-    Done { hits: Vec<RepoHit>, tool: RepoSearchTool, completion: Completion },
-    Failed { hits: Vec<RepoHit>, message: String },
+    Searching {
+        hits: Vec<RepoHit>,
+    },
+    Done {
+        hits: Vec<RepoHit>,
+        tool: RepoSearchTool,
+        completion: Completion,
+    },
+    Failed {
+        hits: Vec<RepoHit>,
+        message: String,
+    },
 }
 
 impl RepoResults {
@@ -33,10 +42,17 @@ impl RepoResults {
         match event {
             RepoSearchEvent::Hits(more) => hits.extend(more),
             RepoSearchEvent::Done { tool, completion } => {
-                *self = RepoResults::Done { hits: std::mem::take(hits), tool, completion };
+                *self = RepoResults::Done {
+                    hits: std::mem::take(hits),
+                    tool,
+                    completion,
+                };
             }
             RepoSearchEvent::Failed(error) => {
-                *self = RepoResults::Failed { hits: std::mem::take(hits), message: error.to_string() };
+                *self = RepoResults::Failed {
+                    hits: std::mem::take(hits),
+                    message: error.to_string(),
+                };
             }
         }
     }
@@ -58,7 +74,10 @@ pub fn spawn_repo_search<T: 'static>(
         pause.await;
         let mut events = std::pin::pin!(events);
         while let Some(event) = events.next().await {
-            if this.update(cx, |owner, cx| apply(owner, event, cx)).is_err() {
+            if this
+                .update(cx, |owner, cx| apply(owner, event, cx))
+                .is_err()
+            {
                 return; // tab closed
             }
         }
@@ -72,10 +91,21 @@ pub enum SearchRow {
     Section(&'static str),
     File(String),
     /// A match in the Files viewer's open file; `index` is its place among its matches.
-    InFile { index: usize, line_number: usize, preview: String, active: bool },
+    InFile {
+        index: usize,
+        line_number: usize,
+        preview: String,
+        active: bool,
+    },
     /// A match in Review's diff; `index` is its place among the diff's matches. Lines of the
     /// old side are labelled `−N`.
-    InDiff { index: usize, side: Side, line_number: u32, preview: String, active: bool },
+    InDiff {
+        index: usize,
+        side: Side,
+        line_number: u32,
+        preview: String,
+        active: bool,
+    },
     InRepo(RepoHit),
     Note(String),
     Error(String),
@@ -110,18 +140,39 @@ pub enum RowsChange {
     /// As many rows as before; these changed in place (moving the active match changes two).
     Remeasure(Vec<usize>),
     /// The rows at `old` are replaced by `count` new ones; those before and after stay.
-    Splice { old: std::ops::Range<usize>, count: usize },
+    Splice {
+        old: std::ops::Range<usize>,
+        count: usize,
+    },
 }
 
 /// What changed from `old` to `new`.
 pub fn rows_change(old: &[SearchRow], new: &[SearchRow]) -> RowsChange {
     if old.len() == new.len() {
-        let changed: Vec<usize> = old.iter().zip(new).enumerate().filter(|(_, (a, b))| a != b).map(|(index, _)| index).collect();
-        return if changed.is_empty() { RowsChange::Unchanged } else { RowsChange::Remeasure(changed) };
+        let changed: Vec<usize> = old
+            .iter()
+            .zip(new)
+            .enumerate()
+            .filter(|(_, (a, b))| a != b)
+            .map(|(index, _)| index)
+            .collect();
+        return if changed.is_empty() {
+            RowsChange::Unchanged
+        } else {
+            RowsChange::Remeasure(changed)
+        };
     }
     let before = old.iter().zip(new).take_while(|(a, b)| a == b).count();
-    let after = old[before..].iter().rev().zip(new[before..].iter().rev()).take_while(|(a, b)| a == b).count();
-    RowsChange::Splice { old: before..old.len() - after, count: new.len() - before - after }
+    let after = old[before..]
+        .iter()
+        .rev()
+        .zip(new[before..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    RowsChange::Splice {
+        old: before..old.len() - after,
+        count: new.len() - before - after,
+    }
 }
 
 /// `countLabel`: the panel's match counter (`3/12`, `12 found`, `Searching…`).
@@ -136,7 +187,11 @@ pub fn count_label(query: &str, active: Option<usize>, total: usize, pending: bo
         Some(index) => format!("{}/{total}", index + 1),
         None => format!("{total} found"),
     };
-    if pending { format!("{count}…") } else { count }
+    if pending {
+        format!("{count}…")
+    } else {
+        count
+    }
 }
 
 /// Consecutive hits of one file under one heading (`groupByFile`).
@@ -156,23 +211,40 @@ fn push_repo_rows(rows: &mut Vec<SearchRow>, hits: impl IntoIterator<Item = Repo
 
 /// "In repo": the worktree's hits `shown` keeps (those in view are listed above), then how
 /// the search is going.
-pub fn push_repo_section(rows: &mut Vec<SearchRow>, repo: &RepoResults, shown: impl Fn(&RepoHit) -> bool) {
+pub fn push_repo_section(
+    rows: &mut Vec<SearchRow>,
+    repo: &RepoResults,
+    shown: impl Fn(&RepoHit) -> bool,
+) {
     rows.push(SearchRow::Section("In repo"));
-    let kept = |hits: &[RepoHit]| -> Vec<RepoHit> { hits.iter().filter(|hit| shown(hit)).cloned().collect() };
+    let kept = |hits: &[RepoHit]| -> Vec<RepoHit> {
+        hits.iter().filter(|hit| shown(hit)).cloned().collect()
+    };
     match repo {
         RepoResults::Idle => {}
         RepoResults::Searching { hits } => {
             push_repo_rows(rows, kept(hits));
             rows.push(SearchRow::Note("Searching repo…".to_owned()));
         }
-        RepoResults::Done { hits, tool, completion } => {
+        RepoResults::Done {
+            hits,
+            tool,
+            completion,
+        } => {
             let count = push_repo_rows(rows, kept(hits));
-            let found = if count == 0 { "No matches".to_owned() } else { format!("{count} found") };
+            let found = if count == 0 {
+                "No matches".to_owned()
+            } else {
+                format!("{count} found")
+            };
             let truncated = match completion {
                 Completion::Complete => "",
                 Completion::Truncated => " (stopped at the result limit)",
             };
-            rows.push(SearchRow::Note(format!("{found}{truncated} · {}", tool.as_str())));
+            rows.push(SearchRow::Note(format!(
+                "{found}{truncated} · {}",
+                tool.as_str()
+            )));
         }
         RepoResults::Failed { hits, message } => {
             push_repo_rows(rows, kept(hits));
@@ -186,7 +258,12 @@ mod tests {
     use super::*;
 
     fn hit(file: &str, line: u64) -> RepoHit {
-        RepoHit { file_path: file.to_owned(), line_number: line, column: 1, preview: format!("{file}:{line}") }
+        RepoHit {
+            file_path: file.to_owned(),
+            line_number: line,
+            column: 1,
+            preview: format!("{file}:{line}"),
+        }
     }
 
     #[test]
@@ -201,7 +278,15 @@ mod tests {
     #[test]
     fn repo_hits_are_grouped_by_consecutive_file() {
         let mut rows = Vec::new();
-        let shown = push_repo_rows(&mut rows, vec![hit("a.rs", 1), hit("a.rs", 4), hit("b.rs", 2), hit("a.rs", 9)]);
+        let shown = push_repo_rows(
+            &mut rows,
+            vec![
+                hit("a.rs", 1),
+                hit("a.rs", 4),
+                hit("b.rs", 2),
+                hit("a.rs", 9),
+            ],
+        );
         assert_eq!(shown, 4);
         assert_eq!(
             rows,
@@ -231,13 +316,31 @@ mod tests {
         assert!(matches!(&rows[2], SearchRow::InRepo(h) if h.line_number == 1));
         assert!(matches!(&rows[3], SearchRow::InRepo(h) if h.line_number == 2));
         assert_eq!(rows[4], SearchRow::File("c".to_owned()));
-        assert_eq!(rows[6], SearchRow::Note("3 found (stopped at the result limit) · git grep".to_owned()));
+        assert_eq!(
+            rows[6],
+            SearchRow::Note("3 found (stopped at the result limit) · git grep".to_owned())
+        );
 
         let mut rows = Vec::new();
-        push_repo_section(&mut rows, &RepoResults::Failed { hits: vec![], message: "boom".to_owned() }, |_| true);
-        assert_eq!(rows, vec![SearchRow::Section("In repo"), SearchRow::Error("Search failed: boom".to_owned())]);
+        push_repo_section(
+            &mut rows,
+            &RepoResults::Failed {
+                hits: vec![],
+                message: "boom".to_owned(),
+            },
+            |_| true,
+        );
+        assert_eq!(
+            rows,
+            vec![
+                SearchRow::Section("In repo"),
+                SearchRow::Error("Search failed: boom".to_owned())
+            ]
+        );
         let mut rows = Vec::new();
-        push_repo_section(&mut rows, &RepoResults::Searching { hits: vec![] }, |_| true);
+        push_repo_section(&mut rows, &RepoResults::Searching { hits: vec![] }, |_| {
+            true
+        });
         assert_eq!(rows[1], SearchRow::Note("Searching repo…".to_owned()));
     }
 
@@ -245,24 +348,52 @@ mod tests {
     fn tabs_run_to_the_next_eighth_column_as_in_chromium() {
         assert_eq!(expand_tabs("\tx"), format!("{}x", " ".repeat(8)));
         assert_eq!(expand_tabs("ab\tc"), format!("ab{}c", " ".repeat(6)));
-        assert_eq!(expand_tabs("12345678\ty"), format!("12345678{}y", " ".repeat(8)));
-        assert_eq!(expand_tabs("1234567\t\tz"), format!("1234567{}z", " ".repeat(9)));
-        assert_eq!(expand_tabs("é\tx"), format!("é{}x", " ".repeat(7)), "a character is one column, whatever its bytes");
+        assert_eq!(
+            expand_tabs("12345678\ty"),
+            format!("12345678{}y", " ".repeat(8))
+        );
+        assert_eq!(
+            expand_tabs("1234567\t\tz"),
+            format!("1234567{}z", " ".repeat(9))
+        );
+        assert_eq!(
+            expand_tabs("é\tx"),
+            format!("é{}x", " ".repeat(7)),
+            "a character is one column, whatever its bytes"
+        );
         assert_eq!(expand_tabs("no tabs  here"), "no tabs  here");
         assert_eq!(expand_tabs(""), "");
     }
 
     #[test]
     fn only_the_rows_that_changed_are_measured_again() {
-        let row = |index: usize, active: bool| SearchRow::InFile { index, line_number: index + 1, preview: "x".into(), active };
+        let row = |index: usize, active: bool| SearchRow::InFile {
+            index,
+            line_number: index + 1,
+            preview: "x".into(),
+            active,
+        };
         let note = |text: &str| SearchRow::Note(text.to_owned());
-        let rows = vec![SearchRow::Section("In this file"), row(0, true), row(1, false), row(2, false)];
+        let rows = vec![
+            SearchRow::Section("In this file"),
+            row(0, true),
+            row(1, false),
+            row(2, false),
+        ];
         assert_eq!(rows_change(&rows, &rows), RowsChange::Unchanged);
         assert_eq!(rows_change(&[], &[]), RowsChange::Unchanged);
 
         // Moving to the next match changes the old and the new active row only.
-        let stepped = vec![SearchRow::Section("In this file"), row(0, false), row(1, true), row(2, false)];
-        assert_eq!(rows_change(&rows, &stepped), RowsChange::Remeasure(vec![1, 2]));
+        let stepped = vec![
+            SearchRow::Section("In this file"),
+            row(0, false),
+            row(1, true),
+            row(2, false),
+        ];
+        assert_eq!(
+            rows_change(&rows, &stepped),
+            RowsChange::Remeasure(vec![1, 2])
+        );
 
         // Repo hits arriving go in before the trailing note.
         let searching = vec![SearchRow::Section("In repo"), note("Searching repo…")];
@@ -272,26 +403,75 @@ mod tests {
             SearchRow::InRepo(hit("a.rs", 1)),
             note("Searching repo…"),
         ];
-        assert_eq!(rows_change(&searching, &found), RowsChange::Splice { old: 1..1, count: 2 });
-        assert_eq!(rows_change(&found, &searching), RowsChange::Splice { old: 1..3, count: 0 });
+        assert_eq!(
+            rows_change(&searching, &found),
+            RowsChange::Splice {
+                old: 1..1,
+                count: 2
+            }
+        );
+        assert_eq!(
+            rows_change(&found, &searching),
+            RowsChange::Splice {
+                old: 1..3,
+                count: 0
+            }
+        );
 
         // A change at the end, from and to nothing.
-        let done = vec![SearchRow::Section("In repo"), SearchRow::File("a.rs".into()), SearchRow::InRepo(hit("a.rs", 1))];
-        assert_eq!(rows_change(&found, &done), RowsChange::Splice { old: 3..4, count: 0 });
-        assert_eq!(rows_change(&[], &rows), RowsChange::Splice { old: 0..0, count: 4 });
-        assert_eq!(rows_change(&rows, &[]), RowsChange::Splice { old: 0..4, count: 0 });
+        let done = vec![
+            SearchRow::Section("In repo"),
+            SearchRow::File("a.rs".into()),
+            SearchRow::InRepo(hit("a.rs", 1)),
+        ];
+        assert_eq!(
+            rows_change(&found, &done),
+            RowsChange::Splice {
+                old: 3..4,
+                count: 0
+            }
+        );
+        assert_eq!(
+            rows_change(&[], &rows),
+            RowsChange::Splice {
+                old: 0..0,
+                count: 4
+            }
+        );
+        assert_eq!(
+            rows_change(&rows, &[]),
+            RowsChange::Splice {
+                old: 0..4,
+                count: 0
+            }
+        );
 
         // Repeated rows are not counted twice: what stays before and after never overlaps.
         let same = vec![note("a"), note("a")];
-        assert_eq!(rows_change(&same, &same[..1]), RowsChange::Splice { old: 1..2, count: 0 });
-        assert_eq!(rows_change(&same[..1], &same), RowsChange::Splice { old: 1..1, count: 1 });
+        assert_eq!(
+            rows_change(&same, &same[..1]),
+            RowsChange::Splice {
+                old: 1..2,
+                count: 0
+            }
+        );
+        assert_eq!(
+            rows_change(&same[..1], &same),
+            RowsChange::Splice {
+                old: 1..1,
+                count: 1
+            }
+        );
     }
 
     #[test]
     fn events_fill_a_running_search_only() {
         let mut repo = RepoResults::Searching { hits: vec![] };
         repo.apply(RepoSearchEvent::Hits(vec![hit("a", 1)]));
-        repo.apply(RepoSearchEvent::Done { tool: RepoSearchTool::Ripgrep, completion: Completion::Complete });
+        repo.apply(RepoSearchEvent::Done {
+            tool: RepoSearchTool::Ripgrep,
+            completion: Completion::Complete,
+        });
         assert!(matches!(&repo, RepoResults::Done { hits, .. } if hits.len() == 1));
         repo.apply(RepoSearchEvent::Hits(vec![hit("b", 1)]));
         assert!(matches!(&repo, RepoResults::Done { hits, .. } if hits.len() == 1));

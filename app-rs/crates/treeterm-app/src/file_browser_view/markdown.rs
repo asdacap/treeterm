@@ -19,13 +19,13 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::base::{
-    InlineElement, InlineRenderContext, MarkdownExtensions, MarkdownNode, MarkdownParseContext, MarkdownPlugin, TextView,
-    TextViewStyle,
+    InlineElement, InlineRenderContext, MarkdownExtensions, MarkdownNode, MarkdownParseContext,
+    MarkdownPlugin, TextView, TextViewStyle,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, FontWeight, HighlightStyle, Hsla, ScrollHandle, SharedString, StyleRefinement, Window, div, px,
-    relative, rems, rgb,
+    AnyElement, App, FontWeight, HighlightStyle, Hsla, ScrollHandle, SharedString, StyleRefinement,
+    Window, div, px, relative, rems, rgb,
 };
 use markdown::mdast::{Node, ReferenceKind};
 
@@ -64,12 +64,17 @@ fn heading(level: u8, border: Hsla) -> StyleRefinement {
         .pt(px((1.5 * size - BODY).max(0.)))
         .pb(px(if underlined { 0.3 * size } else { 0. }))
         .mb(px((0.5 * size).max(BODY)));
-    if underlined { style.border_b_1().border_color(border) } else { style }
+    if underlined {
+        style.border_b_1().border_color(border)
+    } else {
+        style
+    }
 }
 
 fn style(cx: &App) -> TextViewStyle {
     let c = colors(cx);
-    let (border, tertiary, secondary, accent) = (c.border, c.bg_tertiary, c.text_secondary, c.accent);
+    let (border, tertiary, secondary, accent) =
+        (c.border, c.bg_tertiary, c.text_secondary, c.accent);
     TextViewStyle::default()
         .with_foreground(c.text_primary)
         .with_muted_foreground(c.text_secondary)
@@ -90,7 +95,10 @@ fn style(cx: &App) -> TextViewStyle {
                 .text_size(px(CODE))
                 .line_height(px(13. * 1.6)),
         )
-        .with_inline_code(HighlightStyle { background_color: Some(tertiary), ..Default::default() })
+        .with_inline_code(HighlightStyle {
+            background_color: Some(tertiary),
+            ..Default::default()
+        })
         .with_inline_code_style(
             StyleRefinement::default()
                 .font_family(MONO)
@@ -101,16 +109,37 @@ fn style(cx: &App) -> TextViewStyle {
                 .rounded(px(4.)),
         )
         // `ul { padding-left: 2em }`: an outside marker hangs in the first 32px.
-        .with_list_style(StyleRefinement::default().min_w(px(2. * BODY)).pr(px(6.)).text_color(c.text_primary))
-        .with_blockquote_style(StyleRefinement::default().border_l(px(4.)).border_color(accent).pl(px(16.)).text_color(secondary))
+        .with_list_style(
+            StyleRefinement::default()
+                .min_w(px(2. * BODY))
+                .pr(px(6.))
+                .text_color(c.text_primary),
+        )
+        .with_blockquote_style(
+            StyleRefinement::default()
+                .border_l(px(4.))
+                .border_color(accent)
+                .pl(px(16.))
+                .text_color(secondary),
+        )
         .with_table(StyleRefinement::default().border_1().border_color(border))
-        .with_table_head(StyleRefinement::default().bg(c.bg_secondary).font_weight(FontWeight::SEMIBOLD))
-        .with_table_cell(StyleRefinement::default().px(px(12.)).py(px(8.)).border_color(border))
+        .with_table_head(
+            StyleRefinement::default()
+                .bg(c.bg_secondary)
+                .font_weight(FontWeight::SEMIBOLD),
+        )
+        .with_table_cell(
+            StyleRefinement::default()
+                .px(px(12.))
+                .py(px(8.))
+                .border_color(border),
+        )
         .with_dark(true)
 }
 
 /// Where a link click goes instead of the system browser.
-pub(crate) type LinkHandler = std::sync::Arc<dyn Fn(&str, &mut gpui_kit::Window, &mut App) + Send + Sync>;
+pub(crate) type LinkHandler =
+    std::sync::Arc<dyn Fn(&str, &mut gpui_kit::Window, &mut App) + Send + Sync>;
 
 /// The preview of `text`, scrolling in its own box (with Electron's classic scrollbar).
 /// Links open in the system browser unless `on_link` takes them.
@@ -126,12 +155,18 @@ pub(crate) fn preview(
     let c = colors(cx);
     let view = TextView::markdown(id, source)
         .style(style(cx))
-        .markdown_extensions(MarkdownExtensions::default().plugin(LiteralHtml).plugin(BrokenImage))
+        .markdown_extensions(
+            MarkdownExtensions::default()
+                .plugin(LiteralHtml)
+                .plugin(BrokenImage),
+        )
         // react-markdown neither highlights code blocks nor labels their language.
         .code_block_highlighter(|_| Vec::new())
         .code_block_actions(|_, _, _| div());
     let view = match on_link {
-        Some(on_link) => view.on_link_click(move |href, _, window, cx| on_link(href.as_ref(), window, cx)),
+        Some(on_link) => {
+            view.on_link_click(move |href, _, window, cx| on_link(href.as_ref(), window, cx))
+        }
         None => view,
     };
     let content = div()
@@ -142,7 +177,16 @@ pub(crate) fn preview(
         .text_size(px(BODY))
         .line_height(relative(1.6))
         .child(view);
-    div().size_full().bg(c.bg_primary).child(crate::ui::scroll_area("markdown-preview", scroll, content, cx)).into_any_element()
+    div()
+        .size_full()
+        .bg(c.bg_primary)
+        .child(crate::ui::scroll_area(
+            "markdown-preview",
+            scroll,
+            content,
+            cx,
+        ))
+        .into_any_element()
 }
 
 /// The last text a preview was given and its [`literal_source`].
@@ -155,7 +199,9 @@ struct Literal {
 /// [`literal_source`] of `text`, worked out again only when the text changes: it parses the
 /// whole document, and the preview draws every frame.
 fn literal(id: &SharedString, text: String, window: &mut Window, cx: &mut App) -> SharedString {
-    let memo = window.use_keyed_state(SharedString::from(format!("{id}/literal")), cx, |_, _| Literal::default());
+    let memo = window.use_keyed_state(SharedString::from(format!("{id}/literal")), cx, |_, _| {
+        Literal::default()
+    });
     if memo.read(cx).text != text {
         let source = literal_source(&text).into();
         memo.update(cx, |memo, _| *memo = Literal { text, source });
@@ -178,8 +224,13 @@ fn literal_source(source: &str) -> String {
     if !source.contains(['<', '$']) {
         return source.to_owned();
     }
-    let root = markdown::to_mdast(source, &markdown::ParseOptions::gfm()).expect("markdown-rs fails only on MDX, which is off");
-    let mut literal = Rewrite { source, out: String::with_capacity(source.len() + source.len() / 8), copied: 0 };
+    let root = markdown::to_mdast(source, &markdown::ParseOptions::gfm())
+        .expect("markdown-rs fails only on MDX, which is off");
+    let mut literal = Rewrite {
+        source,
+        out: String::with_capacity(source.len() + source.len() / 8),
+        copied: 0,
+    };
     literal.node(&root, Place::Flow);
     literal.copy_to(source.len());
     literal.out
@@ -202,7 +253,9 @@ struct Rewrite<'a> {
 
 impl Rewrite<'_> {
     fn node(&mut self, node: &Node, place: Place) {
-        let Some(position) = node.position() else { return };
+        let Some(position) = node.position() else {
+            return;
+        };
         let range = position.start.offset..position.end.offset;
         match (node, place) {
             (Node::Html(html), Place::Phrasing) => {
@@ -225,16 +278,21 @@ impl Rewrite<'_> {
             (Node::LinkReference(link), _) if link.reference_kind != ReferenceKind::Full => {}
             _ => {
                 let inner = match node {
-                    Node::Root(_) | Node::Blockquote(_) | Node::List(_) | Node::ListItem(_) | Node::FootnoteDefinition(_) => {
-                        Place::Flow
-                    }
+                    Node::Root(_)
+                    | Node::Blockquote(_)
+                    | Node::List(_)
+                    | Node::ListItem(_)
+                    | Node::FootnoteDefinition(_) => Place::Flow,
                     _ => Place::Phrasing,
                 };
                 let children = node.children().map_or(&[][..], Vec::as_slice);
                 let mut index = 0;
                 while index < children.len() {
                     let run = match inner {
-                        Place::Flow => children[index..].iter().take_while(|child| matches!(child, Node::Html(_))).count(),
+                        Place::Flow => children[index..]
+                            .iter()
+                            .take_while(|child| matches!(child, Node::Html(_)))
+                            .count(),
                         Place::Phrasing => 0,
                     };
                     if run > 1 {
@@ -255,8 +313,10 @@ impl Rewrite<'_> {
     /// space. A comment starts it, so it ends with its line whatever the first block was,
     /// and what follows parses as it did after the last one.
     fn html_blocks(&mut self, blocks: &[Node]) {
-        let (Some(first), Some(last)) = (blocks.first().and_then(Node::position), blocks.last().and_then(Node::position))
-        else {
+        let (Some(first), Some(last)) = (
+            blocks.first().and_then(Node::position),
+            blocks.last().and_then(Node::position),
+        ) else {
             return;
         };
         let (start, end) = (first.start.offset, last.end.offset);
@@ -266,7 +326,12 @@ impl Rewrite<'_> {
             Node::Html(html) => Some(html.value.as_str()),
             _ => None,
         });
-        self.out.push_str(&texts.flat_map(str::split_ascii_whitespace).collect::<Vec<_>>().join(" "));
+        self.out.push_str(
+            &texts
+                .flat_map(str::split_ascii_whitespace)
+                .collect::<Vec<_>>()
+                .join(" "),
+        );
         self.copied = end;
     }
 
@@ -334,7 +399,9 @@ impl MarkdownPlugin for LiteralHtml {
     }
 
     fn render(&self, node: &MarkdownNode, _: &mut Window, _: &mut App) -> impl IntoElement {
-        div().debug_selector(|| LITERAL_HTML.into()).child(SharedString::from(node.as_text().to_owned()))
+        div()
+            .debug_selector(|| LITERAL_HTML.into())
+            .child(SharedString::from(node.as_text().to_owned()))
     }
 }
 
@@ -393,20 +460,37 @@ fn broken_image(node: &Node) -> Option<MarkdownNode> {
         _ => return None,
     };
     let text = alt.split_ascii_whitespace().collect::<Vec<_>>().join(" ");
-    let broken = if alt.is_empty() { Broken::NoAlt } else { Broken::Alt(text.clone().into()) };
+    let broken = if alt.is_empty() {
+        Broken::NoAlt
+    } else {
+        Broken::Alt(text.clone().into())
+    };
     Some(MarkdownNode::new(BROKEN_IMAGE, broken).text(text))
 }
 
 /// The 16px icon (`ImageOff`, as for the Files viewer's broken image) at the top of the line,
 /// as Chromium draws its icon, then the `alt` text in the text style around it, on its
 /// baseline.
-fn broken_image_element(alt: &SharedString, context: &InlineRenderContext, window: &mut Window, cx: &App) -> InlineElement {
+fn broken_image_element(
+    alt: &SharedString,
+    context: &InlineRenderContext,
+    window: &mut Window,
+    cx: &App,
+) -> InlineElement {
     let line_height = context.line_height();
     let run = context.text_style().to_run(alt.len());
-    let line = window.text_system().shape_line(alt.clone(), context.font_size(), &[run], None);
+    let line = window
+        .text_system()
+        .shape_line(alt.clone(), context.font_size(), &[run], None);
     let baseline = (line_height - line.ascent - line.descent) / 2. + line.ascent;
     let icon = crate::ui::icon(IconName::ImageOff, 16., colors(cx).text_secondary).flex_shrink_0();
-    let element = div().debug_selector(|| BROKEN_IMAGE.into()).flex().items_start().h(line_height).child(icon).child(alt.clone());
+    let element = div()
+        .debug_selector(|| BROKEN_IMAGE.into())
+        .flex()
+        .items_start()
+        .h(line_height)
+        .child(icon)
+        .child(alt.clone());
     InlineElement::new(element).with_baseline(baseline)
 }
 
@@ -443,7 +527,10 @@ mod tests {
     #[test]
     fn inline_html_is_its_text() {
         let markdown = r#"a <b>c</b> d <kbd>K</kbd> <span title="*x*">s</span>"#;
-        assert_eq!(literal_source(markdown), r#"a \<b\>c\<\/b\> d \<kbd\>K\<\/kbd\> \<span title\=\"\*x\*\"\>s\<\/span\>"#);
+        assert_eq!(
+            literal_source(markdown),
+            r#"a \<b\>c\<\/b\> d \<kbd\>K\<\/kbd\> \<span title\=\"\*x\*\"\>s\<\/span\>"#
+        );
         let blocks = kit_blocks(markdown);
         assert_eq!(blocks.len(), 1);
         assert!(!has_html_or_math(&blocks[0]));
@@ -455,8 +542,14 @@ mod tests {
     #[test]
     fn inline_html_over_lines_is_one_line() {
         let markdown = "> a <span\n>    title=\"x\">b</span> c";
-        assert_eq!(literal_source(markdown), r#"> a \<span title\=\"x\"\>b\<\/span\> c"#);
-        assert_eq!(kit_blocks(markdown)[0].to_string(), r#"a <span title="x">b</span> c"#);
+        assert_eq!(
+            literal_source(markdown),
+            r#"> a \<span title\=\"x\"\>b\<\/span\> c"#
+        );
+        assert_eq!(
+            kit_blocks(markdown)[0].to_string(),
+            r#"a <span title="x">b</span> c"#
+        );
     }
 
     /// HTML in headings, table cells and link text is inline HTML too.
@@ -479,7 +572,8 @@ mod tests {
         assert_eq!(block.name(), LITERAL_HTML);
         assert_eq!(block.as_text(), r#"<div align="center"> <b>x</b> y </div>"#);
         let item = &blocks[1].children().expect("a list")[0];
-        let in_item = literal_html(&item.children().expect("a list item")[0]).expect("an HTML block");
+        let in_item =
+            literal_html(&item.children().expect("a list item")[0]).expect("an HTML block");
         assert_eq!(in_item.as_text(), "<p> z </p>");
         assert!(literal_html(&kit_blocks("text")[0]).is_none());
     }
@@ -487,7 +581,13 @@ mod tests {
     /// The text of each HTML block, as [`LiteralHtml`] shows it, among the blocks GPUI Kit
     /// parses; the text of any other block.
     fn block_texts(blocks: &[Node]) -> Vec<String> {
-        blocks.iter().map(|block| literal_html(block).map_or_else(|| block.to_string(), |html| html.as_text().to_owned())).collect()
+        blocks
+            .iter()
+            .map(|block| {
+                literal_html(block)
+                    .map_or_else(|| block.to_string(), |html| html.as_text().to_owned())
+            })
+            .collect()
     }
 
     /// HTML blocks side by side, on lines of their own or between blank lines, are one line of
@@ -498,11 +598,14 @@ mod tests {
         let markdown = "<p align=\"center\">\n  <img src=\"logo.png\">\n</p>\n\n<h1 align=\"center\">Tree</h1>\n\n\
                         <!-- note -->\n<!-- more -->\nText *after*.\n\n<div>x</div>";
         let blocks = kit_blocks(markdown);
-        assert_eq!(block_texts(&blocks), [
-            r#"<p align="center"> <img src="logo.png"> </p> <h1 align="center">Tree</h1> <!-- note --> <!-- more -->"#,
-            "Text after.",
-            "<div>x</div>",
-        ]);
+        assert_eq!(
+            block_texts(&blocks),
+            [
+                r#"<p align="center"> <img src="logo.png"> </p> <h1 align="center">Tree</h1> <!-- note --> <!-- more -->"#,
+                "Text after.",
+                "<div>x</div>",
+            ]
+        );
         // A run that starts with a tag alone on its line (which cannot interrupt a paragraph)
         // and ends the document.
         let blocks = kit_blocks("<a href=\"x\">\n\n<b>\nbold\n</b>");
@@ -512,22 +615,43 @@ mod tests {
     /// In a quote or a list item, the run is joined within it; the item goes on after it.
     #[test]
     fn html_blocks_side_by_side_in_a_quote_or_list_item_are_one_line() {
-        let blocks = kit_blocks("> <p>a</p>\n>\n> <p>\n> b\n> </p>\n\n- <p>c</p>\n\n  <p>d</p>\n\n  after\n- <p>e</p>");
-        assert_eq!(block_texts(blocks[0].children().expect("a quote")), ["<p>a</p> <p> b </p>"]);
+        let blocks = kit_blocks(
+            "> <p>a</p>\n>\n> <p>\n> b\n> </p>\n\n- <p>c</p>\n\n  <p>d</p>\n\n  after\n- <p>e</p>",
+        );
+        assert_eq!(
+            block_texts(blocks[0].children().expect("a quote")),
+            ["<p>a</p> <p> b </p>"]
+        );
         let items = blocks[1].children().expect("a list");
-        assert_eq!(block_texts(items[0].children().expect("an item")), ["<p>c</p> <p>d</p>", "after"]);
-        assert_eq!(block_texts(items[1].children().expect("an item")), ["<p>e</p>"]);
+        assert_eq!(
+            block_texts(items[0].children().expect("an item")),
+            ["<p>c</p> <p>d</p>", "after"]
+        );
+        assert_eq!(
+            block_texts(items[1].children().expect("an item")),
+            ["<p>e</p>"]
+        );
     }
 
     /// react-markdown has no math: a `$$` block is a paragraph, Markdown inside it included.
     #[test]
     fn a_math_block_is_a_paragraph() {
         let markdown = "$$\nx^2 + \\{y\\} *z*\n$$";
-        assert_eq!(literal_source(markdown), "\\$\\$\nx^2 + \\{y\\} *z*\n\\$\\$");
+        assert_eq!(
+            literal_source(markdown),
+            "\\$\\$\nx^2 + \\{y\\} *z*\n\\$\\$"
+        );
         let blocks = kit_blocks(markdown);
         assert_eq!(blocks.len(), 1);
-        let Node::Paragraph(paragraph) = &blocks[0] else { panic!("a paragraph, not {:?}", blocks[0]) };
-        assert!(paragraph.children.iter().any(|child| matches!(child, Node::Emphasis(_))));
+        let Node::Paragraph(paragraph) = &blocks[0] else {
+            panic!("a paragraph, not {:?}", blocks[0])
+        };
+        assert!(
+            paragraph
+                .children
+                .iter()
+                .any(|child| matches!(child, Node::Emphasis(_)))
+        );
         assert!(!has_html_or_math(&blocks[0]));
         assert_eq!(blocks[0].to_string(), "$$\nx^2 + {y} z\n$$");
     }
@@ -537,33 +661,53 @@ mod tests {
     #[test]
     fn dollars_are_text() {
         let markdown = r"Inline $a$, $5 and $10, a\$b and \\$c.";
-        assert_eq!(literal_source(markdown), r"Inline \$a\$, \$5 and \$10, a\$b and \\\$c.");
+        assert_eq!(
+            literal_source(markdown),
+            r"Inline \$a\$, \$5 and \$10, a\$b and \\\$c."
+        );
         let blocks = kit_blocks(markdown);
         assert!(!has_html_or_math(&blocks[0]));
-        assert_eq!(blocks[0].to_string(), r"Inline $a$, $5 and $10, a$b and \$c.");
+        assert_eq!(
+            blocks[0].to_string(),
+            r"Inline $a$, $5 and $10, a$b and \$c."
+        );
     }
 
     /// Code, code blocks, autolinks and `[text]` references take no escapes: what is in them
     /// stays as written.
     #[test]
     fn code_autolinks_and_reference_text_stay_as_written() {
-        let markdown =
-            "`$x$ <b>`\n\n```\n$$\n<b>\n```\n\n<https://e.com/$q$> https://e.com/$r\n\n[a $x$] [b $y$][]\n\n[a $x$]: u\n[b $y$]: v";
+        let markdown = "`$x$ <b>`\n\n```\n$$\n<b>\n```\n\n<https://e.com/$q$> https://e.com/$r\n\n[a $x$] [b $y$][]\n\n[a $x$]: u\n[b $y$]: v";
         assert_eq!(literal_source(markdown), markdown);
-        assert_eq!(literal_source("[a $x$][r]\n\n[r]: u"), "[a \\$x\\$][r]\n\n[r]: u");
+        assert_eq!(
+            literal_source("[a $x$][r]\n\n[r]: u"),
+            "[a \\$x\\$][r]\n\n[r]: u"
+        );
     }
 
     /// An image's text keeps its dollars; its URL and title are unchanged by the escapes.
     #[test]
     fn an_images_dollars_are_text() {
         let blocks = kit_blocks(r#"![a $x$](u/$y$ "t $z$")"#);
-        let Node::Image(image) = &blocks[0].children().expect("a paragraph")[0] else { panic!("an image") };
-        assert_eq!((image.alt.as_str(), image.url.as_str(), image.title.as_deref()), ("a $x$", "u/$y$", Some("t $z$")));
+        let Node::Image(image) = &blocks[0].children().expect("a paragraph")[0] else {
+            panic!("an image")
+        };
+        assert_eq!(
+            (
+                image.alt.as_str(),
+                image.url.as_str(),
+                image.title.as_deref()
+            ),
+            ("a $x$", "u/$y$", Some("t $z$"))
+        );
     }
 
     #[test]
     fn markdown_without_tags_or_dollars_is_as_written() {
-        assert_eq!(literal_source("# Hi *there*\n\n- [x] done"), "# Hi *there*\n\n- [x] done");
+        assert_eq!(
+            literal_source("# Hi *there*\n\n- [x] done"),
+            "# Hi *there*\n\n- [x] done"
+        );
     }
 
     /// No image loads (Electron's CSP; react-markdown empties `data:` URLs): each is a broken
@@ -584,7 +728,10 @@ mod tests {
             })
             .collect();
         let alt = |text: &str| Broken::Alt(text.to_owned().into());
-        assert_eq!(broken, [alt("logo"), alt("rel"), alt("d"), Broken::NoAlt, alt("ref")]);
+        assert_eq!(
+            broken,
+            [alt("logo"), alt("rel"), alt("d"), Broken::NoAlt, alt("ref")]
+        );
         assert!(broken_image(&kit_blocks("text")[0]).is_none());
     }
 
@@ -597,12 +744,18 @@ mod tests {
             let blocks = kit_blocks(markdown);
             let image = &blocks[0].children().expect("a paragraph")[0];
             let node = broken_image(image).expect("an image");
-            (node.data::<Broken>().expect("what to draw").clone(), node.as_text().to_owned())
+            (
+                node.data::<Broken>().expect("what to draw").clone(),
+                node.as_text().to_owned(),
+            )
         };
         let alt = |text: &str| (Broken::Alt(text.to_owned().into()), text.to_owned());
         assert_eq!(broken("![two\nlines](u)"), alt("two lines"));
         assert_eq!(broken("![two\r\nlines](u)"), alt("two lines"));
-        assert_eq!(broken("![two\r\n  lines\rand\t three](u)"), alt("two lines and three"));
+        assert_eq!(
+            broken("![two\r\n  lines\rand\t three](u)"),
+            alt("two lines and three")
+        );
         assert_eq!(broken("![two\r\nlines][r]\n\n[r]: u"), alt("two lines"));
         assert_eq!(broken("![two\nlines]\n\n[two lines]: u"), alt("two lines"));
         assert_eq!(broken("![ ](u)"), alt(""));
@@ -616,7 +769,14 @@ mod tests {
     impl Render for Host {
         fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             let scroll = ScrollHandle::new();
-            div().w(px(600.)).h(px(600.)).child(preview("md-test".into(), self.text.clone(), &scroll, None, window, cx))
+            div().w(px(600.)).h(px(600.)).child(preview(
+                "md-test".into(),
+                self.text.clone(),
+                &scroll,
+                None,
+                window,
+                cx,
+            ))
         }
     }
 
@@ -632,13 +792,17 @@ mod tests {
             gpui_kit::init(cx);
             crate::theme::install(cx);
         });
-        let (host, cx) = cx.add_window_view(|_, _| Host { text: "plain".into() });
+        let (host, cx) = cx.add_window_view(|_, _| Host {
+            text: "plain".into(),
+        });
         draw(cx);
         assert!(cx.debug_bounds(LITERAL_HTML).is_none());
         assert!(cx.debug_bounds(BROKEN_IMAGE).is_none());
         host.update_in(cx, |host, _, cx| {
             // An `alt` over lines must not reach text shaping with its line ending.
-            host.text = "<div>block</div>\n\nAn ![an\r\nimage](https://e.com/x.png) and ![](y.png) here.".into();
+            host.text =
+                "<div>block</div>\n\nAn ![an\r\nimage](https://e.com/x.png) and ![](y.png) here."
+                    .into();
             cx.notify();
         });
         draw(cx);

@@ -3,7 +3,8 @@
 //! what makes one invalid. Free of GPUI; `instance_list` renders them.
 
 use treeterm_core::settings::{
-    AgentChoice, AiHarnessInstance, BrowserInstance, CustomRunnerInstance, Extra, TerminalInstance, WebAppInstance,
+    AgentChoice, AiHarnessInstance, BrowserInstance, CustomRunnerInstance, Extra, TerminalInstance,
+    WebAppInstance,
 };
 use treeterm_model::apps::parse_local_url;
 
@@ -81,7 +82,10 @@ pub fn fit_icon(old: &str, new: &str, caret: usize) -> (String, usize) {
         }
         kept += character.len_utf8();
     }
-    (format!("{head}{}{tail}", &inserted[..kept]), head.len() + kept)
+    (
+        format!("{head}{}{tail}", &inserted[..kept]),
+        head.len() + kept,
+    )
 }
 
 fn utf16_len(text: &str) -> usize {
@@ -90,12 +94,21 @@ fn utf16_len(text: &str) -> usize {
 
 /// The bytes `a` and `b` start with in common, in whole characters.
 fn common_prefix(a: &str, b: &str) -> usize {
-    a.chars().zip(b.chars()).take_while(|(x, y)| x == y).map(|(x, _)| x.len_utf8()).sum()
+    a.chars()
+        .zip(b.chars())
+        .take_while(|(x, y)| x == y)
+        .map(|(x, _)| x.len_utf8())
+        .sum()
 }
 
 /// The bytes `a` and `b` end with in common, in whole characters.
 fn common_suffix(a: &str, b: &str) -> usize {
-    a.chars().rev().zip(b.chars().rev()).take_while(|(x, y)| x == y).map(|(x, _)| x.len_utf8()).sum()
+    a.chars()
+        .rev()
+        .zip(b.chars().rev())
+        .take_while(|(x, y)| x == y)
+        .map(|(x, _)| x.len_utf8())
+        .sum()
 }
 
 /// A name and the command it runs.
@@ -227,7 +240,11 @@ impl InstanceForm for AiHarnessInstance {
     const OUTRO: &'static str = "Default profiles open automatically in new workspaces. \
         Sandbox settings restrict file and network access. Claude Code and Codex are given TreeTerm's tools \
         (forking a workspace, prompting its agent), and begin a forked workspace with its prompt.";
-    const FIELDS: &'static [HarnessField] = &[HarnessField::Name, HarnessField::Command, HarnessField::BackgroundColor];
+    const FIELDS: &'static [HarnessField] = &[
+        HarnessField::Name,
+        HarnessField::Command,
+        HarnessField::BackgroundColor,
+    ];
     const TOGGLES: &'static [HarnessToggle] = &[
         HarnessToggle::IsDefault,
         HarnessToggle::EnableSandbox,
@@ -321,7 +338,9 @@ impl InstanceForm for AiHarnessInstance {
 
     fn toggle_enabled(&self, toggle: HarnessToggle, sandbox: SandboxSupport) -> bool {
         match toggle {
-            HarnessToggle::IsDefault | HarnessToggle::DisableScrollbar | HarnessToggle::KeepOnExit => true,
+            HarnessToggle::IsDefault
+            | HarnessToggle::DisableScrollbar
+            | HarnessToggle::KeepOnExit => true,
             HarnessToggle::EnableSandbox => sandbox.is_available(),
             HarnessToggle::AllowNetwork => sandbox.is_available() && self.enable_sandbox,
         }
@@ -636,7 +655,12 @@ mod tests {
         for toggle in T::TOGGLES {
             let before = instance.toggle(*toggle);
             *instance.toggle_mut(*toggle) = !before;
-            assert_eq!(instance.toggle(*toggle), !before, "{}", T::toggle_label(*toggle));
+            assert_eq!(
+                instance.toggle(*toggle),
+                !before,
+                "{}",
+                T::toggle_label(*toggle)
+            );
         }
     }
 
@@ -652,14 +676,20 @@ mod tests {
     #[test]
     fn added_instances_match_electron() {
         let harness = AiHarnessInstance::added("ai-1".into());
-        assert_eq!((harness.name.as_str(), harness.icon.as_str()), ("New AI Tool", "🤖"));
+        assert_eq!(
+            (harness.name.as_str(), harness.icon.as_str()),
+            ("New AI Tool", "🤖")
+        );
         assert!(harness.allow_network && !harness.enable_sandbox && !harness.keep_on_exit);
         assert_eq!(harness.background_color, "#1a1a1a");
         let web_app = WebAppInstance::added("webapp-1".into());
         assert_eq!(web_app.command, "npm run dev -- -p $PORT");
         assert!(web_app.keep_on_exit);
         assert_eq!(TerminalInstance::added("term-1".into()).icon, ">");
-        assert_eq!(CustomRunnerInstance::added("runner-1".into()).name, "New Runner");
+        assert_eq!(
+            CustomRunnerInstance::added("runner-1".into()).name,
+            "New Runner"
+        );
         assert_eq!(BrowserInstance::added("browser-1".into()).problem(), None);
     }
 
@@ -670,8 +700,19 @@ mod tests {
         *harness.agent_mut().unwrap() = AgentChoice::Codex;
         assert_eq!(harness.agent, AgentChoice::Codex);
         assert_eq!(TerminalInstance::added("t".into()).agent_mut(), None);
-        for choice in [AgentChoice::Auto, AgentChoice::Claude, AgentChoice::Codex, AgentChoice::Other] {
-            assert_eq!(AGENTS.iter().filter(|(offered, _)| *offered == choice).count(), 1);
+        for choice in [
+            AgentChoice::Auto,
+            AgentChoice::Claude,
+            AgentChoice::Codex,
+            AgentChoice::Other,
+        ] {
+            assert_eq!(
+                AGENTS
+                    .iter()
+                    .filter(|(offered, _)| *offered == choice)
+                    .count(),
+                1
+            );
         }
     }
 
@@ -687,8 +728,12 @@ mod tests {
         assert!(harness.toggle_enabled(HarnessToggle::AllowNetwork, available));
         assert!(!harness.toggle_enabled(HarnessToggle::AllowNetwork, missing));
         assert!(harness.toggle_enabled(HarnessToggle::KeepOnExit, missing));
-        assert!(TerminalInstance::added("t".into()).toggle_enabled(DefaultToggle::IsDefault, missing));
-        assert!(WebAppInstance::added("w".into()).toggle_enabled(WebAppToggle::KeepOnExit, missing));
+        assert!(
+            TerminalInstance::added("t".into()).toggle_enabled(DefaultToggle::IsDefault, missing)
+        );
+        assert!(
+            WebAppInstance::added("w".into()).toggle_enabled(WebAppToggle::KeepOnExit, missing)
+        );
     }
 
     #[test]
@@ -716,7 +761,12 @@ mod tests {
             "http://evil.com\\@localhost/",
         ] {
             browser.url = url.into();
-            assert_eq!(browser.problem(), Some(format!("URL must be http(s)://localhost or 127.0.0.1: {url}")));
+            assert_eq!(
+                browser.problem(),
+                Some(format!(
+                    "URL must be http(s)://localhost or 127.0.0.1: {url}"
+                ))
+            );
         }
         for kind_without_problems in [
             TerminalInstance::added("t".into()).problem(),

@@ -26,7 +26,10 @@ pub(crate) struct Blame {
 }
 
 impl Blame {
-    fn line_commits(&self, file_path: &str) -> LocalBoxFuture<'static, Result<Vec<String>, GitError>> {
+    fn line_commits(
+        &self,
+        file_path: &str,
+    ) -> LocalBoxFuture<'static, Result<Vec<String>, GitError>> {
         let (git, path, file_path) = (self.git.clone(), self.path.clone(), file_path.to_owned());
         async move { git.get_line_commits(&path, &file_path).await }.boxed_local()
     }
@@ -41,24 +44,38 @@ pub(crate) struct Now<'a> {
 
 impl<'a> Now<'a> {
     pub fn new(workspace: Entity<WorkspaceStore>, cx: &'a mut App, blame: Blame) -> Self {
-        Self { workspace, cx: RefCell::new(cx), blame }
+        Self {
+            workspace,
+            cx: RefCell::new(cx),
+            blame,
+        }
     }
 }
 
 impl WorkspaceMetadata for Now<'_> {
     fn metadata_value(&self, key: &str) -> Option<String> {
-        self.workspace.read(&self.cx.borrow()).file().metadata.get(key).cloned()
+        self.workspace
+            .read(&self.cx.borrow())
+            .file()
+            .metadata
+            .get(key)
+            .cloned()
     }
 
     fn update_metadata(&self, key: &str, value: String, reason: &str) {
         tracing::debug!(%key, %reason, "review metadata");
         let mut cx = self.cx.borrow_mut();
-        self.workspace.update(&mut **cx, |workspace, cx| workspace.update_metadata(key, &value, cx));
+        self.workspace.update(&mut **cx, |workspace, cx| {
+            workspace.update_metadata(key, &value, cx)
+        });
     }
 }
 
 impl ReviewCommentDeps for Now<'_> {
-    fn get_line_commits(&self, file_path: &str) -> LocalBoxFuture<'static, Result<Vec<String>, GitError>> {
+    fn get_line_commits(
+        &self,
+        file_path: &str,
+    ) -> LocalBoxFuture<'static, Result<Vec<String>, GitError>> {
         self.blame.line_commits(file_path)
     }
 }
@@ -72,13 +89,19 @@ pub(crate) struct Later {
 
 impl Later {
     pub fn new(workspace: WeakEntity<WorkspaceStore>, cx: AsyncApp, blame: Blame) -> Self {
-        Self { workspace, cx, blame }
+        Self {
+            workspace,
+            cx,
+            blame,
+        }
     }
 }
 
 impl WorkspaceMetadata for Later {
     fn metadata_value(&self, key: &str) -> Option<String> {
-        match self.workspace.read_with(&self.cx, |workspace, _| workspace.file().metadata.get(key).cloned()) {
+        match self.workspace.read_with(&self.cx, |workspace, _| {
+            workspace.file().metadata.get(key).cloned()
+        }) {
             Ok(value) => value,
             // The workspace left the session: the review tab is going with it.
             Err(error) => {
@@ -93,7 +116,9 @@ impl WorkspaceMetadata for Later {
         let mut cx = self.cx.clone();
         if self
             .workspace
-            .update(&mut cx, |workspace, cx| workspace.update_metadata(key, &value, cx))
+            .update(&mut cx, |workspace, cx| {
+                workspace.update_metadata(key, &value, cx)
+            })
             .is_err()
         {
             tracing::warn!(%key, %reason, "workspace closed before review metadata was written");
@@ -102,7 +127,10 @@ impl WorkspaceMetadata for Later {
 }
 
 impl ReviewCommentDeps for Later {
-    fn get_line_commits(&self, file_path: &str) -> LocalBoxFuture<'static, Result<Vec<String>, GitError>> {
+    fn get_line_commits(
+        &self,
+        file_path: &str,
+    ) -> LocalBoxFuture<'static, Result<Vec<String>, GitError>> {
         self.blame.line_commits(file_path)
     }
 }

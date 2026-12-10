@@ -7,8 +7,8 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Along as _, App, Axis, Bounds, ClickEvent, Div, ElementId, FocusHandle, Hsla, KeyBinding, KeyboardButton, KeyboardClickEvent,
-    NoAction, Pixels, Point, Stateful, Window, div, px, rgb,
+    Along as _, App, Axis, Bounds, ClickEvent, Div, ElementId, FocusHandle, Hsla, KeyBinding,
+    KeyboardButton, KeyboardClickEvent, NoAction, Pixels, Point, Stateful, Window, div, px, rgb,
 };
 
 use crate::theme::colors;
@@ -25,7 +25,13 @@ pub fn icon(name: IconName, size: f32, color: impl Into<Hsla>) -> Icon {
 
 /// A 24×24 square, rounded 4px, its content centred: a square button's box.
 fn square() -> Div {
-    div().size(px(24.)).flex_shrink_0().flex().items_center().justify_center().rounded(px(4.))
+    div()
+        .size(px(24.))
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(4.))
 }
 
 /// A 24×24 square button body, rounded 4px; callers add colours and the hover style
@@ -38,14 +44,18 @@ fn square_button(id: impl Into<ElementId>) -> Stateful<Div> {
 pub fn icon_button(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
     let c = colors(cx);
     let hover = c.bg_hover;
-    square_button(id).text_color(c.text_primary).hover(move |d| d.bg(hover))
+    square_button(id)
+        .text_color(c.text_primary)
+        .hover(move |d| d.bg(hover))
 }
 
 /// `.tree-item-action`: as [`icon_button`], secondary until hovered.
 pub fn item_action(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
     let c = colors(cx);
     let (hover, primary) = (c.bg_hover, c.text_primary);
-    square_button(id).text_color(c.text_secondary).hover(move |d| d.bg(hover).text_color(primary))
+    square_button(id)
+        .text_color(c.text_secondary)
+        .hover(move |d| d.bg(hover).text_color(primary))
 }
 
 /// [`item_action`] on a row that takes no pointer events (`pointer-events: none`): the same
@@ -118,7 +128,12 @@ pub fn toggle_owned(
     label: impl Into<gpui_kit::SharedString>,
     on_click: impl Fn(bool, &mut Window, &mut App) + 'static,
 ) -> StatusToggle {
-    StatusToggle { id: id.into(), on, label: label.into(), on_click: Box::new(on_click) }
+    StatusToggle {
+        id: id.into(),
+        on,
+        label: label.into(),
+        on_click: Box::new(on_click),
+    }
 }
 
 /// What a [`StatusToggle`] does when clicked, given the state it switches to.
@@ -144,7 +159,12 @@ const TOGGLE_ON: u32 = 0x0dbc79;
 fn toggle_at(on_ness: f32) -> (gpui_kit::Rgba, f32) {
     let (off, on) = (rgb(TOGGLE_OFF), rgb(TOGGLE_ON));
     let mix = |from: f32, to: f32| from * (1. - on_ness) + to * on_ness;
-    let track = gpui_kit::Rgba { r: mix(off.r, on.r), g: mix(off.g, on.g), b: mix(off.b, on.b), a: mix(off.a, on.a) };
+    let track = gpui_kit::Rgba {
+        r: mix(off.r, on.r),
+        g: mix(off.g, on.g),
+        b: mix(off.b, on.b),
+        a: mix(off.a, on.a),
+    };
     (track, 2. + 14. * on_ness)
 }
 
@@ -167,16 +187,22 @@ impl RenderOnce for StatusToggle {
             .text_size(px(SMALL))
             .text_color(rgb(0x999999))
             .child(
-                div().relative().w(px(28.)).h(px(14.)).rounded(px(7.)).bg(track).child(
-                    div()
-                        .debug_selector(move || format!("{knob}-knob"))
-                        .absolute()
-                        .top(px(2.))
-                        .left(px(knob_left))
-                        .size(px(10.))
-                        .rounded_full()
-                        .bg(rgb(0xcccccc)),
-                ),
+                div()
+                    .relative()
+                    .w(px(28.))
+                    .h(px(14.))
+                    .rounded(px(7.))
+                    .bg(track)
+                    .child(
+                        div()
+                            .debug_selector(move || format!("{knob}-knob"))
+                            .absolute()
+                            .top(px(2.))
+                            .left(px(knob_left))
+                            .size(px(10.))
+                            .rounded_full()
+                            .bg(rgb(0xcccccc)),
+                    ),
             )
             .child(div().whitespace_nowrap().child(self.label))
             .on_click(move |_: &ClickEvent, window, cx| on_click(!on, window, cx))
@@ -192,7 +218,10 @@ pub struct Trigger {
 
 impl Trigger {
     pub fn new(inner: Stateful<Div>) -> Self {
-        Self { inner, selected: false }
+        Self {
+            inner,
+            selected: false,
+        }
     }
 }
 
@@ -230,18 +259,30 @@ impl IntoElement for Trigger {
 }
 
 /// A two-line menu item (`.abandon-menu-item`: 13px label, 11px secondary hint).
-pub fn menu_item_with_hint(label: &'static str, hint: &'static str) -> gpui_kit::component::menu::PopupMenuItem {
+pub fn menu_item_with_hint(
+    label: &'static str,
+    hint: &'static str,
+) -> gpui_kit::component::menu::PopupMenuItem {
     gpui_kit::component::menu::PopupMenuItem::element(move |_, cx| {
         gpui_kit::component::v_flex()
             .py(px(2.))
             .child(div().text_size(px(BODY)).child(label))
-            .child(div().mt(px(2.)).text_size(px(SMALL)).text_color(colors(cx).text_secondary).child(hint))
+            .child(
+                div()
+                    .mt(px(2.))
+                    .text_size(px(SMALL))
+                    .text_color(colors(cx).text_secondary)
+                    .child(hint),
+            )
     })
 }
 
 /// The `.activity-*` colour of `state`; idle has none and keeps `current`, the colour of the
 /// text around it.
-pub fn activity_color(state: treeterm_model::workspace_store::ActivityState, current: impl Into<Hsla>) -> Hsla {
+pub fn activity_color(
+    state: treeterm_model::workspace_store::ActivityState,
+    current: impl Into<Hsla>,
+) -> Hsla {
     use treeterm_model::workspace_store::ActivityState;
     match state {
         ActivityState::Idle => current.into(),
@@ -279,7 +320,9 @@ pub fn activity_glyph(
             );
         }
         ActivityState::UserInputRequired => "▶",
-        ActivityState::PermissionRequest | ActivityState::SafePermissionRequested | ActivityState::Error => "●",
+        ActivityState::PermissionRequest
+        | ActivityState::SafePermissionRequested
+        | ActivityState::Error => "●",
         ActivityState::Completed => "✓",
         ActivityState::ApplicationError => "✗",
     };
@@ -302,26 +345,42 @@ pub fn attention_flash(
     radius: f32,
 ) -> Div {
     let color = activity_color(state, gpui_kit::transparent_black());
-    div().absolute().inset_0().rounded(px(radius)).bg(color.opacity(opacity))
+    div()
+        .absolute()
+        .inset_0()
+        .rounded(px(radius))
+        .bg(color.opacity(opacity))
 }
 
 /// `.workspace-unread-marker`: the accent "●" after a tree or favourite row's name while it
 /// has unread activity. Where it takes the pointer, its tooltip is [`unread_hint`].
 pub fn unread_marker(id: impl Into<ElementId>, accent: impl Into<Hsla>) -> Stateful<Div> {
-    div().id(id).mx(px(4.)).flex_shrink_0().text_size(px(10.)).text_color(accent.into()).child("●")
+    div()
+        .id(id)
+        .mx(px(4.))
+        .flex_shrink_0()
+        .text_size(px(10.))
+        .text_color(accent.into())
+        .child("●")
 }
 
 /// The unread marker's `title`: how to clear it.
 pub fn unread_hint(window: &mut Window, cx: &mut App) -> gpui_kit::AnyView {
-    gpui_kit::component::tooltip::Tooltip::new("New activity — open workspace to mark as read").build(window, cx)
+    gpui_kit::component::tooltip::Tooltip::new("New activity — open workspace to mark as read")
+        .build(window, cx)
 }
 
 /// An element's `title`: its text on hover, wrapped at 400px as the system draws a long one.
-pub fn title_tooltip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView + 'static {
+pub fn title_tooltip(
+    text: impl Into<SharedString>,
+) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView + 'static {
     let text = text.into();
     move |window, cx| {
         let text = text.clone();
-        gpui_kit::component::tooltip::Tooltip::element(move |_, _| div().max_w(px(400.)).child(text.clone())).build(window, cx)
+        gpui_kit::component::tooltip::Tooltip::element(move |_, _| {
+            div().max_w(px(400.)).child(text.clone())
+        })
+        .build(window, cx)
     }
 }
 
@@ -350,14 +409,28 @@ impl ReadingOrder {
     pub fn text(&mut self, id: impl Into<ElementId>, text: impl Into<SharedString>) -> PlainText {
         self.0 += 1;
         let text = text.into();
-        PlainText { id: id.into(), laid_out: gpui_kit::StyledText::new(text.clone()), text, order: self.0 }
+        PlainText {
+            id: id.into(),
+            laid_out: gpui_kit::StyledText::new(text.clone()),
+            text,
+            order: self.0,
+        }
     }
 
     /// One line of text to be cut short by its parent's `truncate()` (see [`EllipsizedText`]).
-    pub fn ellipsized(&mut self, id: impl Into<ElementId>, text: impl Into<SharedString>) -> EllipsizedText {
+    pub fn ellipsized(
+        &mut self,
+        id: impl Into<ElementId>,
+        text: impl Into<SharedString>,
+    ) -> EllipsizedText {
         self.0 += 1;
         let text = text.into();
-        EllipsizedText { id: id.into(), shown: gpui_kit::StyledText::new(text.clone()), text, order: self.0 }
+        EllipsizedText {
+            id: id.into(),
+            shown: gpui_kit::StyledText::new(text.clone()),
+            text,
+            order: self.0,
+        }
     }
 }
 
@@ -371,7 +444,12 @@ pub struct RunState {
 
 impl RunState {
     /// The state of the run `global_id` showing `text`, kept from the frame before.
-    fn kept(global_id: Option<&gpui_kit::GlobalElementId>, text: SharedString, window: &mut Window, cx: &mut App) -> Self {
+    fn kept(
+        global_id: Option<&gpui_kit::GlobalElementId>,
+        text: SharedString,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self {
         window.with_element_state(global_id.expect("a run of text has an id"), |kept, _| {
             let state = kept.unwrap_or_else(|| {
                 let copied = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
@@ -386,7 +464,13 @@ impl RunState {
 
     /// Takes part in the window's selection with the run's `bounds`, `order`th in reading
     /// order.
-    fn register(&self, bounds: Bounds<Pixels>, order: u64, window: &mut Window, cx: &mut App) -> gpui_kit::Hitbox {
+    fn register(
+        &self,
+        bounds: Bounds<Pixels>,
+        order: u64,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> gpui_kit::Hitbox {
         use gpui_kit::base::TextSelectionRegistration;
         let hitbox = window.insert_hitbox(bounds, gpui_kit::HitboxBehavior::Normal);
         let registration = TextSelectionRegistration::new(hitbox.clone(), bounds)
@@ -407,27 +491,50 @@ impl RunState {
         order: u64,
         cx: &mut App,
     ) -> Option<Range<usize>> {
-        let run = gpui_kit::base::TextSelectionRun::new(text, layout.clone(), bounds).with_document_order(order);
-        self.handle.update_runs(&[run], cx).ranges().first().cloned().flatten()
+        let run = gpui_kit::base::TextSelectionRun::new(text, layout.clone(), bounds)
+            .with_document_order(order);
+        self.handle
+            .update_runs(&[run], cx)
+            .ranges()
+            .first()
+            .cloned()
+            .flatten()
     }
 }
 
 /// Fills the selection of `range` of the text laid out in `layout`, as GPUI Kit's
 /// `SelectableText` does: from its start to its end, the rows between them whole.
-fn paint_selection(layout: &gpui_kit::TextLayout, range: Range<usize>, window: &mut Window, cx: &App) {
+fn paint_selection(
+    layout: &gpui_kit::TextLayout,
+    range: Range<usize>,
+    window: &mut Window,
+    cx: &App,
+) {
     use gpui_kit::point;
-    let (Some(start), Some(end)) = (layout.position_for_index(range.start), layout.position_for_index(range.end)) else {
+    let (Some(start), Some(end)) = (
+        layout.position_for_index(range.start),
+        layout.position_for_index(range.end),
+    ) else {
         return;
     };
     let (bounds, line) = (layout.bounds(), layout.line_height());
     let quads = if start.y == end.y {
         vec![Bounds::from_corners(start, point(end.x, end.y + line))]
     } else {
-        let mut quads = vec![Bounds::from_corners(start, point(bounds.right(), start.y + line))];
+        let mut quads = vec![Bounds::from_corners(
+            start,
+            point(bounds.right(), start.y + line),
+        )];
         if end.y > start.y + line {
-            quads.push(Bounds::from_corners(point(bounds.left(), start.y + line), point(bounds.right(), end.y)));
+            quads.push(Bounds::from_corners(
+                point(bounds.left(), start.y + line),
+                point(bounds.right(), end.y),
+            ));
         }
-        quads.push(Bounds::from_corners(point(bounds.left(), end.y), point(end.x, end.y + line)));
+        quads.push(Bounds::from_corners(
+            point(bounds.left(), end.y),
+            point(end.x, end.y + line),
+        ));
         quads
     };
     let color = gpui_kit::base::Theme::global(cx).tokens.colors.selection;
@@ -440,8 +547,16 @@ fn paint_selection(layout: &gpui_kit::TextLayout, range: Range<usize>, window: &
 /// not a line break last that lies on the row the selection ends on (`on_end_row`, given the
 /// break's index), as Chromium's selection stops at the end of the line the pointer is on,
 /// however far past it. `None` when that leaves nothing.
-fn stop_at_line_end(text: &str, range: Range<usize>, on_end_row: impl Fn(usize) -> bool) -> Option<Range<usize>> {
-    let end = if text[range.clone()].ends_with('\n') && on_end_row(range.end - 1) { range.end - 1 } else { range.end };
+fn stop_at_line_end(
+    text: &str,
+    range: Range<usize>,
+    on_end_row: impl Fn(usize) -> bool,
+) -> Option<Range<usize>> {
+    let end = if text[range.clone()].ends_with('\n') && on_end_row(range.end - 1) {
+        range.end - 1
+    } else {
+        range.end
+    };
     (range.start < end).then_some(range.start..end)
 }
 
@@ -484,7 +599,9 @@ impl gpui_kit::Element for PlainText {
         cx: &mut App,
     ) -> (gpui_kit::LayoutId, RunState) {
         let state = RunState::kept(global_id, self.text.clone(), window, cx);
-        let (layout_id, ()) = self.laid_out.request_layout(global_id, inspector_id, window, cx);
+        let (layout_id, ()) = self
+            .laid_out
+            .request_layout(global_id, inspector_id, window, cx);
         (layout_id, state)
     }
 
@@ -497,7 +614,8 @@ impl gpui_kit::Element for PlainText {
         window: &mut Window,
         cx: &mut App,
     ) -> gpui_kit::Hitbox {
-        self.laid_out.prepaint(global_id, inspector_id, bounds, &mut (), window, cx);
+        self.laid_out
+            .prepaint(global_id, inspector_id, bounds, &mut (), window, cx);
         state.register(bounds, self.order, window, cx)
     }
 
@@ -514,18 +632,35 @@ impl gpui_kit::Element for PlainText {
         let layout = self.laid_out.layout().clone();
         let selected = state.selected(self.text.clone(), &layout, bounds, self.order, cx);
         // Where the selection ends: the lower of its two ends.
-        let points = state.handle.snapshot(cx).and_then(|snapshot| snapshot.window_points());
+        let points = state
+            .handle
+            .snapshot(cx)
+            .and_then(|snapshot| snapshot.window_points());
         let end = points.map(|points| points.anchor().y.max(points.cursor().y));
         let line = layout.line_height();
         let selected = selected.zip(end).and_then(|(range, end)| {
-            let on_end_row = |at: usize| layout.position_for_index(at).is_some_and(|at| at.y <= end && end < at.y + line);
+            let on_end_row = |at: usize| {
+                layout
+                    .position_for_index(at)
+                    .is_some_and(|at| at.y <= end && end < at.y + line)
+            };
             stop_at_line_end(&self.text, range, on_end_row)
         });
-        *state.copied.borrow_mut() = selected.clone().map_or_else(String::new, |range| self.text[range].to_owned());
+        *state.copied.borrow_mut() = selected
+            .clone()
+            .map_or_else(String::new, |range| self.text[range].to_owned());
         if let Some(range) = selected {
             paint_selection(&layout, range, window, cx);
         }
-        self.laid_out.paint(global_id, inspector_id, bounds, &mut (), &mut (), window, cx);
+        self.laid_out.paint(
+            global_id,
+            inspector_id,
+            bounds,
+            &mut (),
+            &mut (),
+            window,
+            cx,
+        );
     }
 }
 
@@ -536,8 +671,16 @@ const ELLIPSIS: &str = "…";
 /// a start of it and the [`ELLIPSIS`] standing for the rest, which a selection taking in the
 /// ellipsis copies too, as Chromium's does.
 fn ellipsized_copy(text: &str, shown: &str, range: Range<usize>) -> String {
-    let kept = if shown == text { text.len() } else { shown.len() - ELLIPSIS.len() };
-    let end = if range.end > kept { text.len() } else { range.end };
+    let kept = if shown == text {
+        text.len()
+    } else {
+        shown.len() - ELLIPSIS.len()
+    };
+    let end = if range.end > kept {
+        text.len()
+    } else {
+        range.end
+    };
     text[range.start.min(kept)..end].to_owned()
 }
 
@@ -582,7 +725,9 @@ impl gpui_kit::Element for EllipsizedText {
         cx: &mut App,
     ) -> (gpui_kit::LayoutId, RunState) {
         let state = RunState::kept(global_id, self.text.clone(), window, cx);
-        let (layout_id, ()) = self.shown.request_layout(global_id, inspector_id, window, cx);
+        let (layout_id, ()) = self
+            .shown
+            .request_layout(global_id, inspector_id, window, cx);
         (layout_id, state)
     }
 
@@ -595,7 +740,8 @@ impl gpui_kit::Element for EllipsizedText {
         window: &mut Window,
         cx: &mut App,
     ) -> gpui_kit::Hitbox {
-        self.shown.prepaint(global_id, inspector_id, bounds, &mut (), window, cx);
+        self.shown
+            .prepaint(global_id, inspector_id, bounds, &mut (), window, cx);
         state.register(bounds, self.order, window, cx)
     }
 
@@ -612,12 +758,22 @@ impl gpui_kit::Element for EllipsizedText {
         let layout = self.shown.layout().clone();
         let shown = SharedString::from(layout.text());
         let selected = state.selected(shown.clone(), &layout, bounds, self.order, cx);
-        let copied = selected.clone().map_or_else(String::new, |range| ellipsized_copy(&self.text, &shown, range));
+        let copied = selected.clone().map_or_else(String::new, |range| {
+            ellipsized_copy(&self.text, &shown, range)
+        });
         *state.copied.borrow_mut() = copied;
         if let Some(range) = selected {
             paint_selection(&layout, range, window, cx);
         }
-        self.shown.paint(global_id, inspector_id, bounds, &mut (), &mut (), window, cx);
+        self.shown.paint(
+            global_id,
+            inspector_id,
+            bounds,
+            &mut (),
+            &mut (),
+            window,
+            cx,
+        );
     }
 }
 
@@ -630,7 +786,10 @@ pub struct RemScope {
 
 impl RemScope {
     pub fn new(rem: Pixels, child: impl IntoElement) -> Self {
-        Self { rem, child: child.into_any_element() }
+        Self {
+            rem,
+            child: child.into_any_element(),
+        }
     }
 }
 
@@ -662,7 +821,8 @@ impl gpui_kit::Element for RemScope {
         cx: &mut App,
     ) -> (gpui_kit::LayoutId, ()) {
         let child = &mut self.child;
-        let layout = window.with_rem_size(Some(self.rem), |window| child.request_layout(window, cx));
+        let layout =
+            window.with_rem_size(Some(self.rem), |window| child.request_layout(window, cx));
         (layout, ())
     }
 
@@ -707,48 +867,59 @@ pub fn attention_saving(color: impl Into<Hsla>) -> gpui_kit::AnyElement {
 
 /// A CSS border spinner (`loading.html`'s `.spinner`): a `size`px ring, 2px wide, in `track`,
 /// its top quarter in `arc`, turning once every 0.8 s at a steady speed.
-pub fn ring_spinner(id: impl Into<ElementId>, size: f32, track: Hsla, arc: Hsla) -> gpui_kit::AnyElement {
+pub fn ring_spinner(
+    id: impl Into<ElementId>,
+    size: f32,
+    track: Hsla,
+    arc: Hsla,
+) -> gpui_kit::AnyElement {
     use gpui_kit::{Animation, AnimationExt as _, PathBuilder, point};
     use std::f32::consts::{FRAC_PI_4, PI, TAU};
     // The middle of the 2px border, where both strokes run. Both are paths: a div's border
     // is painted over its children.
     let radius = size / 2. - 1.;
-    div().size(px(size)).flex_shrink_0().with_animation(
-        id,
-        Animation::new(std::time::Duration::from_millis(800)).repeat(),
-        move |spinner, turn| {
-            spinner.child(
-                gpui_kit::canvas(
-                    |_, _, _| {},
-                    move |bounds, (), window, _| {
-                        // An angle clockwise from the top, as `rotate()` turns.
-                        let center = bounds.center();
-                        let at = |angle: f32| {
-                            point(center.x + px(radius * angle.sin()), center.y - px(radius * angle.cos()))
-                        };
-                        let radii = point(px(radius), px(radius));
-                        let mut paint = |path: PathBuilder, color: Hsla| match path.build() {
-                            Ok(path) => window.paint_path(path, color),
-                            Err(error) => tracing::error!(%error, "cannot draw the spinner"),
-                        };
-                        let mut ring = PathBuilder::stroke(px(2.));
-                        ring.move_to(at(0.));
-                        ring.arc_to(radii, px(0.), false, true, at(PI));
-                        ring.arc_to(radii, px(0.), false, true, at(TAU));
-                        paint(ring, track);
-                        // The top quarter, turned by `turn` of a full circle.
-                        let middle = turn * TAU;
-                        let mut quarter = PathBuilder::stroke(px(2.));
-                        quarter.move_to(at(middle - FRAC_PI_4));
-                        quarter.arc_to(radii, px(0.), false, true, at(middle + FRAC_PI_4));
-                        paint(quarter, arc);
-                    },
+    div()
+        .size(px(size))
+        .flex_shrink_0()
+        .with_animation(
+            id,
+            Animation::new(std::time::Duration::from_millis(800)).repeat(),
+            move |spinner, turn| {
+                spinner.child(
+                    gpui_kit::canvas(
+                        |_, _, _| {},
+                        move |bounds, (), window, _| {
+                            // An angle clockwise from the top, as `rotate()` turns.
+                            let center = bounds.center();
+                            let at = |angle: f32| {
+                                point(
+                                    center.x + px(radius * angle.sin()),
+                                    center.y - px(radius * angle.cos()),
+                                )
+                            };
+                            let radii = point(px(radius), px(radius));
+                            let mut paint = |path: PathBuilder, color: Hsla| match path.build() {
+                                Ok(path) => window.paint_path(path, color),
+                                Err(error) => tracing::error!(%error, "cannot draw the spinner"),
+                            };
+                            let mut ring = PathBuilder::stroke(px(2.));
+                            ring.move_to(at(0.));
+                            ring.arc_to(radii, px(0.), false, true, at(PI));
+                            ring.arc_to(radii, px(0.), false, true, at(TAU));
+                            paint(ring, track);
+                            // The top quarter, turned by `turn` of a full circle.
+                            let middle = turn * TAU;
+                            let mut quarter = PathBuilder::stroke(px(2.));
+                            quarter.move_to(at(middle - FRAC_PI_4));
+                            quarter.arc_to(radii, px(0.), false, true, at(middle + FRAC_PI_4));
+                            paint(quarter, arc);
+                        },
+                    )
+                    .size_full(),
                 )
-                .size_full(),
-            )
-        },
-    )
-    .into_any_element()
+            },
+        )
+        .into_any_element()
 }
 
 // --- dialogs ---
@@ -784,12 +955,20 @@ pub fn dialog_frame(dialog: Dialog, width: f32, cx: &App) -> Dialog {
 /// Dialog content root: GPUI Kit renders dialogs outside the app root, so set the text
 /// metrics the app root sets (Chromium's `line-height: normal`).
 pub fn dialog_root(cx: &App) -> Div {
-    gpui_kit::component::v_flex().w_full().line_height(relative(1.2)).text_color(colors(cx).text_primary)
+    gpui_kit::component::v_flex()
+        .w_full()
+        .line_height(relative(1.2))
+        .text_color(colors(cx).text_primary)
 }
 
 /// `.xxx-dialog-header`: 16px 20px padding, a bottom border, the 16px/500 title and the
 /// close button (`.dialog-close`, whose glyph is "×" or "x" depending on the dialog).
-pub fn dialog_header(title: impl Into<SharedString>, close_glyph: &'static str, title_color: impl Into<Hsla>, cx: &App) -> Div {
+pub fn dialog_header(
+    title: impl Into<SharedString>,
+    close_glyph: &'static str,
+    title_color: impl Into<Hsla>,
+    cx: &App,
+) -> Div {
     let close = dialog_close_look(div().id("dialog-close").rounded(px(4.)), close_glyph, cx)
         .on_click(|_, window, cx| window.close_dialog(cx));
     dialog_header_with(title, title_color, close, cx)
@@ -836,7 +1015,11 @@ fn dialog_header_with(
 }
 
 /// `.dialog-close` in a dialog header: 18px, 4px 8px padding, secondary until hovered.
-fn dialog_close_look<B: Styled + InteractiveElement + ParentElement>(button: B, glyph: &'static str, cx: &App) -> B {
+fn dialog_close_look<B: Styled + InteractiveElement + ParentElement>(
+    button: B,
+    glyph: &'static str,
+    cx: &App,
+) -> B {
     let c = colors(cx);
     let (hover_bg, primary) = (c.bg_hover, c.text_primary);
     button
@@ -911,7 +1094,11 @@ fn dialog_button_look<B: Styled + InteractiveElement + ParentElement + IntoEleme
     let (bg, fg, hover): (Hsla, Hsla, Hsla) = match kind {
         ButtonKind::Secondary => (c.bg_tertiary, c.text_primary, c.bg_hover),
         ButtonKind::Primary => (c.accent, gpui_kit::white(), rgb(0x006cbf).into()),
-        ButtonKind::Warning => (rgb(0xb36200).into(), gpui_kit::white(), rgb(0xcc7000).into()),
+        ButtonKind::Warning => (
+            rgb(0xb36200).into(),
+            gpui_kit::white(),
+            rgb(0xcc7000).into(),
+        ),
     };
     let label: SharedString = label.into();
     button
@@ -924,7 +1111,9 @@ fn dialog_button_look<B: Styled + InteractiveElement + ParentElement + IntoEleme
         .bg(bg)
         .text_color(fg)
         .when(disabled, |d| d.opacity(0.5).cursor_not_allowed())
-        .when(!disabled, |d| d.cursor_pointer().hover(move |d| d.bg(hover)))
+        .when(!disabled, |d| {
+            d.cursor_pointer().hover(move |d| d.bg(hover))
+        })
         .child(label)
 }
 
@@ -977,7 +1166,9 @@ pub fn rows_text_area(
     cx: &mut App,
 ) -> Div {
     let id: ElementId = id.into();
-    let height = window.use_keyed_state((id.clone(), "height"), cx, |_, _| TextareaHeight::new(text_area_height(rows)));
+    let height = window.use_keyed_state((id.clone(), "height"), cx, |_, _| {
+        TextareaHeight::new(text_area_height(rows))
+    });
     resizable(id, textarea, &height, text_area_height(1), cx)
 }
 
@@ -1047,7 +1238,11 @@ pub fn key_checkbox_label(
 
 /// `.settings-select`: a `<select>` box (as the input, 35px tall) with the chosen option and
 /// Chromium's chevron at the right. Wrap it in [`Trigger`] for its menu.
-pub fn select_box(id: impl Into<ElementId>, label: impl Into<SharedString>, cx: &App) -> Stateful<Div> {
+pub fn select_box(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    cx: &App,
+) -> Stateful<Div> {
     let c = colors(cx);
     let label: SharedString = label.into();
     div()
@@ -1097,7 +1292,14 @@ pub fn key_select(boxed: Stateful<Div>, focus: &FocusHandle) -> Stateful<Div> {
 /// adds the 12px left padding and 2px between items itself).
 pub fn menu_item(label: impl Into<SharedString>) -> PopupMenuItem {
     let label: SharedString = label.into();
-    PopupMenuItem::element(move |_, _| div().h(px(29.5)).flex().items_center().text_size(px(BODY)).child(label.clone()))
+    PopupMenuItem::element(move |_, _| {
+        div()
+            .h(px(29.5))
+            .flex()
+            .items_center()
+            .text_size(px(BODY))
+            .child(label.clone())
+    })
 }
 
 /// Fill a popup menu from `model`, and fill it again whenever `model` notifies while the menu
@@ -1131,7 +1333,13 @@ pub fn confirm(
     on_ok: impl FnOnce(&mut Window, &mut App) + 'static,
 ) {
     let message: SharedString = message.into();
-    let answer = window.prompt(gpui_kit::PromptLevel::Info, &message, None, &["OK", "Cancel"], cx);
+    let answer = window.prompt(
+        gpui_kit::PromptLevel::Info,
+        &message,
+        None,
+        &["OK", "Cancel"],
+        cx,
+    );
     window
         .spawn(cx, async move |cx| {
             if let Ok(0) = answer.await
@@ -1156,7 +1364,11 @@ pub fn alert(message: impl Into<SharedString>, window: &mut Window, cx: &mut App
 
 /// `if (result.status === Failure) alert(result.error)`: once `outcome` resolves, its
 /// failure is alerted.
-pub fn alert_failure(outcome: gpui_kit::Task<Result<(), String>>, window: &mut Window, cx: &mut App) {
+pub fn alert_failure(
+    outcome: gpui_kit::Task<Result<(), String>>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     window
         .spawn(cx, async move |cx| {
             if let Err(message) = outcome.await
@@ -1171,7 +1383,12 @@ pub fn alert_failure(outcome: gpui_kit::Task<Result<(), String>>, window: &mut W
 /// The control holding the focus and where it was last drawn, as its [`focus_probe`]
 /// reports it, for a scroller that brings the focused control into view.
 #[derive(Default)]
-pub struct FocusedControl(Option<(gpui_kit::WeakFocusHandle, gpui_kit::Bounds<gpui_kit::Pixels>)>);
+pub struct FocusedControl(
+    Option<(
+        gpui_kit::WeakFocusHandle,
+        gpui_kit::Bounds<gpui_kit::Pixels>,
+    )>,
+);
 
 impl gpui_kit::Global for FocusedControl {}
 
@@ -1230,7 +1447,11 @@ pub fn reveal_scroll_top(
         // viewport, or above and larger.
         let bottom = (control_bottom > viewport_bottom && height < viewport_height)
             || (control_bottom < viewport_bottom && height > viewport_height);
-        if bottom { control_bottom - viewport_bottom } else { control_top - viewport_top }
+        if bottom {
+            control_bottom - viewport_bottom
+        } else {
+            control_top - viewport_top
+        }
     } else {
         (control_top + control_bottom - viewport_top - viewport_bottom) / 2.
     };
@@ -1242,7 +1463,12 @@ pub fn reveal_scroll_top(
 /// with 5px radius) for a scroll area `viewport` tall showing `content` of height, scrolled
 /// as `handle` says. Place it absolutely over the area's right edge; the area reserves
 /// the 10px.
-pub fn scrollbar_thumb(handle: &gpui_kit::ScrollHandle, viewport: f32, content: f32, cx: &App) -> Div {
+pub fn scrollbar_thumb(
+    handle: &gpui_kit::ScrollHandle,
+    viewport: f32,
+    content: f32,
+    cx: &App,
+) -> Div {
     let thumb = (viewport * viewport / content).max(20.).min(viewport);
     let max_offset = (content - viewport).max(1.);
     let offset = (-f32::from(handle.offset().y)).clamp(0., max_offset);
@@ -1280,9 +1506,14 @@ pub fn pane_tab(
 ) -> Stateful<Div> {
     let c = colors(cx);
     let primary = c.text_primary;
-    pane_button(id, label, sub, if active { primary } else { c.text_secondary })
-        .when(active, |d| d.border_color(c.accent))
-        .hover(move |d| d.text_color(primary))
+    pane_button(
+        id,
+        label,
+        sub,
+        if active { primary } else { c.text_secondary },
+    )
+    .when(active, |d| d.border_color(c.accent))
+    .hover(move |d| d.text_color(primary))
 }
 
 /// A `.ssh-pane-tab` used as a button, coloured by an inline `style={{ color }}` (Retry,
@@ -1295,7 +1526,11 @@ pub fn pane_button(
 ) -> Stateful<Div> {
     let label: gpui_kit::SharedString = label.into();
     // Chromium's `line-height: normal` for the system font: 14px at 12px, 13px at 11px.
-    let (size, line, x, y) = if sub { (SMALL, 13., 12., 6.) } else { (12., 14., 16., 8.) };
+    let (size, line, x, y) = if sub {
+        (SMALL, 13., 12., 6.)
+    } else {
+        (12., 14., 16., 8.)
+    };
     div()
         .id(id)
         .flex()
@@ -1316,7 +1551,11 @@ pub fn pane_button(
 
 /// `.ssh-pane-tabs`: a row of [`pane_tab`]s over a 1px rule.
 pub fn pane_tabs(cx: &App) -> Div {
-    div().flex().flex_shrink_0().border_b_1().border_color(colors(cx).border)
+    div()
+        .flex()
+        .flex_shrink_0()
+        .border_b_1()
+        .border_color(colors(cx).border)
 }
 
 /// `.ssh-pane-subtabs`: [`pane_tabs`] inset 4px (SSH sub-tabs; a Web App's or remote
@@ -1355,7 +1594,11 @@ pub fn field(
         .py(px(0.))
         .bg(style.bg)
         .border_1()
-        .border_color(if focused { colors(cx).accent } else { style.border })
+        .border_color(if focused {
+            colors(cx).accent
+        } else {
+            style.border
+        })
         .rounded(px(style.radius))
         .text_size(px(style.size))
         .line_height(normal_line(style.size))
@@ -1380,7 +1623,11 @@ pub fn pane_text_area(
         .py(px(style.pad.0))
         .bg(style.bg)
         .border_1()
-        .border_color(if focused { colors(cx).accent } else { style.border })
+        .border_color(if focused {
+            colors(cx).accent
+        } else {
+            style.border
+        })
         .rounded(px(style.radius))
         .text_size(px(style.size))
         .line_height(normal_line(style.size))
@@ -1402,7 +1649,11 @@ pub struct TextareaHeight {
 
 impl TextareaHeight {
     pub fn new(height: f32) -> Self {
-        Self { height, pressed: 0., below: 0. }
+        Self {
+            height,
+            pressed: 0.,
+            below: 0.,
+        }
     }
 }
 
@@ -1443,7 +1694,10 @@ pub fn resizable(
             if event.drag(cx).0 != resized {
                 return;
             }
-            let (y, top) = (f32::from(event.event.position.y), f32::from(event.bounds.top()));
+            let (y, top) = (
+                f32::from(event.event.position.y),
+                f32::from(event.bounds.top()),
+            );
             resized.update(cx, |area, _| area.height = (y - top + area.below).max(min));
             window.refresh();
         })
@@ -1464,11 +1718,15 @@ pub fn resizable(
                 })
                 // The drag starts a few pixels past the press, before anything has moved: the
                 // resizer is `offset` above the pointer, on the 1px bottom border.
-                .on_drag(TextareaResize(height.clone()), |drag, offset, window, cx| {
-                    let bottom = f32::from(window.mouse_position().y - offset.y) + RESIZER + 1.;
-                    drag.0.update(cx, |area, _| area.below = bottom - area.pressed);
-                    cx.new(|_| drag.clone())
-                })
+                .on_drag(
+                    TextareaResize(height.clone()),
+                    |drag, offset, window, cx| {
+                        let bottom = f32::from(window.mouse_position().y - offset.y) + RESIZER + 1.;
+                        drag.0
+                            .update(cx, |area, _| area.below = bottom - area.pressed);
+                        cx.new(|_| drag.clone())
+                    },
+                )
                 .child(resizer_glyph()),
         )
 }
@@ -1483,7 +1741,10 @@ fn resizer_glyph() -> impl IntoElement {
         |bounds, (), window, _| {
             let corner = bounds.bottom_right();
             let at = |left: f32, up: f32| point(corner.x - px(left), corner.y - px(up));
-            for (lower, color) in [(0., gpui_kit::black().opacity(0.6)), (1., gpui_kit::white().opacity(0.6))] {
+            for (lower, color) in [
+                (0., gpui_kit::black().opacity(0.6)),
+                (1., gpui_kit::white().opacity(0.6)),
+            ] {
                 let mut strokes = PathBuilder::stroke(px(1.));
                 strokes.move_to(at(1.5, 7.5 - lower));
                 strokes.line_to(at(8. - lower, 1.));
@@ -1591,7 +1852,11 @@ pub fn pane_dialog_button(
     let label: gpui_kit::SharedString = label.into();
     let c = colors(cx);
     let (bg, fg, hover): (Hsla, Hsla, Hsla) = match kind {
-        DialogButton::Plain => (rgb(0xefefef).into(), rgb(0x000000).into(), rgb(0xe5e5e5).into()),
+        DialogButton::Plain => (
+            rgb(0xefefef).into(),
+            rgb(0x000000).into(),
+            rgb(0xe5e5e5).into(),
+        ),
         DialogButton::Secondary => (c.bg_tertiary, c.text_primary, c.bg_hover),
         DialogButton::Primary => (c.accent, gpui_kit::white(), rgb(0x006cbf).into()),
     };
@@ -1607,7 +1872,9 @@ pub fn pane_dialog_button(
         .text_color(fg)
         .whitespace_nowrap()
         .when(disabled, |d| d.opacity(0.5))
-        .when(!disabled, |d| d.cursor_pointer().hover(move |d| d.bg(hover)))
+        .when(!disabled, |d| {
+            d.cursor_pointer().hover(move |d| d.bg(hover))
+        })
         .child(label)
 }
 
@@ -1686,7 +1953,9 @@ pub fn modal(
                     .justify_center()
                     .bg(gpui_kit::rgba(0x00000099))
                     .occlude()
-                    .on_mouse_down(gpui_kit::MouseButton::Left, move |_, window, cx| on_dismiss(window, cx))
+                    .on_mouse_down(gpui_kit::MouseButton::Left, move |_, window, cx| {
+                        on_dismiss(window, cx)
+                    })
                     .child(content),
             ),
     )
@@ -1728,14 +1997,28 @@ impl gpui_kit::Render for ThumbDrag {
 }
 
 /// A vertically scrolling column with Electron's classic scrollbar (see [`scrollbar`]).
-pub fn scroll_area(id: impl Into<ElementId>, handle: &gpui_kit::ScrollHandle, content: impl IntoElement, cx: &App) -> Div {
+pub fn scroll_area(
+    id: impl Into<ElementId>,
+    handle: &gpui_kit::ScrollHandle,
+    content: impl IntoElement,
+    cx: &App,
+) -> Div {
     let id: ElementId = id.into();
     div()
         .size_full()
         .min_h_0()
         .flex()
         .relative()
-        .child(div().id(id.clone()).flex_1().min_w_0().h_full().overflow_y_scroll().track_scroll(handle).child(content))
+        .child(
+            div()
+                .id(id.clone())
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .overflow_y_scroll()
+                .track_scroll(handle)
+                .child(content),
+        )
         .children(scrollbar(id, Axis::Vertical, handle, cx))
 }
 
@@ -1755,7 +2038,11 @@ impl Extent {
     fn of(handle: &impl gpui_kit::base::ScrollbarHandle, axis: Axis) -> Option<Self> {
         let viewport = f32::from(handle.viewport_bounds().size.along(axis));
         let max = f32::from(handle.content_size().along(axis)) - viewport;
-        (max > 0. && viewport > 0.).then(|| Self { viewport, max, scrolled: -f32::from(handle.offset().along(axis)) })
+        (max > 0. && viewport > 0.).then(|| Self {
+            viewport,
+            max,
+            scrolled: -f32::from(handle.offset().along(axis)),
+        })
     }
 
     /// The thumb's length: the share of the track that is shown, at least 20px.
@@ -1815,12 +2102,25 @@ fn track_side(
         return None;
     }
     let extent = Extent::of(handle, axis)?;
-    Some((extent, extent.side(f32::from(position.along(axis) - track.origin.along(axis)))?))
+    Some((
+        extent,
+        extent.side(f32::from(position.along(axis) - track.origin.along(axis)))?,
+    ))
 }
 
 /// Scrolls `handle`, showing `extent` along `axis`, a page toward `side`.
-fn page(handle: &impl gpui_kit::base::ScrollbarHandle, axis: Axis, extent: Extent, side: TrackSide, window: &mut Window) {
-    handle.set_offset(handle.offset().apply_along(axis, |_| px(-extent.paged(side))));
+fn page(
+    handle: &impl gpui_kit::base::ScrollbarHandle,
+    axis: Axis,
+    extent: Extent,
+    side: TrackSide,
+    window: &mut Window,
+) {
+    handle.set_offset(
+        handle
+            .offset()
+            .apply_along(axis, |_| px(-extent.paged(side))),
+    );
     window.refresh();
 }
 
@@ -1839,8 +2139,15 @@ struct TrackPress(Option<gpui_kit::Task<()>>);
 /// Where a wheel or trackpad scroll by `delta` takes what `handle` scrolls; nothing when it
 /// leaves it where it is. As over GPUI's scroll containers, the scroll goes only along the
 /// axis it mostly goes along (vertically when even), within the range of that axis.
-fn wheeled(handle: &impl gpui_kit::base::ScrollbarHandle, delta: Point<Pixels>) -> Option<Point<Pixels>> {
-    let axis = if delta.x.abs() > delta.y.abs() { Axis::Horizontal } else { Axis::Vertical };
+fn wheeled(
+    handle: &impl gpui_kit::base::ScrollbarHandle,
+    delta: Point<Pixels>,
+) -> Option<Point<Pixels>> {
+    let axis = if delta.x.abs() > delta.y.abs() {
+        Axis::Horizontal
+    } else {
+        Axis::Vertical
+    };
     let extent = Extent::of(handle, axis)?;
     let offset = handle.offset();
     let moved = (offset.along(axis) + delta.along(axis)).clamp(px(-extent.max), px(0.));
@@ -1859,8 +2166,14 @@ fn wheeled(handle: &impl gpui_kit::base::ScrollbarHandle, delta: Point<Pixels>) 
 /// pointer, but Chromium's bar is part of its scroller: a wheel or trackpad scroll over the
 /// bar scrolls what `handle` scrolls (see [`wheeled`]). It goes on to what holds the bar only
 /// when that moves nothing: a vertical wheel over a horizontal bar, or one at its end.
-fn track_input<H: gpui_kit::base::ScrollbarHandle + Clone>(id: ElementId, axis: Axis, handle: H) -> impl IntoElement {
-    use gpui_kit::{DispatchPhase, HitboxBehavior, MouseButton, MouseDownEvent, MouseUpEvent, ScrollEvent};
+fn track_input<H: gpui_kit::base::ScrollbarHandle + Clone>(
+    id: ElementId,
+    axis: Axis,
+    handle: H,
+) -> impl IntoElement {
+    use gpui_kit::{
+        DispatchPhase, HitboxBehavior, MouseButton, MouseDownEvent, MouseUpEvent, ScrollEvent,
+    };
     gpui_kit::canvas(
         move |track, window, cx| {
             let press = window.use_keyed_state((id, "track"), cx, |_, _| TrackPress::default());
@@ -1870,7 +2183,8 @@ fn track_input<H: gpui_kit::base::ScrollbarHandle + Clone>(id: ElementId, axis: 
             let released = press.clone();
             // A wheel's notch scrolls a line of the text around the bar, as a GPUI scroller
             // beside it would.
-            let (wheel_hitbox, wheel_handle, line_height) = (hitbox.clone(), handle.clone(), window.line_height());
+            let (wheel_hitbox, wheel_handle, line_height) =
+                (hitbox.clone(), handle.clone(), window.line_height());
             window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
                 if phase != DispatchPhase::Bubble || !wheel_hitbox.should_handle_scroll(window) {
                     return;
@@ -1882,7 +2196,10 @@ fn track_input<H: gpui_kit::base::ScrollbarHandle + Clone>(id: ElementId, axis: 
                 }
             });
             window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
-                if phase != DispatchPhase::Bubble || event.button != MouseButton::Left || !hitbox.is_hovered(window) {
+                if phase != DispatchPhase::Bubble
+                    || event.button != MouseButton::Left
+                    || !hitbox.is_hovered(window)
+                {
                     return;
                 }
                 // GPUI Kit's window selection, painted under the content, sees the press after
@@ -1899,7 +2216,8 @@ fn track_input<H: gpui_kit::base::ScrollbarHandle + Clone>(id: ElementId, axis: 
                         cx.background_executor().timer(wait).await;
                         wait = TRACK_REPEAT;
                         let paged = cx.update(|window, _| {
-                            if let Some((extent, under)) = track_side(&handle, axis, track, window.mouse_position())
+                            if let Some((extent, under)) =
+                                track_side(&handle, axis, track, window.mouse_position())
                                 && under == side
                             {
                                 page(&handle, axis, extent, side, window);
@@ -1976,14 +2294,26 @@ pub fn scrollbar<H: gpui_kit::base::ScrollbarHandle + Clone>(
             .rounded(px(5.))
             .bg(thumb_color)
             .hover(move |d| d.bg(hover))
-            .on_drag(ThumbDrag { id: thumb_id, grab: Default::default() }, move |drag, grab, _, cx| {
-                drag.grab.set(grab.along(axis));
-                cx.new(|_| drag.clone())
-            });
+            .on_drag(
+                ThumbDrag {
+                    id: thumb_id,
+                    grab: Default::default(),
+                },
+                move |drag, grab, _, cx| {
+                    drag.grab.set(grab.along(axis));
+                    cx.new(|_| drag.clone())
+                },
+            );
         let (start, length) = (px(extent.thumb_start()), px(extent.thumb()));
         let (track, thumb) = match axis {
-            Axis::Vertical => (div().w(px(SCROLLBAR)).h_full(), thumb.top(start).w_full().h(length)),
-            Axis::Horizontal => (div().h(px(SCROLLBAR)).w_full(), thumb.left(start).h_full().w(length)),
+            Axis::Vertical => (
+                div().w(px(SCROLLBAR)).h_full(),
+                thumb.top(start).w_full().h(length),
+            ),
+            Axis::Horizontal => (
+                div().h(px(SCROLLBAR)).w_full(),
+                thumb.left(start).h_full().w(length),
+            ),
         };
         track
             .flex_shrink_0()
@@ -1993,9 +2323,15 @@ pub fn scrollbar<H: gpui_kit::base::ScrollbarHandle + Clone>(
                 if drag.id != drag_id || travel <= 0. {
                     return;
                 }
-                let along = event.event.position.along(axis) - event.bounds.origin.along(axis) - drag.grab.get();
+                let along = event.event.position.along(axis)
+                    - event.bounds.origin.along(axis)
+                    - drag.grab.get();
                 let at = f32::from(along).clamp(0., travel);
-                drag_handle.set_offset(drag_handle.offset().apply_along(axis, |_| px(-(max * at / travel))));
+                drag_handle.set_offset(
+                    drag_handle
+                        .offset()
+                        .apply_along(axis, |_| px(-(max * at / travel))),
+                );
                 window.refresh();
             })
             .child(thumb)
@@ -2010,7 +2346,11 @@ pub fn scrollbar<H: gpui_kit::base::ScrollbarHandle + Clone>(
 /// Lucide's star, filled (`<Star fill="currentColor" />`); `filled: false` is the outline.
 pub fn star_icon(size: f32, filled: bool) -> Icon {
     const FILLED: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="black" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/></svg>"#;
-    let icon = if filled { Icon::default().data(FILLED) } else { Icon::new(IconName::Star) };
+    let icon = if filled {
+        Icon::default().data(FILLED)
+    } else {
+        Icon::new(IconName::Star)
+    };
     icon.size(px(size))
 }
 
@@ -2039,13 +2379,19 @@ pub fn bind_keys(cx: &mut App) {
 
 /// The focus handle kept for the element `id` while it is drawn, as a `<button>`'s own.
 pub fn keyed_focus(id: impl Into<ElementId>, window: &mut Window, cx: &mut App) -> FocusHandle {
-    window.use_keyed_state(id.into(), cx, |_, cx| cx.focus_handle()).read(cx).clone()
+    window
+        .use_keyed_state(id.into(), cx, |_, cx| cx.focus_handle())
+        .read(cx)
+        .clone()
 }
 
 /// Whether the focus is on a [`key_button`], [`key_checkbox`] or [`key_select`]: a control
 /// whose Enter no binding takes, so it reaches the raw key listeners.
 fn key_control_focused(window: &Window) -> bool {
-    window.context_stack().last().is_some_and(|context| context.contains(KEY_CONTROL) || context.contains(KEY_SELECT))
+    window
+        .context_stack()
+        .last()
+        .is_some_and(|context| context.contains(KEY_CONTROL) || context.contains(KEY_SELECT))
 }
 
 /// What a dialog did with an Enter ([`dialog_enter`]).
@@ -2073,11 +2419,13 @@ pub fn dialog_enter<V: 'static>(
     let in_field = {
         let enter = enter.clone();
         // The fields' own `Enter` (any modifiers), caught on its way down to the field.
-        cx.listener(move |view, _: &gpui_kit::component::input::Enter, window, cx| {
-            if let Entered::Taken = enter(view, window, cx) {
-                cx.stop_propagation();
-            }
-        })
+        cx.listener(
+            move |view, _: &gpui_kit::component::input::Enter, window, cx| {
+                if let Entered::Taken = enter(view, window, cx) {
+                    cx.stop_propagation();
+                }
+            },
+        )
     };
     let on_control = cx.listener(move |view, event: &gpui_kit::KeyDownEvent, window, cx| {
         if event.keystroke.key == "enter"
@@ -2111,7 +2459,9 @@ pub fn with_focus_ring<E: ParentElement + FluentBuilder>(
     radius: f32,
     window: &Window,
 ) -> E {
-    control.when(keyboard_focused(focus, window), |control| control.child(focus_outline(radius)))
+    control.when(keyboard_focused(focus, window), |control| {
+        control.child(focus_outline(radius))
+    })
 }
 
 /// A `<textarea>` around `textarea`: Tab moves the focus on and Shift+Tab back, as Chromium's
@@ -2128,23 +2478,39 @@ pub fn tabbing_text_area(textarea: impl IntoElement) -> Div {
 /// open dialog) in place of the action being dispatched.
 fn move_focus(action: &str, window: &mut Window, cx: &mut App) {
     cx.stop_propagation();
-    let action = cx.build_action(action, None).unwrap_or_else(|error| panic!("GPUI Kit's {action}: {error}"));
+    let action = cx
+        .build_action(action, None)
+        .unwrap_or_else(|error| panic!("GPUI Kit's {action}: {error}"));
     window.dispatch_action(action, cx);
 }
 
 /// A borderless `<button>`, rounded `radius`: Tab reaches it and Enter or Space presses it.
 /// Focused from the keyboard (`:focus-visible`), it shows Chromium's focus ring. Callers add
 /// its look, and an accessibility label when its content does not name it.
-pub fn key_button(id: impl Into<ElementId>, radius: f32, window: &mut Window, cx: &mut App) -> gpui_kit::base::Button {
+pub fn key_button(
+    id: impl Into<ElementId>,
+    radius: f32,
+    window: &mut Window,
+    cx: &mut App,
+) -> gpui_kit::base::Button {
     let id = id.into();
     let focus = keyed_focus(id.clone(), window, cx);
-    with_focus_ring(ringless_key_button(id, &focus, radius), &focus, radius, window)
+    with_focus_ring(
+        ringless_key_button(id, &focus, radius),
+        &focus,
+        radius,
+        window,
+    )
 }
 
 /// A [`key_button`] whose CSS replaces the focus ring (`:focus { outline: none; ... }`): it
 /// draws none, and the caller styles it while `focus` is focused. A `<button>` takes the focus
 /// on a click as well as from Tab, so that style shows after either.
-pub fn ringless_key_button(id: impl Into<ElementId>, focus: &FocusHandle, radius: f32) -> gpui_kit::base::Button {
+pub fn ringless_key_button(
+    id: impl Into<ElementId>,
+    focus: &FocusHandle,
+    radius: f32,
+) -> gpui_kit::base::Button {
     gpui_kit::base::Button::new(id)
         .track_focus(focus)
         .key_context(KEY_CONTROL)
@@ -2184,13 +2550,26 @@ pub fn key_checkbox(
 
 /// Whether a click came from Enter on the focused control.
 pub fn pressed_enter(event: &ClickEvent) -> bool {
-    matches!(event, ClickEvent::Keyboard(KeyboardClickEvent { button: KeyboardButton::Enter, .. }))
+    matches!(
+        event,
+        ClickEvent::Keyboard(KeyboardClickEvent {
+            button: KeyboardButton::Enter,
+            ..
+        })
+    )
 }
 
 /// Chromium's focus ring on a borderless control: 2px of macOS orange across its edge, a
 /// 1px white halo outside that (as `review_view::parts::focus_ring` draws on a border).
 fn focus_outline(radius: f32) -> Div {
-    let edge = || div().absolute().top(px(0.)).left(px(0.)).right(px(0.)).bottom(px(0.));
+    let edge = || {
+        div()
+            .absolute()
+            .top(px(0.))
+            .left(px(0.))
+            .right(px(0.))
+            .bottom(px(0.))
+    };
     div()
         .absolute()
         .top(px(-2.))
@@ -2200,7 +2579,12 @@ fn focus_outline(radius: f32) -> Div {
         .rounded(px(radius + 2.))
         .border_1()
         .border_color(gpui_kit::white())
-        .child(edge().rounded(px(radius + 1.)).border_2().border_color(rgb(0xe59700)))
+        .child(
+            edge()
+                .rounded(px(radius + 1.))
+                .border_2()
+                .border_color(rgb(0xe59700)),
+        )
 }
 
 /// `.file-viewer-open-btn` / `.file-viewer-toggle-btn`: 11px text, 4px 10px padding, 1px
@@ -2225,7 +2609,9 @@ pub fn viewer_button(id: impl Into<ElementId>, disabled: Option<f32>, cx: &App) 
         .whitespace_nowrap();
     match disabled {
         Some(opacity) => button.opacity(opacity),
-        None => button.cursor_pointer().hover(move |d| d.bg(hover_bg).border_color(accent)),
+        None => button
+            .cursor_pointer()
+            .hover(move |d| d.bg(hover_bg).border_color(accent)),
     }
 }
 
@@ -2256,7 +2642,12 @@ pub fn language_pill(text: impl Into<gpui_kit::SharedString>, cx: &App) -> Div {
 
 /// `.diff-find-btn`: a bare 2px-padded icon button, secondary until hovered; disabled at
 /// 0.4 opacity.
-pub fn find_button(id: impl Into<ElementId>, name: IconName, disabled: bool, cx: &App) -> Stateful<Div> {
+pub fn find_button(
+    id: impl Into<ElementId>,
+    name: IconName,
+    disabled: bool,
+    cx: &App,
+) -> Stateful<Div> {
     let c = colors(cx);
     let (hover_bg, primary) = (c.bg_hover, c.text_primary);
     let button = div()
@@ -2272,7 +2663,9 @@ pub fn find_button(id: impl Into<ElementId>, name: IconName, disabled: bool, cx:
     if disabled {
         button.opacity(0.4)
     } else {
-        button.cursor_pointer().hover(move |d| d.bg(hover_bg).text_color(primary))
+        button
+            .cursor_pointer()
+            .hover(move |d| d.bg(hover_bg).text_color(primary))
     }
 }
 
@@ -2299,7 +2692,13 @@ pub fn broken_image(alt: String, cx: &App) -> impl Fn() -> gpui_kit::AnyElement 
         gpui_kit::component::h_flex()
             .gap(px(4.))
             .child(icon(IconName::ImageOff, 16., icon_color).flex_shrink_0())
-            .child(div().min_w_0().text_size(px(16.)).text_color(text_color).child(alt.clone()))
+            .child(
+                div()
+                    .min_w_0()
+                    .text_size(px(16.))
+                    .text_color(text_color)
+                    .child(alt.clone()),
+            )
             .into_any_element()
     }
 }
@@ -2338,7 +2737,9 @@ mod tests {
     use std::rc::Rc;
 
     use gpui_kit::component::menu::DropdownMenu as _;
-    use gpui_kit::{Context, KeyDownEvent, KeyUpEvent, Keystroke, Render, TestAppContext, VisualTestContext};
+    use gpui_kit::{
+        Context, KeyDownEvent, KeyUpEvent, Keystroke, Render, TestAppContext, VisualTestContext,
+    };
 
     use super::*;
 
@@ -2357,12 +2758,32 @@ mod tests {
         assert_eq!(revealed(50., 100.), None, "wholly in view");
         assert_eq!(revealed(60., 20.), None);
         assert_eq!(revealed(20., 200.), None, "covering the viewport");
-        assert_eq!(revealed(140., 20.), Some(50.), "partly below: its bottom at the bottom");
-        assert_eq!(revealed(40., 20.), Some(30.), "partly above: its top at the top");
-        assert_eq!(revealed(100., 150.), Some(90.), "partly below and taller: its top at the top");
-        assert_eq!(revealed(-40., 150.), Some(0.), "partly above and taller: its bottom at the bottom");
+        assert_eq!(
+            revealed(140., 20.),
+            Some(50.),
+            "partly below: its bottom at the bottom"
+        );
+        assert_eq!(
+            revealed(40., 20.),
+            Some(30.),
+            "partly above: its top at the top"
+        );
+        assert_eq!(
+            revealed(100., 150.),
+            Some(90.),
+            "partly below and taller: its top at the top"
+        );
+        assert_eq!(
+            revealed(-40., 150.),
+            Some(0.),
+            "partly above and taller: its bottom at the bottom"
+        );
         assert_eq!(revealed(300., 20.), Some(250.), "below: centred");
-        assert_eq!(revealed(0., 20.), Some(0.), "above: centred, as far as it goes");
+        assert_eq!(
+            revealed(0., 20.),
+            Some(0.),
+            "above: centred, as far as it goes"
+        );
         assert_eq!(revealed(900., 20.), Some(300.), "as far as it goes");
     }
 
@@ -2391,7 +2812,11 @@ mod tests {
             div()
                 .key_context("Outer")
                 .on_action(move |_: &Submit, _, _| submits.set(submits.get() + 1))
-                .child(key_button("pressed", 3., window, cx).child("x").on_click(move |_, _, _| presses.set(presses.get() + 1)))
+                .child(
+                    key_button("pressed", 3., window, cx)
+                        .child("x")
+                        .on_click(move |_, _, _| presses.set(presses.get() + 1)),
+                )
                 .child(
                     key_checkbox("check", self.checked, false, 13., window, cx)
                         .child("Check")
@@ -2402,8 +2827,13 @@ mod tests {
     }
 
     fn press(key: &str, cx: &mut VisualTestContext) {
-        let keystroke = cx.update(|_, cx| Keystroke::parse_with_os(key, cx.platform_info().os).unwrap());
-        cx.simulate_event(KeyDownEvent { keystroke: keystroke.clone(), is_held: false, prefer_character_input: false });
+        let keystroke =
+            cx.update(|_, cx| Keystroke::parse_with_os(key, cx.platform_info().os).unwrap());
+        cx.simulate_event(KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
         cx.simulate_event(KeyUpEvent { keystroke });
     }
 
@@ -2422,7 +2852,12 @@ mod tests {
         let (presses, submits) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
         let (controls, cx) = cx.add_window_view({
             let (presses, submits) = (presses.clone(), submits.clone());
-            move |_, _| Controls { presses, submits, checked: false, enters: 0 }
+            move |_, _| Controls {
+                presses,
+                submits,
+                checked: false,
+                enters: 0,
+            }
         });
         cx.update(|window, cx| {
             bind_keys(cx);
@@ -2438,7 +2873,9 @@ mod tests {
         focus_next(cx);
         press("space", cx);
         press("enter", cx);
-        controls.read_with(cx, |controls, _| assert_eq!((controls.checked, controls.enters), (true, 1)));
+        controls.read_with(cx, |controls, _| {
+            assert_eq!((controls.checked, controls.enters), (true, 1))
+        });
         assert_eq!(submits.get(), 0);
 
         // The disabled checkbox is skipped: back to the button.
@@ -2472,14 +2909,22 @@ mod tests {
             });
             let enter = |host: &mut Self, _: &mut Window, _: &mut Context<Self>| {
                 host.enters += 1;
-                if host.take { Entered::Taken } else { Entered::PassedOn }
+                if host.take {
+                    Entered::Taken
+                } else {
+                    Entered::PassedOn
+                }
             };
             dialog_enter(div(), cx, enter)
                 .child(text_input(&self.field, cx))
                 .child(text_area(&self.area, cx))
-                .child(key_button("press", 0., window, cx).child("Press").on_click(cx.listener(|host, _, _, _| {
-                    host.presses += 1;
-                })))
+                .child(
+                    key_button("press", 0., window, cx)
+                        .child("Press")
+                        .on_click(cx.listener(|host, _, _, _| {
+                            host.presses += 1;
+                        })),
+                )
                 .child(
                     key_checkbox("check", false, false, 13., window, cx)
                         .child("Check")
@@ -2520,11 +2965,14 @@ mod tests {
             window.activate_window();
             window.draw(cx).clear(cx);
         });
-        let take = |take: bool, cx: &mut VisualTestContext| host.update(cx, |host, _| host.take = take);
+        let take =
+            |take: bool, cx: &mut VisualTestContext| host.update(cx, |host, _| host.take = take);
         let counts = |cx: &mut VisualTestContext| {
             host.read_with(cx, |host, _| (host.enters, host.presses, host.toggles))
         };
-        let area = |cx: &mut VisualTestContext| host.read_with(cx, |host, cx| host.area.read(cx).value().to_string());
+        let area = |cx: &mut VisualTestContext| {
+            host.read_with(cx, |host, cx| host.area.read(cx).value().to_string())
+        };
 
         // The text field.
         focus_next(cx);
@@ -2619,12 +3067,17 @@ mod tests {
     impl Render for ToggleHost {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             let host = cx.entity();
-            div().child(toggle("switch", self.on, "Idle detector", move |on, _, cx| {
-                host.update(cx, |host, cx| {
-                    host.on = on;
-                    cx.notify();
-                });
-            }))
+            div().child(toggle(
+                "switch",
+                self.on,
+                "Idle detector",
+                move |on, _, cx| {
+                    host.update(cx, |host, cx| {
+                        host.on = on;
+                        cx.notify();
+                    });
+                },
+            ))
         }
     }
 
@@ -2637,7 +3090,12 @@ mod tests {
 
     /// The knob's left edge, from the track's (which is the window's).
     fn knob_left(cx: &mut VisualTestContext) -> f32 {
-        f32::from(cx.debug_bounds("switch-knob").expect("the knob is drawn").origin.x)
+        f32::from(
+            cx.debug_bounds("switch-knob")
+                .expect("the knob is drawn")
+                .origin
+                .x,
+        )
     }
 
     /// `after` later, the frame the toggle asked for: whether it asked for one, and where the
@@ -2664,7 +3122,10 @@ mod tests {
         assert_eq!(knob_left(cx), 2., "it starts where it was");
         let (asked, mid) = next_frame(ms(100), cx);
         assert!(asked);
-        assert!((12. ..15.).contains(&mid), "eased past the middle at half time: {mid}");
+        assert!(
+            (12. ..15.).contains(&mid),
+            "eased past the middle at half time: {mid}"
+        );
         assert_eq!(next_frame(ms(100), cx), (true, 16.));
         assert_eq!(next_frame(ms(16), cx), (false, 16.), "at rest");
 
@@ -2679,7 +3140,10 @@ mod tests {
     fn a_toggle_first_drawn_on_is_at_rest(cx: &mut TestAppContext) {
         let cx = toggle_window(true, cx);
         assert_eq!(knob_left(cx), 16.);
-        assert_eq!(next_frame(std::time::Duration::from_millis(16), cx), (false, 16.));
+        assert_eq!(
+            next_frame(std::time::Duration::from_millis(16), cx),
+            (false, 16.)
+        );
     }
 
     /// The track is `#555` off and `#0dbc79` on, and blends between them in sRGB.
@@ -2714,7 +3178,11 @@ mod tests {
     }
 
     /// A menu following `model`, whose fill counts its calls in `fills`.
-    fn following_menu(model: &Entity<Model>, fills: &Rc<Cell<usize>>, cx: &mut VisualTestContext) -> Entity<PopupMenu> {
+    fn following_menu(
+        model: &Entity<Model>,
+        fills: &Rc<Cell<usize>>,
+        cx: &mut VisualTestContext,
+    ) -> Entity<PopupMenu> {
         let (model, fills) = (model.clone(), fills.clone());
         let menu = cx.update(|window, cx| {
             PopupMenu::build(window, cx, move |menu, window, cx| {
@@ -2744,7 +3212,11 @@ mod tests {
 
         drop(menu);
         release_dropped(cx);
-        assert_eq!(Rc::strong_count(&fills), 1, "the observation went with the menu");
+        assert_eq!(
+            Rc::strong_count(&fills),
+            1,
+            "the observation went with the menu"
+        );
         model.update(cx, |_, cx| cx.notify());
         cx.run_until_parked();
         assert_eq!(fills.get(), 2);
@@ -2777,9 +3249,24 @@ mod tests {
 
     impl Render for Areas {
         fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            let rows = self.rows_shown.then(|| rows_text_area("rows", text_area(&self.rows, cx), 4, window, cx));
-            let kept = resizable("kept", text_area(&self.kept, cx), &self.kept_height, 120., cx);
-            div().w(px(300.)).p(px(20.)).flex().flex_col().gap(px(10.)).children(rows).child(kept)
+            let rows = self
+                .rows_shown
+                .then(|| rows_text_area("rows", text_area(&self.rows, cx), 4, window, cx));
+            let kept = resizable(
+                "kept",
+                text_area(&self.kept, cx),
+                &self.kept_height,
+                120.,
+                cx,
+            );
+            div()
+                .w(px(300.))
+                .p(px(20.))
+                .flex()
+                .flex_col()
+                .gap(px(10.))
+                .children(rows)
+                .child(kept)
         }
     }
 
@@ -2798,9 +3285,13 @@ mod tests {
     }
 
     /// The bounds of the textarea `selector` names, drawn afresh.
-    fn area(selector: &'static str, cx: &mut VisualTestContext) -> gpui_kit::Bounds<gpui_kit::Pixels> {
+    fn area(
+        selector: &'static str,
+        cx: &mut VisualTestContext,
+    ) -> gpui_kit::Bounds<gpui_kit::Pixels> {
         cx.update(|window, cx| window.draw(cx).clear(cx));
-        cx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} is drawn"))
+        cx.debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector} is drawn"))
     }
 
     /// Press the resizer of the textarea `selector` names 5px inside its corner and drag it
@@ -2819,14 +3310,24 @@ mod tests {
     /// Electron's `resize: vertical`: the bottom edge follows a drag from the resizer, no
     /// higher than the minimum; the other textarea keeps its height.
     #[gpui_kit::test]
-    fn a_resizable_textarea_follows_a_drag_of_its_resizer_down_to_its_minimum(cx: &mut TestAppContext) {
+    fn a_resizable_textarea_follows_a_drag_of_its_resizer_down_to_its_minimum(
+        cx: &mut TestAppContext,
+    ) {
         let (_, cx) = areas(cx);
-        assert_eq!(f32::from(area("rows", cx).size.height), 78., "four 15px lines, the padding and the border");
+        assert_eq!(
+            f32::from(area("rows", cx).size.height),
+            78.,
+            "four 15px lines, the padding and the border"
+        );
         assert_eq!(f32::from(area("kept", cx).size.height), 120.);
 
         assert_eq!(drag_resizer("rows", 100., cx), 178.);
         assert_eq!(f32::from(area("kept", cx).size.height), 120.);
-        assert_eq!(drag_resizer("rows", -500., cx), text_area_height(1), "one line");
+        assert_eq!(
+            drag_resizer("rows", -500., cx),
+            text_area_height(1),
+            "one line"
+        );
         assert_eq!(drag_resizer("kept", 50., cx), 170.);
         assert_eq!(drag_resizer("kept", -500., cx), 120.);
         assert_eq!(f32::from(area("rows", cx).size.height), text_area_height(1));
@@ -2838,9 +3339,12 @@ mod tests {
     fn a_press_on_the_resizer_leaves_the_focus_alone(cx: &mut TestAppContext) {
         let (view, cx) = areas(cx);
         let focused = |state: &Entity<TextareaState>, cx: &mut VisualTestContext| {
-            cx.update(|window, cx| gpui_kit::Focusable::focus_handle(state.read(cx), cx).is_focused(window))
+            cx.update(|window, cx| {
+                gpui_kit::Focusable::focus_handle(state.read(cx), cx).is_focused(window)
+            })
         };
-        let (rows, kept) = cx.update(|_, cx| (view.read(cx).rows.clone(), view.read(cx).kept.clone()));
+        let (rows, kept) =
+            cx.update(|_, cx| (view.read(cx).rows.clone(), view.read(cx).kept.clone()));
         drag_resizer("rows", 30., cx);
         assert!(!focused(&rows, cx));
 
@@ -2858,7 +3362,11 @@ mod tests {
     fn a_rows_text_area_is_back_to_its_rows_once_shown_again(cx: &mut TestAppContext) {
         let (view, cx) = areas(cx);
         assert_eq!(drag_resizer("rows", 40., cx), 118.);
-        assert_eq!(f32::from(area("rows", cx).size.height), 118., "kept while shown");
+        assert_eq!(
+            f32::from(area("rows", cx).size.height),
+            118.,
+            "kept while shown"
+        );
 
         let show = |shown: bool, cx: &mut VisualTestContext| {
             view.update(cx, |view, cx| {
@@ -2880,9 +3388,21 @@ mod tests {
     fn a_selection_ending_on_a_line_stops_at_its_end() {
         let text = "one\ntwo\n";
         assert_eq!(stop_at_line_end(text, 0..8, |at| at == 7), Some(0..7));
-        assert_eq!(stop_at_line_end(text, 0..8, |_| false), Some(0..8), "ending further down");
-        assert_eq!(stop_at_line_end(text, 0..6, |_| true), Some(0..6), "no line break last");
-        assert_eq!(stop_at_line_end(text, 3..4, |at| at == 3), None, "the line break alone");
+        assert_eq!(
+            stop_at_line_end(text, 0..8, |_| false),
+            Some(0..8),
+            "ending further down"
+        );
+        assert_eq!(
+            stop_at_line_end(text, 0..6, |_| true),
+            Some(0..6),
+            "no line break last"
+        );
+        assert_eq!(
+            stop_at_line_end(text, 3..4, |at| at == 3),
+            None,
+            "the line break alone"
+        );
     }
 
     /// A selection in a line cut short copies what it takes in of the part shown, and the
@@ -2894,8 +3414,15 @@ mod tests {
         let shown = "src/compo…";
         assert_eq!(ellipsized_copy(text, shown, 0..4), "src/");
         assert_eq!(ellipsized_copy(text, shown, 4..9), "compo");
-        assert_eq!(ellipsized_copy(text, shown, 4..shown.len()), "components/list.rs");
-        assert_eq!(ellipsized_copy(text, shown, 9..shown.len()), "nents/list.rs", "the ellipsis alone");
+        assert_eq!(
+            ellipsized_copy(text, shown, 4..shown.len()),
+            "components/list.rs"
+        );
+        assert_eq!(
+            ellipsized_copy(text, shown, 9..shown.len()),
+            "nents/list.rs",
+            "the ellipsis alone"
+        );
         assert_eq!(ellipsized_copy(text, text, 4..14), "components");
     }
 
@@ -2904,7 +3431,12 @@ mod tests {
     /// 87px.
     fn scrolled_box(axis: Axis, handle: &gpui_kit::ScrollHandle, cx: &App) -> Div {
         match axis {
-            Axis::Vertical => div().size(px(100.)).child(scroll_area("scrolled", handle, div().w_full().h(px(1000.)), cx)),
+            Axis::Vertical => div().size(px(100.)).child(scroll_area(
+                "scrolled",
+                handle,
+                div().w_full().h(px(1000.)),
+                cx,
+            )),
             Axis::Horizontal => div().size(px(100.)).flex().flex_col().child(
                 div()
                     .id("scrolled")
@@ -2949,13 +3481,18 @@ mod tests {
 
     impl Render for Nested {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            div().id("outer").size(px(100.)).overflow_y_scroll().track_scroll(&self.outer).child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .child(scrolled_box(self.axis, &self.inner, cx))
-                    .child(div().w_full().h(px(1000.)).flex_none()),
-            )
+            div()
+                .id("outer")
+                .size(px(100.))
+                .overflow_y_scroll()
+                .track_scroll(&self.outer)
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .child(scrolled_box(self.axis, &self.inner, cx))
+                        .child(div().w_full().h(px(1000.)).flex_none()),
+                )
         }
     }
 
@@ -2976,7 +3513,10 @@ mod tests {
     /// How far the box of a [`Nested`] is scrolled along its axis, and the column around it.
     fn nested_by(view: &Entity<Nested>, cx: &mut VisualTestContext) -> (f32, f32) {
         view.read_with(cx, |view, _| {
-            (-f32::from(view.inner.offset().along(view.axis)), -f32::from(view.outer.offset().y))
+            (
+                -f32::from(view.inner.offset().along(view.axis)),
+                -f32::from(view.outer.offset().y),
+            )
         })
     }
 
@@ -2999,18 +3539,30 @@ mod tests {
             gpui_kit::init(cx);
             crate::theme::install(cx);
         });
-        let (view, cx) = cx.add_window_view(|_, _| Scrolled { axis, handle: gpui_kit::ScrollHandle::new() });
+        let (view, cx) = cx.add_window_view(|_, _| Scrolled {
+            axis,
+            handle: gpui_kit::ScrollHandle::new(),
+        });
         draw_settled(cx);
         (view, cx)
     }
 
     /// [`scrolled`] in a window of GPUI Kit's root, which selects text across the window.
-    fn scrolled_in_root(axis: Axis, cx: &mut TestAppContext) -> (Entity<Scrolled>, &mut VisualTestContext) {
+    fn scrolled_in_root(
+        axis: Axis,
+        cx: &mut TestAppContext,
+    ) -> (Entity<Scrolled>, &mut VisualTestContext) {
         let (window, view) = cx.update(|cx| {
             gpui_kit::init(cx);
             crate::theme::install(cx);
-            let scrolled = |_: &mut Window, cx: &mut App| cx.new(|_| Scrolled { axis, handle: gpui_kit::ScrollHandle::new() });
-            gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, scrolled).expect("open a window")
+            let scrolled = |_: &mut Window, cx: &mut App| {
+                cx.new(|_| Scrolled {
+                    axis,
+                    handle: gpui_kit::ScrollHandle::new(),
+                })
+            };
+            gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, scrolled)
+                .expect("open a window")
         });
         let cx = VisualTestContext::from_window(window, cx).into_mut();
         draw_settled(cx);
@@ -3019,7 +3571,9 @@ mod tests {
 
     /// How far the box is scrolled along its axis.
     fn scrolled_by(view: &Entity<Scrolled>, cx: &mut VisualTestContext) -> f32 {
-        view.read_with(cx, |view, _| -f32::from(view.handle.offset().along(view.axis)))
+        view.read_with(cx, |view, _| {
+            -f32::from(view.handle.offset().along(view.axis))
+        })
     }
 
     /// The point `at` along the bar of a [`Scrolled`] along `axis`, in the middle of its 10px.
@@ -3067,7 +3621,9 @@ mod tests {
     /// is on that side of the thumb, and stops where the thumb reaches it or the button
     /// comes up.
     #[gpui_kit::test]
-    fn a_press_held_on_the_track_pages_until_the_thumb_reaches_the_pointer(cx: &mut TestAppContext) {
+    fn a_press_held_on_the_track_pages_until_the_thumb_reaches_the_pointer(
+        cx: &mut TestAppContext,
+    ) {
         use gpui_kit::{Modifiers, MouseButton};
         let (view, cx) = scrolled(Axis::Vertical, cx);
         let wait = |time: std::time::Duration, cx: &mut VisualTestContext| {
@@ -3080,7 +3636,11 @@ mod tests {
                 wait(TRACK_REPEAT, cx);
             }
         };
-        cx.simulate_mouse_down(on_bar(Axis::Vertical, 60.), MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_down(
+            on_bar(Axis::Vertical, 60.),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
         draw_settled(cx);
         assert_eq!(scrolled_by(&view, cx), 87.);
         wait(TRACK_FIRST_REPEAT - std::time::Duration::from_millis(1), cx);
@@ -3091,10 +3651,18 @@ mod tests {
         assert_eq!(scrolled_by(&view, cx), 261.);
 
         // Off the bar, the pages wait; back on it, they go on.
-        cx.simulate_mouse_move(gpui_kit::point(px(50.), px(60.)), MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(
+            gpui_kit::point(px(50.), px(60.)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
         ticks(4, cx);
         assert_eq!(scrolled_by(&view, cx), 261.);
-        cx.simulate_mouse_move(on_bar(Axis::Vertical, 60.), MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(
+            on_bar(Axis::Vertical, 60.),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
         ticks(1, cx);
         assert_eq!(scrolled_by(&view, cx), 348.);
 
@@ -3102,13 +3670,25 @@ mod tests {
         ticks(2, cx);
         assert_eq!(scrolled_by(&view, cx), 522.);
         ticks(4, cx);
-        assert_eq!(scrolled_by(&view, cx), 522., "the thumb reached the pointer");
+        assert_eq!(
+            scrolled_by(&view, cx),
+            522.,
+            "the thumb reached the pointer"
+        );
 
         // Further down, the pages go on, until the button comes up.
-        cx.simulate_mouse_move(on_bar(Axis::Vertical, 95.), MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(
+            on_bar(Axis::Vertical, 95.),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
         ticks(1, cx);
         assert_eq!(scrolled_by(&view, cx), 609.);
-        cx.simulate_mouse_up(on_bar(Axis::Vertical, 95.), MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_up(
+            on_bar(Axis::Vertical, 95.),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
         ticks(4, cx);
         assert_eq!(scrolled_by(&view, cx), 609.);
     }
@@ -3148,11 +3728,18 @@ mod tests {
         use gpui_kit::{Modifiers, MouseButton, point};
         let (view, cx) = scrolled_in_root(Axis::Vertical, cx);
         let text = cx.debug_bounds("text").expect("the text is drawn");
-        let (start, end) = (point(text.left() + px(1.), text.center().y), point(text.right() - px(1.), text.center().y));
+        let (start, end) = (
+            point(text.left() + px(1.), text.center().y),
+            point(text.right() - px(1.), text.center().y),
+        );
         let drag = |from: Point<Pixels>, to: Point<Pixels>, cx: &mut VisualTestContext| {
             cx.simulate_mouse_move(from, None, Modifiers::none());
             cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
-            cx.simulate_mouse_move(point(from.x, from.y + px(5.)), MouseButton::Left, Modifiers::none());
+            cx.simulate_mouse_move(
+                point(from.x, from.y + px(5.)),
+                MouseButton::Left,
+                Modifiers::none(),
+            );
             cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
             cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
             draw_settled(cx);
@@ -3166,14 +3753,20 @@ mod tests {
         assert_eq!(drag(on_bar(Axis::Vertical, 5.), end, cx), "");
         assert_eq!(scrolled_by(&view, cx), 813., "paged up");
 
-        assert_eq!(drag(start, end, cx), "Some selectable text", "a drag over the text selects it");
+        assert_eq!(
+            drag(start, end, cx),
+            "Some selectable text",
+            "a drag over the text selects it"
+        );
     }
 
     /// Chromium's bar is part of its scroller: the wheel over a vertical bar scrolls what it
     /// scrolls, within its range, and not the column around it, until it is at its end; the
     /// wheel then goes on to the column.
     #[gpui_kit::test]
-    fn a_wheel_over_a_vertical_bar_scrolls_what_it_scrolls_then_what_holds_it(cx: &mut TestAppContext) {
+    fn a_wheel_over_a_vertical_bar_scrolls_what_it_scrolls_then_what_holds_it(
+        cx: &mut TestAppContext,
+    ) {
         let (view, cx) = nested(Axis::Vertical, cx);
         let bar = on_bar(Axis::Vertical, 50.);
         wheel(bar, 0., -100., cx);
@@ -3183,16 +3776,26 @@ mod tests {
         wheel(bar, 0., 300., cx);
         assert_eq!(nested_by(&view, cx), (600., 0.), "back");
         wheel(bar, 0., -1000., cx);
-        assert_eq!(nested_by(&view, cx), (900., 0.), "to the end, and no further");
+        assert_eq!(
+            nested_by(&view, cx),
+            (900., 0.),
+            "to the end, and no further"
+        );
         wheel(bar, 0., -100., cx);
-        assert_eq!(nested_by(&view, cx), (900., 100.), "at its end, the column scrolls");
+        assert_eq!(
+            nested_by(&view, cx),
+            (900., 100.),
+            "at its end, the column scrolls"
+        );
     }
 
     /// The wheel over a horizontal bar scrolls what it scrolls sideways; a scroll going
     /// mostly downwards (a vertical wheel, or a trackpad drifting sideways) leaves it and
     /// scrolls the column around it, as over the box itself.
     #[gpui_kit::test]
-    fn a_wheel_over_a_horizontal_bar_scrolls_sideways_and_leaves_a_vertical_one(cx: &mut TestAppContext) {
+    fn a_wheel_over_a_horizontal_bar_scrolls_sideways_and_leaves_a_vertical_one(
+        cx: &mut TestAppContext,
+    ) {
         let (view, cx) = nested(Axis::Horizontal, cx);
         let bar = on_bar(Axis::Horizontal, 50.);
         wheel(bar, -100., 0., cx);
@@ -3200,8 +3803,16 @@ mod tests {
         wheel(bar, -2000., 0., cx);
         assert_eq!(nested_by(&view, cx), (900., 0.), "as far as it scrolls");
         wheel(bar, 300., -100., cx);
-        assert_eq!(nested_by(&view, cx), (600., 0.), "mostly sideways: sideways only");
+        assert_eq!(
+            nested_by(&view, cx),
+            (600., 0.),
+            "mostly sideways: sideways only"
+        );
         wheel(bar, -10., -30., cx);
-        assert_eq!(nested_by(&view, cx), (600., 30.), "mostly downwards: the column");
+        assert_eq!(
+            nested_by(&view, cx),
+            (600., 30.),
+            "mostly downwards: the column"
+        );
     }
 }

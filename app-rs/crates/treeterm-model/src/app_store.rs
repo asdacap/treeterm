@@ -23,8 +23,8 @@ use treeterm_core::connection::dialer::GrpcDialer;
 use treeterm_core::connection::process::{ProcessSpawner, TokioSpawner};
 use treeterm_core::connection::ssh::DaemonBinaries;
 use treeterm_core::connection::{
-    ConnectPhase, ConnectionErrorKind, ConnectionId, ConnectionInfo, ConnectionManager, ConnectionStatus,
-    ConnectionTarget, OutdatedDaemon, SshEnvironment, WatchFailure,
+    ConnectPhase, ConnectionErrorKind, ConnectionId, ConnectionInfo, ConnectionManager,
+    ConnectionStatus, ConnectionTarget, OutdatedDaemon, SshEnvironment, WatchFailure,
 };
 use treeterm_core::daemon::{DaemonConnection, ShutdownError};
 use treeterm_core::exec::ExecApi;
@@ -33,8 +33,10 @@ use treeterm_core::rt::{Fut, Rt};
 use treeterm_core::settings::SshConnectionConfig;
 use treeterm_core::wire::workspace_file::WorktreeSettings;
 
-use crate::session_store::{ConnectionStatus as SessionConnection, Restore, SessionEvent, SessionState, SessionStore};
 use crate::daemon_update::DaemonUpdateModel;
+use crate::session_store::{
+    ConnectionStatus as SessionConnection, Restore, SessionEvent, SessionState, SessionStore,
+};
 use crate::settings_store::SettingsStore;
 use crate::tool_tabs::ssh_upload::UploadTabs;
 use crate::traffic::ConnectionTraffic;
@@ -45,10 +47,16 @@ pub enum ConnState {
     Connecting(ConnectPhase),
     Connected(Entity<SessionStore>),
     /// Lost; the manager retries with backoff.
-    Reconnecting { attempt: u32, error: String },
+    Reconnecting {
+        attempt: u32,
+        error: String,
+    },
     /// The first connect failed, its session did not load, or reconnecting was stopped.
     /// `hash_mismatch`: the remote daemon is outdated (offer refresh / connect anyway).
-    Failed { error: String, hash_mismatch: bool },
+    Failed {
+        error: String,
+        hash_mismatch: bool,
+    },
 }
 
 /// One connection in the sidebar.
@@ -92,7 +100,10 @@ enum Previous {
     Kept(Entity<SessionStore>),
     /// The next generation is up: the store writes its deferred bodies on it
     /// ([`SessionStore::hand_over`]), then a fresh store is built on it.
-    HandingOver { session: Entity<SessionStore>, task: Task<()> },
+    HandingOver {
+        session: Entity<SessionStore>,
+        task: Task<()>,
+    },
     /// The fresh store is loading its session. The last one, its bodies written and its
     /// writes deferred again, is disposed once that store is restored; if the generation is
     /// lost first, it is kept again, with its workspaces and the one it had active. (Electron
@@ -125,7 +136,9 @@ impl SessionSlot {
     pub fn session(&self) -> Option<&Entity<SessionStore>> {
         match &self.state {
             ConnState::Connected(session) => Some(session),
-            ConnState::Connecting(_) | ConnState::Reconnecting { .. } | ConnState::Failed { .. } => None,
+            ConnState::Connecting(_)
+            | ConnState::Reconnecting { .. }
+            | ConnState::Failed { .. } => None,
         }
     }
 
@@ -139,9 +152,9 @@ impl SessionSlot {
     fn previous_session(&self) -> Option<&Entity<SessionStore>> {
         match &self.previous {
             Previous::Nothing => None,
-            Previous::Kept(session) | Previous::HandingOver { session, .. } | Previous::Replacing(session) => {
-                Some(session)
-            }
+            Previous::Kept(session)
+            | Previous::HandingOver { session, .. }
+            | Previous::Replacing(session) => Some(session),
         }
     }
 
@@ -178,7 +191,10 @@ pub enum IdlePane {
 pub enum AppEvent {
     /// A workspace was marked unread: ding if sound is on, and notify a window in the
     /// background.
-    Attention { connection: ConnectionId, workspace: String },
+    Attention {
+        connection: ConnectionId,
+        workspace: String,
+    },
     /// A connect from the connection picker started (`startRemoteConnect`): the window shows
     /// the connection's session pane while it connects.
     ShowSessionPane(ConnectionId),
@@ -220,7 +236,12 @@ pub struct AppStore {
 }
 
 impl AppStore {
-    pub fn new(rt: Rt, spec: LocalDaemonSpec, settings: Entity<SettingsStore>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        rt: Rt,
+        spec: LocalDaemonSpec,
+        settings: Entity<SettingsStore>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         // Remote hosts get the musl daemons shipped next to the local one.
         let daemon_dir = spec
             .binary
@@ -253,12 +274,16 @@ impl AppStore {
             }
         };
         let local_socket = spec.socket_path.clone();
-        let mut manager = ConnectionManager::new(rt.clone(), GrpcDialer::new(rt.clone(), spec), spawner, ssh);
+        let mut manager =
+            ConnectionManager::new(rt.clone(), GrpcDialer::new(rt.clone(), spec), spawner, ssh);
         // Subscribe before connecting so no status is missed.
         let mut updates = manager.status_changes();
         let status = cx.spawn(async move |this, cx| {
             while let Some(info) = updates.next().await {
-                if this.update(cx, |store, cx| store.on_status(info, cx)).is_err() {
+                if this
+                    .update(cx, |store, cx| store.on_status(info, cx))
+                    .is_err()
+                {
                     return;
                 }
             }
@@ -280,21 +305,25 @@ impl AppStore {
     }
 
     fn insert_slot(&mut self, id: ConnectionId, target: ConnectionTarget, cx: &mut Context<Self>) {
-        self.sessions.entry(id.clone()).or_insert_with(|| SessionSlot {
-            id,
-            target,
-            state: ConnState::Connecting(ConnectPhase::Daemon),
-            previous: Previous::Nothing,
-            landing: Landing::Stay,
-            traffic: cx.new(ConnectionTraffic::new),
-            update: cx.new(|_| DaemonUpdateModel::default()),
-            _events: None,
-        });
+        self.sessions
+            .entry(id.clone())
+            .or_insert_with(|| SessionSlot {
+                id,
+                target,
+                state: ConnState::Connecting(ConnectPhase::Daemon),
+                previous: Previous::Nothing,
+                landing: Landing::Stay,
+                traffic: cx.new(ConnectionTraffic::new),
+                update: cx.new(|_| DaemonUpdateModel::default()),
+                _events: None,
+            });
     }
 
     /// Replace the connection's daemon in place by the build this app ships.
     pub fn update_daemon(&self, id: &ConnectionId, cx: &mut Context<Self>) {
-        let Some(slot) = self.sessions.get(id) else { return };
+        let Some(slot) = self.sessions.get(id) else {
+            return;
+        };
         match self.manager.update_daemon(id) {
             Ok(update) => slot.update.update(cx, |model, cx| model.start(update, cx)),
             // Only offered while connected.
@@ -321,16 +350,22 @@ impl AppStore {
         }
         match &slot.state {
             ConnState::Connecting(_) | ConnState::Connected(_) => IdlePane::Splash,
-            ConnState::Reconnecting { attempt, error } => {
-                IdlePane::Reconnecting { attempt: *attempt, error: error.clone() }
-            }
-            ConnState::Failed { error, .. } => IdlePane::Failed { error: error.clone() },
+            ConnState::Reconnecting { attempt, error } => IdlePane::Reconnecting {
+                attempt: *attempt,
+                error: error.clone(),
+            },
+            ConnState::Failed { error, .. } => IdlePane::Failed {
+                error: error.clone(),
+            },
         }
     }
 
     /// The local connection's session store, when connected.
     pub fn local_session(&self) -> Option<Entity<SessionStore>> {
-        self.sessions.values().find(|slot| slot.is_local()).and_then(|slot| slot.session().cloned())
+        self.sessions
+            .values()
+            .find(|slot| slot.is_local())
+            .and_then(|slot| slot.session().cloned())
     }
 
     pub fn manager(&self) -> &ConnectionManager<GrpcDialer> {
@@ -349,16 +384,28 @@ impl AppStore {
     /// The connection picker's Connect (`startRemoteConnect`, then `ssh.connect`): the window
     /// shows the session pane while it connects, then lands as with
     /// [`AppStore::connect_remote`].
-    pub fn start_remote_connect(&mut self, config: SshConnectionConfig, outdated: OutdatedDaemon, cx: &mut Context<Self>) {
+    pub fn start_remote_connect(
+        &mut self,
+        config: SshConnectionConfig,
+        outdated: OutdatedDaemon,
+        cx: &mut Context<Self>,
+    ) {
         // A remote connection's id is its saved connection's.
-        cx.emit(AppEvent::ShowSessionPane(ConnectionId::new(config.id.clone())));
+        cx.emit(AppEvent::ShowSessionPane(ConnectionId::new(
+            config.id.clone(),
+        )));
         self.connect_remote(config, outdated, cx);
     }
 
     /// Connect to an ssh host (`ssh.connect`, then `addRemoteSession`). An existing healthy
     /// connection is kept. Once its session is restored the window shows its first
     /// workspace; a session with none gets one at the remote `$HOME`.
-    pub fn connect_remote(&mut self, config: SshConnectionConfig, outdated: OutdatedDaemon, cx: &mut Context<Self>) {
+    pub fn connect_remote(
+        &mut self,
+        config: SshConnectionConfig,
+        outdated: OutdatedDaemon,
+        cx: &mut Context<Self>,
+    ) {
         let target = ConnectionTarget::Remote(Arc::new(config.clone()));
         let settled = self.manager.connect_remote(config, outdated);
         let id = settled.id().clone();
@@ -396,7 +443,12 @@ impl AppStore {
     }
 
     /// Connect again to an outdated remote daemon, refreshing it or accepting it.
-    pub fn reconnect_outdated(&mut self, id: &ConnectionId, outdated: OutdatedDaemon, cx: &mut Context<Self>) {
+    pub fn reconnect_outdated(
+        &mut self,
+        id: &ConnectionId,
+        outdated: OutdatedDaemon,
+        cx: &mut Context<Self>,
+    ) {
         let config = match self.sessions.get(id).map(|slot| &slot.target) {
             Some(ConnectionTarget::Remote(config)) => (**config).clone(),
             Some(ConnectionTarget::Local) | None => return,
@@ -422,13 +474,16 @@ impl AppStore {
     /// The connection is closed for good: dispose its stores. A kept store's unsaved bodies
     /// go with it, as with Electron's `disconnectSession`, and so do its Upload tabs' models.
     fn retire(&self, slot: SessionSlot, cx: &mut Context<Self>) {
-        self.uploads.update(cx, |uploads, _| uploads.forget_connection(&slot.id));
+        self.uploads
+            .update(cx, |uploads, _| uploads.forget_connection(&slot.id));
         if let ConnState::Connected(session) = slot.state {
             session.update(cx, |session, cx| session.dispose(cx));
         }
         match slot.previous {
             Previous::Nothing => {}
-            Previous::Kept(session) | Previous::HandingOver { session, .. } | Previous::Replacing(session) => {
+            Previous::Kept(session)
+            | Previous::HandingOver { session, .. }
+            | Previous::Replacing(session) => {
                 session.update(cx, |session, cx| session.dispose(cx));
             }
         }
@@ -445,21 +500,34 @@ impl AppStore {
                 slot._events = None;
                 Some(session.clone())
             }
-            ConnState::Connecting(_) | ConnState::Reconnecting { .. } | ConnState::Failed { .. } => None,
+            ConnState::Connecting(_)
+            | ConnState::Reconnecting { .. }
+            | ConnState::Failed { .. } => None,
         };
-        let kept = match (std::mem::replace(&mut slot.previous, Previous::Nothing), connected) {
+        let kept = match (
+            std::mem::replace(&mut slot.previous, Previous::Nothing),
+            connected,
+        ) {
             (Previous::Replacing(session), Some(unloaded)) => {
                 unloaded.update(cx, |s, cx| s.dispose(cx));
                 Some(session)
             }
-            (Previous::Nothing | Previous::Kept(_) | Previous::HandingOver { .. }, Some(session)) => Some(session),
-            (Previous::Kept(session) | Previous::HandingOver { session, .. } | Previous::Replacing(session), None) => {
-                Some(session)
-            }
+            (
+                Previous::Nothing | Previous::Kept(_) | Previous::HandingOver { .. },
+                Some(session),
+            ) => Some(session),
+            (
+                Previous::Kept(session)
+                | Previous::HandingOver { session, .. }
+                | Previous::Replacing(session),
+                None,
+            ) => Some(session),
             (Previous::Nothing, None) => None,
         };
         if let Some(session) = kept {
-            session.update(cx, |s, cx| s.set_connection_status(SessionConnection::Disconnected, cx));
+            session.update(cx, |s, cx| {
+                s.set_connection_status(SessionConnection::Disconnected, cx)
+            });
             slot.previous = Previous::Kept(session);
         }
     }
@@ -488,12 +556,15 @@ impl AppStore {
             ConnectionStatus::Connected { daemon } => {
                 tracing::info!(%id, "connected");
                 match self.manager.daemon_update(&id) {
-                    Ok(check) => slot.update.update(cx, |update, cx| update.connected(check, cx)),
+                    Ok(check) => slot
+                        .update
+                        .update(cx, |update, cx| update.connected(check, cx)),
                     // Already lost again.
                     Err(error) => tracing::debug!(%id, %error, "daemon build not checked"),
                 }
                 let received = daemon.received().clone();
-                slot.traffic.update(cx, |traffic, cx| traffic.attach_generation(received, cx));
+                slot.traffic
+                    .update(cx, |traffic, cx| traffic.attach_generation(received, cx));
                 match std::mem::replace(&mut slot.previous, Previous::Nothing) {
                     Previous::Nothing => {
                         // The connection's first session (also a failed first connect,
@@ -504,14 +575,19 @@ impl AppStore {
                         }
                         self.connect_session(&id, daemon, Restore::FirstRef, cx);
                     }
-                    Previous::Kept(session) | Previous::HandingOver { session, .. } | Previous::Replacing(session) => {
+                    Previous::Kept(session)
+                    | Previous::HandingOver { session, .. }
+                    | Previous::Replacing(session) => {
                         self.hand_over(&id, session, daemon, cx);
                     }
                 }
             }
             ConnectionStatus::Reconnecting { attempt, error } => {
                 tracing::warn!(%id, attempt, %error, "reconnecting");
-                slot.state = ConnState::Reconnecting { attempt, error: error.to_string() };
+                slot.state = ConnState::Reconnecting {
+                    attempt,
+                    error: error.to_string(),
+                };
             }
             ConnectionStatus::Error { error } => {
                 tracing::error!(%id, %error, "connection failed");
@@ -537,12 +613,22 @@ impl AppStore {
 
     /// Build the session store of a new connection generation; `restore` is what it makes
     /// active once restored.
-    fn connect_session(&mut self, id: &ConnectionId, daemon: DaemonConnection, restore: Restore, cx: &mut Context<Self>) {
+    fn connect_session(
+        &mut self,
+        id: &ConnectionId,
+        daemon: DaemonConnection,
+        restore: Restore,
+        cx: &mut Context<Self>,
+    ) {
         let Some(slot) = self.sessions.get(id) else {
             return;
         };
         tracing::info!(%id, "creating new session store");
-        let (client_id, settings, llm) = (self.client_id.clone(), self.settings.clone(), self.llm.clone());
+        let (client_id, settings, llm) = (
+            self.client_id.clone(),
+            self.settings.clone(),
+            self.llm.clone(),
+        );
         let traffic = slot.traffic.clone();
         let remote = (!slot.is_local()).then(|| crate::web_app::RemoteHost {
             app: cx.weak_entity(),
@@ -560,17 +646,30 @@ impl AppStore {
         });
         cx.observe(&session, |_, _, cx| cx.notify()).detach();
         let owned = id.clone();
-        let events = cx.subscribe(&session, move |store, session, event: &SessionEvent, cx| match event {
-            SessionEvent::Failed(reason) => store.on_session_failed(&owned, session, reason, cx),
-            SessionEvent::LoadFailed(failure) => store.on_session_load_failed(&owned, session, failure.clone(), cx),
-            SessionEvent::Restored => store.on_restored(&owned, &session, cx),
-            SessionEvent::WorkspaceRemoved(workspace) => {
-                store.uploads.update(cx, |uploads, _| uploads.forget_workspace(&owned, workspace));
-            }
-            SessionEvent::AttentionRecorded(workspace) => {
-                cx.emit(AppEvent::Attention { connection: owned.clone(), workspace: workspace.clone() });
-            }
-        });
+        let events =
+            cx.subscribe(
+                &session,
+                move |store, session, event: &SessionEvent, cx| match event {
+                    SessionEvent::Failed(reason) => {
+                        store.on_session_failed(&owned, session, reason, cx)
+                    }
+                    SessionEvent::LoadFailed(failure) => {
+                        store.on_session_load_failed(&owned, session, failure.clone(), cx)
+                    }
+                    SessionEvent::Restored => store.on_restored(&owned, &session, cx),
+                    SessionEvent::WorkspaceRemoved(workspace) => {
+                        store
+                            .uploads
+                            .update(cx, |uploads, _| uploads.forget_workspace(&owned, workspace));
+                    }
+                    SessionEvent::AttentionRecorded(workspace) => {
+                        cx.emit(AppEvent::Attention {
+                            connection: owned.clone(),
+                            workspace: workspace.clone(),
+                        });
+                    }
+                },
+            );
         let Some(slot) = self.sessions.get_mut(id) else {
             return;
         };
@@ -582,7 +681,13 @@ impl AppStore {
     /// the kept store writes its deferred bodies on the new connection, then a fresh store
     /// is built to replace it. Until then the slot keeps the state the connection was lost
     /// with.
-    fn hand_over(&mut self, id: &ConnectionId, session: Entity<SessionStore>, daemon: DaemonConnection, cx: &mut Context<Self>) {
+    fn hand_over(
+        &mut self,
+        id: &ConnectionId,
+        session: Entity<SessionStore>,
+        daemon: DaemonConnection,
+        cx: &mut Context<Self>,
+    ) {
         tracing::info!(%id, session = %session.read(cx).session_id(), "connection reconnected");
         let flush = session.update(cx, |s, cx| s.hand_over(daemon.clone(), cx));
         let owned = id.clone();
@@ -597,11 +702,18 @@ impl AppStore {
         }
     }
 
-    fn finish_hand_over(&mut self, id: &ConnectionId, daemon: DaemonConnection, cx: &mut Context<Self>) {
+    fn finish_hand_over(
+        &mut self,
+        id: &ConnectionId,
+        daemon: DaemonConnection,
+        cx: &mut Context<Self>,
+    ) {
         let Some(slot) = self.sessions.get_mut(id) else {
             return;
         };
-        let Previous::HandingOver { session, task } = std::mem::replace(&mut slot.previous, Previous::Nothing) else {
+        let Previous::HandingOver { session, task } =
+            std::mem::replace(&mut slot.previous, Previous::Nothing)
+        else {
             unreachable!("a hand-over that is replaced is cancelled with its task");
         };
         // This very task is finishing: detach it rather than cancel it mid-poll.
@@ -612,7 +724,9 @@ impl AppStore {
             None => Restore::FirstRef,
         };
         // Its bodies are written; it writes nothing more unless it is kept again.
-        session.update(cx, |s, cx| s.set_connection_status(SessionConnection::Disconnected, cx));
+        session.update(cx, |s, cx| {
+            s.set_connection_status(SessionConnection::Disconnected, cx)
+        });
         self.connect_session(id, daemon, restore, cx);
         if let Some(slot) = self.sessions.get_mut(id) {
             slot.previous = Previous::Replacing(session);
@@ -622,8 +736,17 @@ impl AppStore {
 
     /// The connection's session store was restored: the window lands where the connection
     /// asked, and a remote's saved port forwards start.
-    fn on_restored(&mut self, id: &ConnectionId, session: &Entity<SessionStore>, cx: &mut Context<Self>) {
-        let Some(slot) = self.sessions.get_mut(id).filter(|slot| slot.session() == Some(session)) else {
+    fn on_restored(
+        &mut self,
+        id: &ConnectionId,
+        session: &Entity<SessionStore>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(slot) = self
+            .sessions
+            .get_mut(id)
+            .filter(|slot| slot.session() == Some(session))
+        else {
             return;
         };
         // The store it replaces is done with (`handleReconnected` disposes it).
@@ -684,7 +807,8 @@ impl AppStore {
         let Some(slot) = self.sessions.get_mut(id) else {
             return;
         };
-        let Landing::ResolvingHome(task) = std::mem::replace(&mut slot.landing, Landing::Stay) else {
+        let Landing::ResolvingHome(task) = std::mem::replace(&mut slot.landing, Landing::Stay)
+        else {
             unreachable!("a landing that is replaced cancels its task");
         };
         // This very task is finishing: detach it rather than cancel it mid-poll.
@@ -693,13 +817,21 @@ impl AppStore {
             unreachable!("a status change ends the lookup (on_status)");
         };
         tracing::info!(%id, %path, "no workspaces: opening the remote home");
-        session.update(cx, |s, cx| s.open_workspace(path, WorktreeSettings::default(), cx));
+        session.update(cx, |s, cx| {
+            s.open_workspace(path, WorktreeSettings::default(), cx)
+        });
         cx.emit(AppEvent::ShowSession(id.clone()));
     }
 
     /// The session store's own watch died before the manager noticed: force a new
     /// generation (the store is kept when the status changes, and hands over to it).
-    fn on_session_failed(&mut self, id: &ConnectionId, session: Entity<SessionStore>, reason: &str, cx: &mut Context<Self>) {
+    fn on_session_failed(
+        &mut self,
+        id: &ConnectionId,
+        session: Entity<SessionStore>,
+        reason: &str,
+        cx: &mut Context<Self>,
+    ) {
         let current = self.sessions.get(id).and_then(SessionSlot::session);
         if current != Some(&session) {
             return; // already replaced
@@ -785,7 +917,10 @@ mod tests {
 
     impl ScriptedExec {
         fn new(events: Vec<Result<ExecEvent, ExecError>>) -> Self {
-            Self { events, calls: Mutex::new(Vec::new()) }
+            Self {
+                events,
+                calls: Mutex::new(Vec::new()),
+            }
         }
     }
 
@@ -801,7 +936,10 @@ mod tests {
     }
 
     fn prints(stdout: &str, code: i32) -> ScriptedExec {
-        ScriptedExec::new(vec![Ok(ExecEvent::Stdout(stdout.as_bytes().to_vec())), Ok(ExecEvent::Exit { code })])
+        ScriptedExec::new(vec![
+            Ok(ExecEvent::Stdout(stdout.as_bytes().to_vec())),
+            Ok(ExecEvent::Exit { code }),
+        ])
     }
 
     #[test]
@@ -810,7 +948,10 @@ mod tests {
         assert_eq!(resolve(&exec), "/root");
         let calls = exec.calls.lock().unwrap();
         assert_eq!(calls.len(), 1);
-        assert_eq!((calls[0].cwd.as_str(), calls[0].command.as_str()), ("/", "sh"));
+        assert_eq!(
+            (calls[0].cwd.as_str(), calls[0].command.as_str()),
+            ("/", "sh")
+        );
         assert_eq!(calls[0].args, ["-c", "echo $HOME"]);
     }
 

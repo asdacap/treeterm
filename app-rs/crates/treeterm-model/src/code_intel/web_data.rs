@@ -970,4 +970,3 @@ pub const CSS_COLORS: &[(&str, &str)] = &[
     ("yellow", "#ffff00"),
     ("yellowgreen", "#9acd32"),
 ];
-

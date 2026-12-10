@@ -5,7 +5,10 @@
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, ClickEvent, Context, Div, ElementId, Entity, SharedString, Subscription, Window, div, px, rgb};
+use gpui_kit::{
+    App, ClickEvent, Context, Div, ElementId, Entity, SharedString, Subscription, Window, div, px,
+    rgb,
+};
 use treeterm_core::settings::SshConnectionConfig;
 use treeterm_model::app_store::AppStore;
 use treeterm_model::ssh_connection_form::{ConnectionFields, ConnectionForm};
@@ -33,24 +36,47 @@ impl ConnectionPicker {
         let mut input = |placeholder: &str, value: &str| {
             let placeholder = placeholder.to_owned();
             let value = value.to_owned();
-            cx.new(|cx| InputState::new(window, cx).placeholder(placeholder).default_value(value))
+            cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder(placeholder)
+                    .default_value(value)
+            })
         };
-        let (host, user, port) =
-            (input("hostname or IP", &blank.host), input("username", &blank.user), input("22", &blank.port));
-        let (identity_file, label) = (input("~/.ssh/id_rsa", &blank.identity_file), input("display name", &blank.label));
+        let (host, user, port) = (
+            input("hostname or IP", &blank.host),
+            input("username", &blank.user),
+            input("22", &blank.port),
+        );
+        let (identity_file, label) = (
+            input("~/.ssh/id_rsa", &blank.identity_file),
+            input("display name", &blank.label),
+        );
         let forward_local = input("local port", "");
         let forward_host = input("remote host", "localhost");
         let forward_remote = input("remote port", "");
-        let _subscriptions = [&host, &user, &port, &identity_file, &label, &forward_local, &forward_host, &forward_remote]
-            .into_iter()
-            .map(|state| {
-                cx.subscribe_in(state, window, |picker, _, event: &InputEvent, window, cx| match event {
+        let _subscriptions = [
+            &host,
+            &user,
+            &port,
+            &identity_file,
+            &label,
+            &forward_local,
+            &forward_host,
+            &forward_remote,
+        ]
+        .into_iter()
+        .map(|state| {
+            cx.subscribe_in(
+                state,
+                window,
+                |picker, _, event: &InputEvent, window, cx| match event {
                     InputEvent::PressEnter { .. } => picker.connect_new(window, cx),
                     InputEvent::Change => cx.notify(),
                     InputEvent::Focus | InputEvent::Blur => {}
-                })
-            })
-            .collect();
+                },
+            )
+        })
+        .collect();
         Self {
             host,
             user,
@@ -67,20 +93,38 @@ impl ConnectionPicker {
     }
 
     fn saved(&self, cx: &App) -> Vec<SshConnectionConfig> {
-        self.store.read(cx).settings().read(cx).settings().ssh.saved_connections.clone()
+        self.store
+            .read(cx)
+            .settings()
+            .read(cx)
+            .settings()
+            .ssh
+            .saved_connections
+            .clone()
     }
 
     /// `connectAndCreateSession`: close, and the window shows the session pane while it
     /// connects.
-    fn connect(&mut self, config: SshConnectionConfig, window: &mut Window, cx: &mut Context<Self>) {
+    fn connect(
+        &mut self,
+        config: SshConnectionConfig,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let outdated = self.form.outdated();
-        self.store.update(cx, |s, cx| s.start_remote_connect(config, outdated, cx));
+        self.store
+            .update(cx, |s, cx| s.start_remote_connect(config, outdated, cx));
         window.close_dialog(cx);
         cx.notify();
     }
 
     /// `handleConnectSaved`.
-    fn connect_saved(&mut self, config: SshConnectionConfig, window: &mut Window, cx: &mut Context<Self>) {
+    fn connect_saved(
+        &mut self,
+        config: SshConnectionConfig,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.form.connect_saved();
         self.connect(config, window, cx);
     }
@@ -125,7 +169,9 @@ impl ConnectionPicker {
 
     fn remove_saved(&mut self, id: String, cx: &mut Context<Self>) {
         let settings = self.store.read(cx).settings().clone();
-        settings.update(cx, |store, cx| store.update(move |s| s.ssh.saved_connections.retain(|c| c.id != id), cx));
+        settings.update(cx, |store, cx| {
+            store.update(move |s| s.ssh.saved_connections.retain(|c| c.id != id), cx)
+        });
         cx.notify();
     }
 
@@ -139,13 +185,20 @@ impl ConnectionPicker {
     /// "Add": the forward inputs go back to empty, `localhost` and empty.
     fn add_forward(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = |state: &Entity<InputState>, cx: &App| state.read(cx).value().to_string();
-        let (local, host, remote) = (text(&self.forward_local, cx), text(&self.forward_host, cx), text(&self.forward_remote, cx));
+        let (local, host, remote) = (
+            text(&self.forward_local, cx),
+            text(&self.forward_host, cx),
+            text(&self.forward_remote, cx),
+        );
         if !self.form.add_forward(&local, &host, &remote) {
             return;
         }
-        self.forward_local.update(cx, |input, cx| input.set_value("", window, cx));
-        self.forward_host.update(cx, |input, cx| input.set_value("localhost", window, cx));
-        self.forward_remote.update(cx, |input, cx| input.set_value("", window, cx));
+        self.forward_local
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        self.forward_host
+            .update(cx, |input, cx| input.set_value("localhost", window, cx));
+        self.forward_remote
+            .update(cx, |input, cx| input.set_value("", window, cx));
         cx.notify();
     }
 }
@@ -179,7 +232,14 @@ fn labelled(label: &'static str, input: Input) -> Div {
     div()
         .flex_1()
         .min_w_0()
-        .child(div().mb(px(4.)).text_size(px(12.)).line_height(px(14.)).text_color(rgb(look::SUBTLE)).child(label))
+        .child(
+            div()
+                .mb(px(4.))
+                .text_size(px(12.))
+                .line_height(px(14.))
+                .text_color(rgb(look::SUBTLE))
+                .child(label),
+        )
         .child(input)
 }
 
@@ -252,9 +312,17 @@ impl Render for ConnectionPicker {
                             .items_baseline()
                             .child(div().min_w_0().child(config.display_name()))
                             .when(forwards > 0, |d| {
-                                d.child(div().flex_shrink_0().ml(px(6.)).text_size(px(11.)).text_color(rgb(look::SUBTLE)).child(
-                                    format!("({forwards} port fwd{})", if forwards > 1 { "s" } else { "" }),
-                                ))
+                                d.child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .ml(px(6.))
+                                        .text_size(px(11.))
+                                        .text_color(rgb(look::SUBTLE))
+                                        .child(format!(
+                                            "({forwards} port fwd{})",
+                                            if forwards > 1 { "s" } else { "" }
+                                        )),
+                                )
                             }),
                     )
                     .child(
@@ -263,18 +331,42 @@ impl Render for ConnectionPicker {
                             .flex_shrink_0()
                             .gap(px(4.))
                             .child(
-                                small_button(SharedString::from(format!("fill-{i}")), "Fill", look::TEXT, window, cx)
-                                    .on_click(cx.listener(move |picker, _, window, cx| picker.fill(&fill, window, cx))),
+                                small_button(
+                                    SharedString::from(format!("fill-{i}")),
+                                    "Fill",
+                                    look::TEXT,
+                                    window,
+                                    cx,
+                                )
+                                .on_click(cx.listener(
+                                    move |picker, _, window, cx| picker.fill(&fill, window, cx),
+                                )),
                             )
                             .child(
-                                small_button(SharedString::from(format!("connect-{i}")), "Connect", look::TEXT, window, cx)
-                                    .on_click(cx.listener(move |picker, _, window, cx| {
+                                small_button(
+                                    SharedString::from(format!("connect-{i}")),
+                                    "Connect",
+                                    look::TEXT,
+                                    window,
+                                    cx,
+                                )
+                                .on_click(cx.listener(
+                                    move |picker, _, window, cx| {
                                         picker.connect_saved(connect.clone(), window, cx)
-                                    })),
+                                    },
+                                )),
                             )
                             .child(
-                                small_button(SharedString::from(format!("remove-{i}")), "Remove", look::DANGER, window, cx)
-                                    .on_click(cx.listener(move |picker, _, _, cx| picker.remove_saved(remove.clone(), cx))),
+                                small_button(
+                                    SharedString::from(format!("remove-{i}")),
+                                    "Remove",
+                                    look::DANGER,
+                                    window,
+                                    cx,
+                                )
+                                .on_click(cx.listener(
+                                    move |picker, _, _, cx| picker.remove_saved(remove.clone(), cx),
+                                )),
                             ),
                     ),
             );
@@ -302,19 +394,31 @@ impl Render for ConnectionPicker {
                         forward.local_port, forward.remote_host, forward.remote_port
                     )))
                     .child(
-                        small_button(SharedString::from(format!("pf-remove-{i}")), "x", look::DANGER, window, cx)
-                            .px(px(6.))
-                            .py_0()
-                            .on_click(cx.listener(move |picker, _, _, cx| {
-                                picker.form.remove_forward(i);
-                                cx.notify();
-                            })),
+                        small_button(
+                            SharedString::from(format!("pf-remove-{i}")),
+                            "x",
+                            look::DANGER,
+                            window,
+                            cx,
+                        )
+                        .px(px(6.))
+                        .py_0()
+                        .on_click(cx.listener(move |picker, _, _, cx| {
+                            picker.form.remove_forward(i);
+                            cx.notify();
+                        })),
                     ),
             );
         }
-        let sep = |text: &'static str| div().text_size(px(12.)).text_color(rgb(look::SUBTLE)).child(text);
+        let sep = |text: &'static str| {
+            div()
+                .text_size(px(12.))
+                .text_color(rgb(look::SUBTLE))
+                .child(text)
+        };
         let (refresh, allow) = (self.form.refresh_daemon(), self.form.allow_outdated());
-        let missing = self.host.read(cx).value().is_empty() || self.user.read(cx).value().is_empty();
+        let missing =
+            self.host.read(cx).value().is_empty() || self.user.read(cx).value().is_empty();
         // Space toggles a focused checkbox; Enter connects, as anywhere in Electron's dialog.
         let toggle_refresh = cx.listener(|picker, event: &ClickEvent, window, cx| {
             if ui::pressed_enter(event) {
@@ -358,7 +462,14 @@ impl Render for ConnectionPicker {
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     ),
             )
-            .when(!saved.is_empty(), |d| d.child(div().mb(px(16.)).child(heading("Saved Connections")).child(saved_list)))
+            .when(!saved.is_empty(), |d| {
+                d.child(
+                    div()
+                        .mb(px(16.))
+                        .child(heading("Saved Connections"))
+                        .child(saved_list),
+                )
+            })
             .child(heading("New Connection"))
             // A two-column grid, 8px gaps.
             .child(
@@ -381,12 +492,22 @@ impl Render for ConnectionPicker {
                             .child(labelled("Port", field_input(&self.port)))
                             .child(labelled("Label (optional)", field_input(&self.label))),
                     )
-                    .child(labelled("Identity File (optional)", field_input(&self.identity_file))),
+                    .child(labelled(
+                        "Identity File (optional)",
+                        field_input(&self.identity_file),
+                    )),
             )
             .child(
                 div()
                     .mb(px(12.))
-                    .child(div().mb(px(4.)).text_size(px(12.)).line_height(px(14.)).text_color(rgb(look::SUBTLE)).child("Port Forwards"))
+                    .child(
+                        div()
+                            .mb(px(4.))
+                            .text_size(px(12.))
+                            .line_height(px(14.))
+                            .text_color(rgb(look::SUBTLE))
+                            .child("Port Forwards"),
+                    )
                     .child(forwards)
                     .child(
                         div()
@@ -399,21 +520,44 @@ impl Render for ConnectionPicker {
                             .child(sep(":"))
                             .child(div().w(px(80.)).child(field_input(&self.forward_remote)))
                             .child(
-                                small_button("pf-add", "Add", look::TEXT, window, cx)
-                                    .on_click(cx.listener(|picker, _, window, cx| picker.add_forward(window, cx))),
+                                small_button("pf-add", "Add", look::TEXT, window, cx).on_click(
+                                    cx.listener(|picker, _, window, cx| {
+                                        picker.add_forward(window, cx)
+                                    }),
+                                ),
                             ),
                     ),
             )
             .child(
-                check_row("refresh-daemon", refresh, false, "Refresh remote daemon", window, cx)
-                    .on_change(move |_, event, window, cx| toggle_refresh(event, window, cx)),
+                check_row(
+                    "refresh-daemon",
+                    refresh,
+                    false,
+                    "Refresh remote daemon",
+                    window,
+                    cx,
+                )
+                .on_change(move |_, event, window, cx| toggle_refresh(event, window, cx)),
             )
             .child(
-                check_row("allow-outdated", allow, refresh, "Allow outdated daemon", window, cx)
-                    .on_change(move |_, event, window, cx| toggle_allow(event, window, cx)),
+                check_row(
+                    "allow-outdated",
+                    allow,
+                    refresh,
+                    "Allow outdated daemon",
+                    window,
+                    cx,
+                )
+                .on_change(move |_, event, window, cx| toggle_allow(event, window, cx)),
             )
             .when_some(self.form.error().map(SharedString::from), |d, message| {
-                d.child(div().mb(px(8.)).text_size(px(13.)).text_color(rgb(look::DANGER)).child(message))
+                d.child(
+                    div()
+                        .mb(px(8.))
+                        .text_size(px(13.))
+                        .text_color(rgb(look::DANGER))
+                        .child(message),
+                )
             })
             .child(
                 ui::key_button("ssh-connect", 4., window, cx)
@@ -439,7 +583,9 @@ impl Render for ConnectionPicker {
 /// again in Electron).
 pub fn open(view: Entity<ConnectionPicker>, window: &mut Window, cx: &mut App) {
     let user = view.read(cx).user.clone();
-    window.defer(cx, move |window, cx| user.update(cx, |state, cx| state.focus(window, cx)));
+    window.defer(cx, move |window, cx| {
+        user.update(cx, |state, cx| state.focus(window, cx))
+    });
     window.open_dialog(cx, move |dialog, _window, cx| {
         ui::dialog_frame(dialog, 500., cx)
             .bg(rgb(look::BG))

@@ -10,10 +10,14 @@ use crate::web_app::{RemoteHost, WebAppEvent, ensure_forward, forward_id_for_tab
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BrowserPhase {
-    Forwarding { port: u16 },
+    Forwarding {
+        port: u16,
+    },
     /// `home` is the start page (Home), through the forward on an ssh session. The page
     /// opens on the one the tab remembers (`WorkspaceStore::page_url`).
-    Ready { home: String },
+    Ready {
+        home: String,
+    },
     Error(String),
 }
 
@@ -35,7 +39,13 @@ pub struct BrowserPageModel {
 }
 
 impl BrowserPageModel {
-    pub fn new(home: String, tab_id: String, local_port: Option<u16>, remote: Option<RemoteHost>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        home: String,
+        tab_id: String,
+        local_port: Option<u16>,
+        remote: Option<RemoteHost>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let mut model = Self {
             home,
             tab_id,
@@ -70,7 +80,9 @@ impl BrowserPageModel {
     }
 
     fn set_phase(&mut self, phase: BrowserPhase, cx: &mut Context<Self>) {
-        if matches!(phase, BrowserPhase::Ready { .. }) && !matches!(self.phase, BrowserPhase::Ready { .. }) {
+        if matches!(phase, BrowserPhase::Ready { .. })
+            && !matches!(self.phase, BrowserPhase::Ready { .. })
+        {
             self.mount += 1;
         }
         self.phase = phase;
@@ -98,7 +110,9 @@ impl BrowserPageModel {
         if let Some(remote) = &self.remote
             && let Some(app) = remote.app.upgrade()
         {
-            app.read(cx).manager().remove_port_forward(&forward_id_for_tab(&self.tab_id));
+            app.read(cx)
+                .manager()
+                .remove_port_forward(&forward_id_for_tab(&self.tab_id));
         }
     }
 
@@ -119,7 +133,8 @@ impl BrowserPageModel {
         let executor = cx.background_executor().clone();
         self._run = Some(cx.spawn(async move |this, cx| {
             let ready = async {
-                let local = ensure_forward(&remote, &tab_id, port, preferred, &executor, cx).await?;
+                let local =
+                    ensure_forward(&remote, &tab_id, port, preferred, &executor, cx).await?;
                 Ok::<_, String>((local, forwarded_url(&home, local)?))
             }
             .await;

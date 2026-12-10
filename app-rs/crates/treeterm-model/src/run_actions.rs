@@ -32,7 +32,11 @@ pub struct RunActions {
 }
 
 impl RunActions {
-    pub fn new(conn: &DaemonConnection, workspace: &Entity<WorkspaceStore>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        conn: &DaemonConnection,
+        workspace: &Entity<WorkspaceStore>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let client = RunActionsClient::new(Arc::new(conn.fs_client()), Arc::new(conn.clone()));
         let path = workspace.read(cx).workspace().path.clone();
         let mut model = Self {

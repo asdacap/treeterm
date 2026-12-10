@@ -4,9 +4,14 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Context, Entity, FontWeight, Hsla, SharedString, Subscription, Window, div, px, rgb, rgba};
+use gpui_kit::{
+    AnyElement, Context, Entity, FontWeight, Hsla, SharedString, Subscription, Window, div, px,
+    rgb, rgba,
+};
 use treeterm_model::git_controller::GitController;
-use treeterm_model::tool_tabs::github::{Mark, PrPanel, check_mark, panel, review_label, review_mark, state_label, thread_location};
+use treeterm_model::tool_tabs::github::{
+    Mark, PrPanel, check_mark, panel, review_label, review_mark, state_label, thread_location,
+};
 
 use crate::theme::colors;
 use crate::ui::{MONO, action_button, icon, normal_line};
@@ -38,8 +43,13 @@ fn mark(mark: Mark, secondary: Hsla) -> AnyElement {
 
 impl GitHubView {
     pub fn new(controller: Option<Entity<GitController>>, cx: &mut Context<Self>) -> Self {
-        let observe = controller.as_ref().map(|controller| cx.observe(controller, |_, _, cx| cx.notify()));
-        Self { controller, _observe: observe }
+        let observe = controller
+            .as_ref()
+            .map(|controller| cx.observe(controller, |_, _, cx| cx.notify()));
+        Self {
+            controller,
+            _observe: observe,
+        }
     }
 
     /// `.workspace-action-btn` with the refresh icon (a spinner while refreshing), and the
@@ -62,7 +72,9 @@ impl GitHubView {
             .child(glyph)
             .when(label, |d| d.child(div().ml(px(4.)).child("Refresh")))
             .when(!label, |d| {
-                d.tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Refresh").build(window, cx))
+                d.tooltip(|window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new("Refresh").build(window, cx)
+                })
             })
             .when(!refreshing, |d| {
                 d.on_click(move |_, _, cx| {
@@ -77,23 +89,37 @@ impl GitHubView {
 
 /// `.github-section`: a bordered box with its 13px title.
 fn section(title: String, border: Hsla) -> gpui_kit::Div {
-    v_flex().p(px(12.)).rounded(px(6.)).border_1().border_color(border).child(
-        div()
-            .mb(px(8.))
-            .text_size(px(13.))
-            .line_height(normal_line(13.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(title),
-    )
+    v_flex()
+        .p(px(12.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(border)
+        .child(
+            div()
+                .mb(px(8.))
+                .text_size(px(13.))
+                .line_height(normal_line(13.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title),
+        )
 }
 
 impl Render for GitHubView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = colors(cx);
-        let (secondary, primary, border, hover_bg) = (c.text_secondary, c.text_primary, c.border, c.bg_secondary);
-        let root = v_flex().id("github-pr").size_full().overflow_y_scroll().p(px(16.)).text_color(primary);
+        let (secondary, primary, border, hover_bg) =
+            (c.text_secondary, c.text_primary, c.border, c.bg_secondary);
+        let root = v_flex()
+            .id("github-pr")
+            .size_full()
+            .overflow_y_scroll()
+            .p(px(16.))
+            .text_color(primary);
         let Some(controller) = &self.controller else {
-            return root.child(empty(div().child("GitHub is not available in this session"), secondary));
+            return root.child(empty(
+                div().child("GitHub is not available in this session"),
+                secondary,
+            ));
         };
         let (status, refreshing) = {
             let git = controller.read(cx);
@@ -128,12 +154,19 @@ impl Render for GitHubView {
                         .child(format!("#{} {}", pr.number, pr.title)),
                 )
                 .child(
-                    h_flex().flex_shrink_0().gap(px(4.)).child(self.refresh_button(refreshing, false, cx)).child(
-                        action_button("github-open", cx)
-                            .child(icon(IconName::ExternalLink, 14., primary))
-                            .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Open on GitHub").build(window, cx))
-                            .on_click(move |_, _, cx| cx.open_url(&url)),
-                    ),
+                    h_flex()
+                        .flex_shrink_0()
+                        .gap(px(4.))
+                        .child(self.refresh_button(refreshing, false, cx))
+                        .child(
+                            action_button("github-open", cx)
+                                .child(icon(IconName::ExternalLink, 14., primary))
+                                .tooltip(|window, cx| {
+                                    gpui_kit::component::tooltip::Tooltip::new("Open on GitHub")
+                                        .build(window, cx)
+                                })
+                                .on_click(move |_, _, cx| cx.open_url(&url)),
+                        ),
                 ),
         );
         let details = match details {
@@ -150,7 +183,9 @@ impl Render for GitHubView {
         let (badge_fg, badge_bg) = match details.state {
             treeterm_core::github::PrState::Open => (0x238636, 0x23863626),
             treeterm_core::github::PrState::Merged => (0x8250df, 0x8250df26),
-            treeterm_core::github::PrState::Closed | treeterm_core::github::PrState::Other(_) => (0xb62324, 0xb6232426),
+            treeterm_core::github::PrState::Closed | treeterm_core::github::PrState::Other(_) => {
+                (0xb62324, 0xb6232426)
+            }
         };
         header = header.child(
             h_flex().mt(px(6.)).child(
@@ -167,15 +202,28 @@ impl Render for GitHubView {
             ),
         );
         let mut sections = v_flex().gap(px(16.));
-        let item = || h_flex().gap(px(6.)).text_size(px(12.)).line_height(normal_line(12.));
+        let item = || {
+            h_flex()
+                .gap(px(6.))
+                .text_size(px(12.))
+                .line_height(normal_line(12.))
+        };
         if !details.reviews.is_empty() {
             let mut list = v_flex().gap(px(6.));
             for review in &details.reviews {
                 list = list.child(
                     item()
                         .child(mark(review_mark(&review.state), secondary))
-                        .child(div().font_weight(FontWeight::MEDIUM).child(review.author.clone()))
-                        .child(div().text_color(secondary).child(review_label(&review.state))),
+                        .child(
+                            div()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(review.author.clone()),
+                        )
+                        .child(
+                            div()
+                                .text_color(secondary)
+                                .child(review_label(&review.state)),
+                        ),
                 );
             }
             sections = sections.child(section("Reviews".into(), border).child(list));
@@ -193,8 +241,12 @@ impl Render for GitHubView {
         }
         let threads = &details.unresolved_threads;
         let threads_section = if threads.is_empty() {
-            section("Unresolved Comments".into(), border)
-                .child(div().text_size(px(12.)).text_color(secondary).child("No unresolved comments"))
+            section("Unresolved Comments".into(), border).child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(secondary)
+                    .child("No unresolved comments"),
+            )
         } else {
             let mut list = v_flex().gap(px(6.));
             for (index, thread) in threads.iter().enumerate() {

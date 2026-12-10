@@ -5,8 +5,8 @@
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, AvailableSpace, ContentMask, Context, Div, Entity, FontWeight, Pixels, ScrollHandle, SharedString,
-    Subscription, Window, canvas, div, point, px, rgb, size,
+    AnyElement, App, AvailableSpace, ContentMask, Context, Div, Entity, FontWeight, Pixels,
+    ScrollHandle, SharedString, Subscription, Window, canvas, div, point, px, rgb, size,
 };
 use treeterm_core::connection::ConnectionId;
 use treeterm_model::active_processes::{PtyGroup, ViewerStatus, relative_time, viewer_status};
@@ -35,22 +35,53 @@ impl SessionTtys {
     pub fn new(app: &Entity<AppStore>, id: ConnectionId, cx: &mut Context<Self>) -> Self {
         let list = cx.new(|cx| SessionTtyList::new(app, id, cx));
         let observe = cx.observe(&list, |_, _, cx| cx.notify());
-        Self { list, viewer: None, scroll: ScrollHandle::new(), _observe: observe }
+        Self {
+            list,
+            viewer: None,
+            scroll: ScrollHandle::new(),
+            _observe: observe,
+        }
     }
 
     /// `.tty-list-refresh-btn` / `.tty-list-open-btn`.
-    fn button(id: impl Into<gpui_kit::ElementId>, label: &'static str, cx: &Context<Self>) -> gpui_kit::Stateful<gpui_kit::Div> {
+    fn button(
+        id: impl Into<gpui_kit::ElementId>,
+        label: &'static str,
+        cx: &Context<Self>,
+    ) -> gpui_kit::Stateful<gpui_kit::Div> {
         let c = colors(cx);
-        text_button(id, label, 12., (4., 10.), c.text_primary, c.bg_active, c.border, 4.)
+        text_button(
+            id,
+            label,
+            12.,
+            (4., 10.),
+            c.text_primary,
+            c.bg_active,
+            c.border,
+            4.,
+        )
     }
 
     fn kill_button(id: impl Into<gpui_kit::ElementId>) -> gpui_kit::Stateful<gpui_kit::Div> {
-        text_button(id, "Kill", 12., (4., 10.), gpui_kit::white(), rgb(DANGER), gpui_kit::transparent_black(), 4.)
+        text_button(
+            id,
+            "Kill",
+            12.,
+            (4., 10.),
+            gpui_kit::white(),
+            rgb(DANGER),
+            gpui_kit::transparent_black(),
+            4.,
+        )
     }
 
     /// The PTY open in the viewer and what the viewer shows: its terminal's view, made when
     /// another terminal is opened (and dropped with it), or why it could not attach.
-    fn viewer(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<(String, ViewerBody)> {
+    fn viewer(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<(String, ViewerBody)> {
         let (id, terminal) = {
             let (id, viewer) = self.list.read(cx).viewer()?;
             match viewer {
@@ -85,20 +116,35 @@ impl SessionTtys {
                 .items_center()
                 .justify_center()
                 .p(px(32.))
-                .text_size(px(13.)).line_height(normal_line(13.))
+                .text_size(px(13.))
+                .line_height(normal_line(13.))
                 .text_center()
                 .text_color(secondary)
                 .child(child)
                 .into_any_element()
         };
         let groups = match body {
-            TtyListBody::Loading => return centered(div().child("Loading TTY sessions…").into_any_element()),
+            TtyListBody::Loading => {
+                return centered(div().child("Loading TTY sessions…").into_any_element());
+            }
             TtyListBody::Failed(message) => {
                 return centered(
                     v_flex()
                         .items_center()
-                        .child(div().mb(px(6.)).font_weight(FontWeight::MEDIUM).text_color(rgb(DANGER)).child("Failed to load TTY sessions"))
-                        .child(div().text_size(px(12.)).line_height(normal_line(12.)).opacity(0.85).child(message))
+                        .child(
+                            div()
+                                .mb(px(6.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(rgb(DANGER))
+                                .child("Failed to load TTY sessions"),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .line_height(normal_line(12.))
+                                .opacity(0.85)
+                                .child(message),
+                        )
                         .into_any_element(),
                 );
             }
@@ -109,7 +155,12 @@ impl SessionTtys {
         }
         let now = treeterm_model::tool_tabs::tty_list::now_millis();
         let labels: Vec<SharedString> = groups.iter().map(header_label).collect();
-        let mut rows = v_flex().id("session-tty-rows").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.scroll);
+        let mut rows = v_flex()
+            .id("session-tty-rows")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll);
         for (g, group) in groups.into_iter().enumerate() {
             // `.tty-list-group`: the header and its rows.
             let mut section = v_flex().child(group_header(labels[g].clone(), cx));
@@ -128,26 +179,57 @@ impl SessionTtys {
                             v_flex()
                                 .flex_1()
                                 .min_w_0()
-                                .child(div().mb(px(4.)).font_family(MONO).text_size(px(13.)).line_height(normal_line(13.)).text_color(primary).child(short))
+                                .child(
+                                    div()
+                                        .mb(px(4.))
+                                        .font_family(MONO)
+                                        .text_size(px(13.))
+                                        .line_height(normal_line(13.))
+                                        .text_color(primary)
+                                        .child(short),
+                                )
                                 .child(
                                     h_flex()
                                         .gap(px(12.))
-                                        .text_size(px(11.)).line_height(normal_line(11.))
+                                        .text_size(px(11.))
+                                        .line_height(normal_line(11.))
                                         .text_color(secondary)
                                         .child(format!("{}×{}", session.cols, session.rows))
-                                        .child(format!("created {}", relative_time(session.created_at, now)))
-                                        .child(format!("active {}", relative_time(session.last_activity, now))),
+                                        .child(format!(
+                                            "created {}",
+                                            relative_time(session.created_at, now)
+                                        ))
+                                        .child(format!(
+                                            "active {}",
+                                            relative_time(session.last_activity, now)
+                                        )),
                                 ),
                         )
                         .child(
                             h_flex()
                                 .gap(px(6.))
-                                .child(Self::button(SharedString::from(format!("tty-open-{g}-{i}")), "Open", cx).on_click(
-                                    cx.listener(move |view, _, _, cx| view.list.update(cx, |l, cx| l.select(&open, cx))),
-                                ))
-                                .child(Self::kill_button(SharedString::from(format!("tty-kill-{g}-{i}"))).on_click(
-                                    cx.listener(move |view, _, _, cx| view.list.update(cx, |l, cx| l.kill(&kill, cx))),
-                                )),
+                                .child(
+                                    Self::button(
+                                        SharedString::from(format!("tty-open-{g}-{i}")),
+                                        "Open",
+                                        cx,
+                                    )
+                                    .on_click(cx.listener(
+                                        move |view, _, _, cx| {
+                                            view.list.update(cx, |l, cx| l.select(&open, cx))
+                                        },
+                                    )),
+                                )
+                                .child(
+                                    Self::kill_button(SharedString::from(format!(
+                                        "tty-kill-{g}-{i}"
+                                    )))
+                                    .on_click(cx.listener(
+                                        move |view, _, _, cx| {
+                                            view.list.update(cx, |l, cx| l.kill(&kill, cx))
+                                        },
+                                    )),
+                                ),
                         ),
                 );
             }
@@ -173,7 +255,9 @@ enum ViewerBody {
 
 /// `.tty-list-group-header`'s text: `Name (count)`, uppercased.
 fn header_label(group: &PtyGroup) -> SharedString {
-    format!("{} ({})", group.label, group.sessions.len()).to_uppercase().into()
+    format!("{} ({})", group.label, group.sessions.len())
+        .to_uppercase()
+        .into()
 }
 
 /// `.tty-list-group-header`.
@@ -185,7 +269,8 @@ fn group_header(label: SharedString, cx: &App) -> Div {
         .bg(c.bg_secondary)
         .border_b_1()
         .border_color(c.border)
-        .text_size(px(11.)).line_height(normal_line(11.))
+        .text_size(px(11.))
+        .line_height(normal_line(11.))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(c.text_secondary)
         .child(label)
@@ -208,11 +293,20 @@ fn pinned_header(scroll: ScrollHandle, labels: Vec<SharedString>) -> impl IntoEl
                 .w(viewport.size.width)
                 .block_mouse_except_scroll()
                 .into_any_element();
-            let available = size(AvailableSpace::Definite(viewport.size.width), AvailableSpace::MinContent);
+            let available = size(
+                AvailableSpace::Definite(viewport.size.width),
+                AvailableSpace::MinContent,
+            );
             let height = header.layout_as_root(available, window, cx).height;
-            let top = pinned_top(viewport.top(), (group.top() + offset, group.bottom() + offset), height)?;
+            let top = pinned_top(
+                viewport.top(),
+                (group.top() + offset, group.bottom() + offset),
+                height,
+            )?;
             let mask = ContentMask { bounds: viewport };
-            window.with_content_mask(Some(mask), |window| header.prepaint_at(point(viewport.left(), top), window, cx));
+            window.with_content_mask(Some(mask), |window| {
+                header.prepaint_at(point(viewport.left(), top), window, cx)
+            });
             Some((header, mask))
         },
         |_, pinned, window, cx| {
@@ -245,7 +339,8 @@ impl Render for SessionTtys {
             self.viewer = None;
         }
         let c = colors(cx);
-        let (bg, secondary, primary, border) = (c.bg_primary, c.text_secondary, c.text_primary, c.border);
+        let (bg, secondary, primary, border) =
+            (c.bg_primary, c.text_secondary, c.text_primary, c.border);
         let dialog = viewer.map(|(id, body)| {
             let size = window.viewport_size();
             let width = (f32::from(size.width) * 0.8).min(1000.);
@@ -267,16 +362,27 @@ impl Render for SessionTtys {
                         .py(px(10.))
                         .border_b_1()
                         .border_color(border)
-                        .child(div().font_family(MONO).text_size(px(13.)).line_height(normal_line(13.)).text_color(secondary).child(short))
+                        .child(
+                            div()
+                                .font_family(MONO)
+                                .text_size(px(13.))
+                                .line_height(normal_line(13.))
+                                .text_color(secondary)
+                                .child(short),
+                        )
                         .child(
                             h_flex()
                                 .gap(px(8.))
-                                .child(Self::kill_button("pty-viewer-kill").on_click(cx.listener(move |view, _, _, cx| {
-                                    view.list.update(cx, |l, cx| l.kill(&id, cx));
-                                })))
-                                .child(dialog_close("pty-viewer-close", "×", cx).on_click(cx.listener(|view, _, _, cx| {
-                                    view.list.update(cx, |l, cx| l.deselect(cx));
-                                }))),
+                                .child(Self::kill_button("pty-viewer-kill").on_click(cx.listener(
+                                    move |view, _, _, cx| {
+                                        view.list.update(cx, |l, cx| l.kill(&id, cx));
+                                    },
+                                )))
+                                .child(dialog_close("pty-viewer-close", "×", cx).on_click(
+                                    cx.listener(|view, _, _, cx| {
+                                        view.list.update(cx, |l, cx| l.deselect(cx));
+                                    }),
+                                )),
                         ),
                 )
                 // `.pty-viewer-dialog-body`.
@@ -284,7 +390,9 @@ impl Render for SessionTtys {
                     ViewerBody::Terminal(status, terminal) => pty_viewer(status, terminal),
                     ViewerBody::Failed(down) => attach_failed(down),
                 }));
-            modal(window, content, move |_, cx| list.update(cx, |l, cx| l.deselect(cx)))
+            modal(window, content, move |_, cx| {
+                list.update(cx, |l, cx| l.deselect(cx))
+            })
         });
         v_flex()
             .flex_1()
@@ -300,11 +408,18 @@ impl Render for SessionTtys {
                     .py(px(10.))
                     .border_b_1()
                     .border_color(border)
-                    .child(div().truncate().text_size(px(13.)).line_height(normal_line(13.)).font_weight(FontWeight::MEDIUM).text_color(secondary).child("TTY sessions"))
                     .child(
-                        Self::button("tty-refresh", "Refresh", cx)
-                            .on_click(cx.listener(|view, _, _, cx| view.list.update(cx, |l, cx| l.reload(cx)))),
-                    ),
+                        div()
+                            .truncate()
+                            .text_size(px(13.))
+                            .line_height(normal_line(13.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(secondary)
+                            .child("TTY sessions"),
+                    )
+                    .child(Self::button("tty-refresh", "Refresh", cx).on_click(
+                        cx.listener(|view, _, _, cx| view.list.update(cx, |l, cx| l.reload(cx))),
+                    )),
             )
             .child(self.body(body, cx))
             .children(dialog)
@@ -324,9 +439,18 @@ mod tests {
         assert_eq!(pinned_top(px(100.), (px(100.), px(400.)), header), None);
         assert_eq!(pinned_top(px(100.), (px(150.), px(400.)), header), None);
         // Scrolled into the group: pinned at the top.
-        assert_eq!(pinned_top(px(100.), (px(40.), px(400.)), header), Some(px(100.)));
+        assert_eq!(
+            pinned_top(px(100.), (px(40.), px(400.)), header),
+            Some(px(100.))
+        );
         // The group ends within a header's height of the top: pushed up by its end.
-        assert_eq!(pinned_top(px(100.), (px(40.), px(110.)), header), Some(px(84.)));
-        assert_eq!(pinned_top(px(100.), (px(40.), px(100.)), header), Some(px(74.)));
+        assert_eq!(
+            pinned_top(px(100.), (px(40.), px(110.)), header),
+            Some(px(84.))
+        );
+        assert_eq!(
+            pinned_top(px(100.), (px(40.), px(100.)), header),
+            Some(px(74.))
+        );
     }
 }

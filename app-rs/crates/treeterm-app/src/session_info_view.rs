@@ -12,9 +12,12 @@ use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Context, Entity, EntityId, Hsla, ScrollHandle, SharedString, Subscription, Window, div, px, rgb,
+    AnyElement, App, Context, Entity, EntityId, Hsla, ScrollHandle, SharedString, Subscription,
+    Window, div, px, rgb,
 };
-use treeterm_core::connection::{ConnectionId, ConnectionTarget, OutdatedDaemon, OutputKind, PortForwardStatus};
+use treeterm_core::connection::{
+    ConnectionId, ConnectionTarget, OutdatedDaemon, OutputKind, PortForwardStatus,
+};
 use treeterm_model::app_store::{AppStore, ConnState};
 use treeterm_model::session_info::SessionInfo;
 
@@ -99,7 +102,13 @@ fn electron_order(value: serde_json::Value) -> serde_json::Value {
         return value;
     };
     let mut ordered = serde_json::Map::new();
-    for key in ["sessionId", "connection", "activeWorkspaceId", "sessionVersion", "workspaces"] {
+    for key in [
+        "sessionId",
+        "connection",
+        "activeWorkspaceId",
+        "sessionVersion",
+        "workspaces",
+    ] {
         if let Some(field) = map.remove(key) {
             ordered.insert(key.to_owned(), field);
         }
@@ -170,11 +179,16 @@ impl SessionInfoView {
     /// Connect the ssh host again (`reconnect`): Retry, Refresh daemon, connect anyway.
     fn reconnect(&self, outdated: OutdatedDaemon, cx: &mut Context<Self>) {
         let id = self.connection(cx);
-        let target = self.app.read(cx).session_slot(&id).map(|slot| slot.target.clone());
+        let target = self
+            .app
+            .read(cx)
+            .session_slot(&id)
+            .map(|slot| slot.target.clone());
         match target {
             Some(ConnectionTarget::Remote(config)) => {
                 let config = (*config).clone();
-                self.app.update(cx, |app, cx| app.connect_remote(config, outdated, cx));
+                self.app
+                    .update(cx, |app, cx| app.connect_remote(config, outdated, cx));
             }
             // Electron only reconnects ssh sessions; the local one retries in place.
             Some(ConnectionTarget::Local) => self.app.read(cx).reconnect(&id),
@@ -209,27 +223,38 @@ impl SessionInfoView {
         let c = colors(cx);
         let (secondary, accent) = (c.text_secondary, c.accent);
         let state = self.info.read(cx).daemon_update(cx);
-        let line = div().child(state.line()).when(matches!(state, UpdateState::UpdateFailed(_)), |line| {
-            line.text_color(rgb(RED))
-        });
+        let line = div()
+            .child(state.line())
+            .when(matches!(state, UpdateState::UpdateFailed(_)), |line| {
+                line.text_color(rgb(RED))
+            });
         let button = state.can_update().then(|| {
             h_flex()
                 .flex_wrap()
                 .gap(px(10.))
                 .child(
-                    pane_button("daemon-update", "Update daemon", false, accent)
-                        .on_click(cx.listener(|view, _, _, cx| view.info.update(cx, |info, cx| info.update_daemon(cx)))),
+                    pane_button("daemon-update", "Update daemon", false, accent).on_click(
+                        cx.listener(|view, _, _, cx| {
+                            view.info.update(cx, |info, cx| info.update_daemon(cx))
+                        }),
+                    ),
                 )
-                .child(div().text_size(px(12.)).text_color(secondary).child("Its terminals keep running."))
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(secondary)
+                        .child("Its terminals keep running."),
+                )
         });
         v_flex()
             .gap(px(8.))
             .child(
                 h_flex()
                     .gap(px(8.))
-                    .when(matches!(state, UpdateState::Updating | UpdateState::Checking), |row| {
-                        row.child(Spinner::new().with_size(px(14.)).color(secondary))
-                    })
+                    .when(
+                        matches!(state, UpdateState::Updating | UpdateState::Checking),
+                        |row| row.child(Spinner::new().with_size(px(14.)).color(secondary)),
+                    )
                     .child(line),
             )
             .children(button)
@@ -251,20 +276,30 @@ impl SessionInfoView {
                 OutputKind::Tunnel => "No tunnel output yet...",
                 OutputKind::Daemon => "No daemon output yet...",
             };
-            return list.child(div().text_color(secondary).child(what)).into_any_element();
+            return list
+                .child(div().text_color(secondary).child(what))
+                .into_any_element();
         }
-        list.children(lines.into_iter().map(|line| div().child(line))).into_any_element()
+        list.children(lines.into_iter().map(|line| div().child(line)))
+            .into_any_element()
     }
 
     /// The port forward list (`.port-forward-list`): status, Log / Hide, Restart / Remove
     /// or Stop, the error and the expanded ssh output.
     fn forwards_view(&self, cx: &mut Context<Self>) -> AnyElement {
         let c = colors(cx);
-        let (secondary, primary, border, bg) = (c.text_secondary, c.text_primary, c.border, c.bg_primary);
+        let (secondary, primary, border, bg) =
+            (c.text_secondary, c.text_primary, c.border, c.bg_primary);
         let info = self.info.read(cx);
         let list = Self::output("port-forwards");
         if info.forwards().is_empty() {
-            return list.child(div().text_color(secondary).child("No port forwards configured.")).into_any_element();
+            return list
+                .child(
+                    div()
+                        .text_color(secondary)
+                        .child("No port forwards configured."),
+                )
+                .into_any_element();
         }
         let count = info.forwards().len();
         let mut rows = v_flex();
@@ -273,54 +308,97 @@ impl SessionInfoView {
             let id = forward.config.id.clone();
             let log = info.forward_log(&id).map(<[String]>::to_vec);
             let expanded = log.is_some();
-            let failed = matches!(forward.status, PortForwardStatus::Error(_) | PortForwardStatus::Stopped);
+            let failed = matches!(
+                forward.status,
+                PortForwardStatus::Error(_) | PortForwardStatus::Stopped
+            );
             let button = |name: &str, label: &'static str, color: Hsla| {
-                pane_button(SharedString::from(format!("pf-{name}-{i}")), label, false, color)
+                pane_button(
+                    SharedString::from(format!("pf-{name}-{i}")),
+                    label,
+                    false,
+                    color,
+                )
             };
             let mut header = h_flex()
                 .gap(px(6.))
                 .p(px(8.))
-                .child(div().size(px(8.)).flex_shrink_0().rounded_full().bg(rgb(forward_color(&forward.status))))
                 .child(
                     div()
-                        .flex_1()
-                        .text_color(primary)
-                        .child(format!("localhost:{} → {}:{}", spec.local_port, spec.remote_host, spec.remote_port)),
+                        .size(px(8.))
+                        .flex_shrink_0()
+                        .rounded_full()
+                        .bg(rgb(forward_color(&forward.status))),
                 )
-                .child(div().text_color(secondary).child(format!("({})", forward.status.as_str())));
+                .child(div().flex_1().text_color(primary).child(format!(
+                    "localhost:{} → {}:{}",
+                    spec.local_port, spec.remote_host, spec.remote_port
+                )))
+                .child(
+                    div()
+                        .text_color(secondary)
+                        .child(format!("({})", forward.status.as_str())),
+                );
             let toggle = id.clone();
             header = header.child(
                 button("log", if expanded { "Hide" } else { "Log" }, secondary)
                     .hover(move |d| d.text_color(primary))
-                    .tooltip(crate::ui::title_tooltip(if expanded { "Hide output" } else { "Show output" }))
+                    .tooltip(crate::ui::title_tooltip(if expanded {
+                        "Hide output"
+                    } else {
+                        "Show output"
+                    }))
                     .on_click(cx.listener(move |view, _, _, cx| {
-                        view.info.update(cx, |info, cx| info.toggle_forward_log(&toggle, cx));
+                        view.info
+                            .update(cx, |info, cx| info.toggle_forward_log(&toggle, cx));
                     })),
             );
             if failed {
                 let (restart, remove) = (id.clone(), id.clone());
-                header = header
-                    .child(button("restart", "Restart", rgb(ORANGE).into()).on_click(cx.listener(move |view, _, _, cx| {
-                        view.info.update(cx, |info, cx| info.restart_forward(&restart, cx));
-                    })))
-                    .child(button("remove", "Remove", rgb(RED).into()).on_click(cx.listener(move |view, _, _, cx| {
-                        view.info.update(cx, |info, cx| info.remove_forward(&remove, cx));
-                    })));
+                header =
+                    header
+                        .child(button("restart", "Restart", rgb(ORANGE).into()).on_click(
+                            cx.listener(move |view, _, _, cx| {
+                                view.info
+                                    .update(cx, |info, cx| info.restart_forward(&restart, cx));
+                            }),
+                        ))
+                        .child(
+                            button("remove", "Remove", rgb(RED).into()).on_click(cx.listener(
+                                move |view, _, _, cx| {
+                                    view.info
+                                        .update(cx, |info, cx| info.remove_forward(&remove, cx));
+                                },
+                            )),
+                        );
             } else {
                 let stop = id.clone();
-                header = header.child(button("stop", "Stop", rgb(RED).into()).on_click(cx.listener(move |view, _, _, cx| {
-                    view.info.update(cx, |info, cx| info.remove_forward(&stop, cx));
-                })));
+                header = header.child(button("stop", "Stop", rgb(RED).into()).on_click(
+                    cx.listener(move |view, _, _, cx| {
+                        view.info
+                            .update(cx, |info, cx| info.remove_forward(&stop, cx));
+                    }),
+                ));
             }
             let error = match &forward.status {
                 PortForwardStatus::Error(message) => Some(message.to_string()),
-                PortForwardStatus::Active | PortForwardStatus::Connecting | PortForwardStatus::Stopped => None,
+                PortForwardStatus::Active
+                | PortForwardStatus::Connecting
+                | PortForwardStatus::Stopped => None,
             };
             let output = log.map(|lines| {
                 let body = if lines.is_empty() {
-                    vec![div().text_color(secondary).child("No output yet...").into_any_element()]
+                    vec![
+                        div()
+                            .text_color(secondary)
+                            .child("No output yet...")
+                            .into_any_element(),
+                    ]
                 } else {
-                    lines.into_iter().map(|line| div().child(line).into_any_element()).collect()
+                    lines
+                        .into_iter()
+                        .map(|line| div().child(line).into_any_element())
+                        .collect()
                 };
                 v_flex()
                     .id(SharedString::from(format!("pf-output-{i}")))
@@ -359,30 +437,35 @@ impl SessionInfoView {
     fn mismatch_view(&self, message: Option<String>, cx: &mut Context<Self>) -> AnyElement {
         let c = colors(cx);
         let (primary, secondary) = (c.text_primary, c.text_secondary);
-        let action = |button: gpui_kit::Stateful<gpui_kit::Div>, note: &'static str, color: Hsla| {
-            h_flex()
-                .flex_wrap()
-                .gap(px(10.))
-                .child(button)
-                .child(div().text_size(px(12.)).text_color(color).child(note))
-        };
+        let action =
+            |button: gpui_kit::Stateful<gpui_kit::Div>, note: &'static str, color: Hsla| {
+                h_flex()
+                    .flex_wrap()
+                    .gap(px(10.))
+                    .child(button)
+                    .child(div().text_size(px(12.)).text_color(color).child(note))
+            };
         Self::output("session-mismatch")
             .gap(px(16.))
-            .child(
-                div()
-                    .text_color(primary)
-                    .child(message.unwrap_or_else(|| "The remote daemon binary does not match the local build.".to_owned())),
-            )
+            .child(div().text_color(primary).child(message.unwrap_or_else(|| {
+                "The remote daemon binary does not match the local build.".to_owned()
+            })))
             .child(action(
-                pane_button("mismatch-refresh", "Refresh daemon", false, rgb(ORANGE))
-                    .on_click(cx.listener(|view, _, _, cx| view.reconnect(OutdatedDaemon::Refresh, cx))),
+                pane_button("mismatch-refresh", "Refresh daemon", false, rgb(ORANGE)).on_click(
+                    cx.listener(|view, _, _, cx| view.reconnect(OutdatedDaemon::Refresh, cx)),
+                ),
                 "⚠ Drops all running processes on the remote.",
                 rgb(ORANGE).into(),
             ))
             .child(action(
-                pane_button("mismatch-accept", "Ignore mismatch & connect anyway", false, secondary)
-                    .hover(move |d| d.text_color(primary))
-                    .on_click(cx.listener(|view, _, _, cx| view.reconnect(OutdatedDaemon::Accept, cx))),
+                pane_button(
+                    "mismatch-accept",
+                    "Ignore mismatch & connect anyway",
+                    false,
+                    secondary,
+                )
+                .hover(move |d| d.text_color(primary))
+                .on_click(cx.listener(|view, _, _, cx| view.reconnect(OutdatedDaemon::Accept, cx))),
                 "Connects against the outdated remote daemon.",
                 secondary,
             ))
@@ -392,8 +475,12 @@ impl SessionInfoView {
     fn json_view(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let session = self.info.read(cx).session(cx);
         if self.json_follow.as_ref().map(|(id, _)| *id) != session.as_ref().map(Entity::entity_id) {
-            self.json_follow =
-                session.map(|session| (session.entity_id(), cx.observe(&session, |_, _, cx| cx.notify())));
+            self.json_follow = session.map(|session| {
+                (
+                    session.entity_id(),
+                    cx.observe(&session, |_, _, cx| cx.notify()),
+                )
+            });
         }
         let c = colors(cx);
         let (secondary, primary) = (c.text_secondary, c.text_primary);
@@ -408,7 +495,9 @@ impl SessionInfoView {
                 Ok(()) | Err(_) => {} // Err: the pane closed
             }
         });
-        Self::output("session-json").child(viewer).into_any_element()
+        Self::output("session-json")
+            .child(viewer)
+            .into_any_element()
     }
 
     fn ttys_view(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -436,7 +525,13 @@ impl SessionInfoView {
                 monitor
             }
         };
-        div().flex_1().min_h_0().flex().flex_col().child(monitor).into_any_element()
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(monitor)
+            .into_any_element()
     }
 
     /// Kept while the connection is down, as Electron keeps `SshUploadPane` mounted: the
@@ -450,13 +545,21 @@ impl SessionInfoView {
                     connection: self.connection(cx),
                     uploads: self.app.read(cx).upload_tabs().clone(),
                 };
-                let model = cx.new(|cx| treeterm_model::tool_tabs::ssh_upload::SshUpload::new(Some(remote), cx));
+                let model = cx.new(|cx| {
+                    treeterm_model::tool_tabs::ssh_upload::SshUpload::new(Some(remote), cx)
+                });
                 let upload = cx.new(|cx| crate::tool_views::SshUploadView::new(model, window, cx));
                 self.upload = Some(upload.clone());
                 upload
             }
         };
-        div().flex_1().min_h_0().flex().flex_col().child(upload).into_any_element()
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(upload)
+            .into_any_element()
     }
 
     fn open_forward_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -478,14 +581,24 @@ impl Render for SessionInfoView {
         let (bg, primary, secondary) = (c.bg_primary, c.text_primary, c.text_secondary);
         let id = self.connection(cx);
         let (label, state, remote) = match self.app.read(cx).session_slot(&id) {
-            Some(slot) => (self.names.read(cx).name(&slot.target), Some(slot.state.clone()), !slot.is_local()),
+            Some(slot) => (
+                self.names.read(cx).name(&slot.target),
+                Some(slot.state.clone()),
+                !slot.is_local(),
+            ),
             None => ("Disconnected".to_owned(), None, false),
         };
         let status = Status::of(state.as_ref());
         let connected = status == Status::Connected;
         let (error, mismatch) = match &state {
-            Some(ConnState::Failed { error, hash_mismatch }) => (Some(error.clone()), *hash_mismatch),
-            Some(ConnState::Connecting(_) | ConnState::Connected(_) | ConnState::Reconnecting { .. }) | None => (None, false),
+            Some(ConnState::Failed {
+                error,
+                hash_mismatch,
+            }) => (Some(error.clone()), *hash_mismatch),
+            Some(
+                ConnState::Connecting(_) | ConnState::Connected(_) | ConnState::Reconnecting { .. },
+            )
+            | None => (None, false),
         };
 
         // Header: status dot, name, spinner, status, error and the connection's actions.
@@ -496,20 +609,57 @@ impl Render for SessionInfoView {
             .py(px(8.))
             .border_b_1()
             .border_color(c.border)
-            .text_size(px(13.)).line_height(normal_line(13.))
-            .when(remote, |d| d.child(div().size(px(8.)).flex_shrink_0().rounded_full().bg(rgb(status.color()))))
-            .child(div().font_weight(gpui_kit::FontWeight::SEMIBOLD).child(label))
-            .when(remote && matches!(status, Status::Connecting | Status::Reconnecting), |d| {
-                d.child(div().ml(px(8.)).child(
-                    Spinner::new().icon(gpui_kit::component::Icon::new(gpui_kit::assets::IconName::LoaderCircle)).with_size(px(14.)).color(primary),
-                ))
+            .text_size(px(13.))
+            .line_height(normal_line(13.))
+            .when(remote, |d| {
+                d.child(
+                    div()
+                        .size(px(8.))
+                        .flex_shrink_0()
+                        .rounded_full()
+                        .bg(rgb(status.color())),
+                )
             })
-            .child(div().text_size(px(12.)).line_height(normal_line(12.)).text_color(secondary).child(if remote {
-                format!("({})", status.as_str())
-            } else {
-                "(Local)".to_owned()
-            }))
-            .when_some(error.clone(), |d, error| d.child(div().text_size(px(12.)).line_height(normal_line(12.)).text_color(rgb(RED)).child(error)));
+            .child(
+                div()
+                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .child(label),
+            )
+            .when(
+                remote && matches!(status, Status::Connecting | Status::Reconnecting),
+                |d| {
+                    d.child(
+                        div().ml(px(8.)).child(
+                            Spinner::new()
+                                .icon(gpui_kit::component::Icon::new(
+                                    gpui_kit::assets::IconName::LoaderCircle,
+                                ))
+                                .with_size(px(14.))
+                                .color(primary),
+                        ),
+                    )
+                },
+            )
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .line_height(normal_line(12.))
+                    .text_color(secondary)
+                    .child(if remote {
+                        format!("({})", status.as_str())
+                    } else {
+                        "(Local)".to_owned()
+                    }),
+            )
+            .when_some(error.clone(), |d, error| {
+                d.child(
+                    div()
+                        .text_size(px(12.))
+                        .line_height(normal_line(12.))
+                        .text_color(rgb(RED))
+                        .child(error),
+                )
+            });
         if connected {
             let again = id.clone();
             header = header.child(
@@ -517,7 +667,8 @@ impl Render for SessionInfoView {
                     pane_button("session-reconnect", "Reconnect", false, secondary)
                         .hover(move |d| d.text_color(primary))
                         .on_click(cx.listener(move |view, _, _, cx| {
-                            if let Err(error) = view.app.read(cx).manager().force_reconnect(&again) {
+                            if let Err(error) = view.app.read(cx).manager().force_reconnect(&again)
+                            {
                                 tracing::error!(%error, "reconnect");
                             }
                         })),
@@ -532,11 +683,17 @@ impl Render for SessionInfoView {
                     .child(
                         pane_button("session-retry", "Retry", false, secondary)
                             .hover(move |d| d.text_color(primary))
-                            .on_click(cx.listener(|view, _, _, cx| view.reconnect(OutdatedDaemon::Report, cx))),
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                view.reconnect(OutdatedDaemon::Report, cx)
+                            })),
                     )
-                    .child(pane_button("session-remove", "Remove", false, rgb(RED)).on_click(cx.listener(
-                        move |view, _, _, cx| view.app.update(cx, |app, cx| app.disconnect(&gone, cx)),
-                    ))),
+                    .child(
+                        pane_button("session-remove", "Remove", false, rgb(RED)).on_click(
+                            cx.listener(move |view, _, _, cx| {
+                                view.app.update(cx, |app, cx| app.disconnect(&gone, cx))
+                            }),
+                        ),
+                    ),
             );
         }
 
@@ -562,12 +719,19 @@ impl Render for SessionInfoView {
         let active = self.selected.unwrap_or(default);
         let mut tab_bar = pane_tabs(cx);
         for (tab, text) in tabs {
-            tab_bar = tab_bar.child(pane_tab(SharedString::from(format!("info-tab-{text}")), text, active == tab, false, cx).on_click(
-                cx.listener(move |view, _, _, cx| {
+            tab_bar = tab_bar.child(
+                pane_tab(
+                    SharedString::from(format!("info-tab-{text}")),
+                    text,
+                    active == tab,
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(move |view, _, _, cx| {
                     view.selected = Some(tab);
                     cx.notify();
-                }),
-            ));
+                })),
+            );
         }
 
         // SSH sub-tabs: the logs always, the rest once connected.
@@ -588,12 +752,17 @@ impl Render for SessionInfoView {
             let mut bar = pane_subtabs(cx);
             for (tab, text) in ssh_tabs {
                 bar = bar.child(
-                    pane_tab(SharedString::from(format!("ssh-tab-{text}")), text, self.ssh_tab == tab, true, cx).on_click(
-                        cx.listener(move |view, _, _, cx| {
-                            view.ssh_tab = tab;
-                            cx.notify();
-                        }),
-                    ),
+                    pane_tab(
+                        SharedString::from(format!("ssh-tab-{text}")),
+                        text,
+                        self.ssh_tab == tab,
+                        true,
+                        cx,
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.ssh_tab = tab;
+                        cx.notify();
+                    })),
                 );
             }
             if self.ssh_tab == SshTab::Forwards && connected {
@@ -602,7 +771,9 @@ impl Render for SessionInfoView {
                     pane_button("pf-add", "+ Add Port Forward", true, primary)
                         .ml_auto()
                         .border_color(accent)
-                        .on_click(cx.listener(|view, _, window, cx| view.open_forward_dialog(window, cx))),
+                        .on_click(
+                            cx.listener(|view, _, window, cx| view.open_forward_dialog(window, cx)),
+                        ),
                 );
             }
             bar
@@ -643,7 +814,9 @@ impl Render for SessionInfoView {
         };
         let dialog = self.forward_dialog.clone().map(|dialog| {
             let close = dialog.clone();
-            crate::ui::modal(window, dialog, move |_, cx| close.update(cx, |d, cx| d.close(cx)))
+            crate::ui::modal(window, dialog, move |_, cx| {
+                close.update(cx, |d, cx| d.close(cx))
+            })
         });
         v_flex()
             .flex_1()
@@ -689,9 +862,14 @@ mod tests {
             log_path: dir.join("daemon.log"),
             pid_file: dir.join("daemon.pid"),
         };
-        let ssh = SshEnvironment { daemon_binaries: DaemonBinaries::new(dir.to_owned()), forward_socket_dir: dir.join("s") };
+        let ssh = SshEnvironment {
+            daemon_binaries: DaemonBinaries::new(dir.to_owned()),
+            forward_socket_dir: dir.join("s"),
+        };
         let settings = cx.new(|_| SettingsStore::in_memory(Default::default()));
-        let store = cx.new(|cx| AppStore::with_ssh(rt, spec, Arc::new(FakeSpawner::new()), ssh, settings, cx));
+        let store = cx.new(|cx| {
+            AppStore::with_ssh(rt, spec, Arc::new(FakeSpawner::new()), ssh, settings, cx)
+        });
         let config = SshConnectionConfig {
             id: "remote-1".to_owned(),
             host: "example.com".to_owned(),
@@ -702,7 +880,9 @@ mod tests {
             port_forwards: Vec::new(),
             extra: Extra::new(),
         };
-        store.update(cx, |store, cx| store.connect_remote(config, OutdatedDaemon::Report, cx));
+        store.update(cx, |store, cx| {
+            store.connect_remote(config, OutdatedDaemon::Report, cx)
+        });
         store
     }
 
@@ -723,7 +903,11 @@ mod tests {
         cx: &'a mut TestAppContext,
         dir: &Path,
         session: Session,
-    ) -> (Entity<SessionInfoView>, Entity<AppStore>, &'a mut VisualTestContext) {
+    ) -> (
+        Entity<SessionInfoView>,
+        Entity<AppStore>,
+        &'a mut VisualTestContext,
+    ) {
         // The store's connections are driven on tokio, which wakes their status tasks from there.
         cx.executor().allow_parking();
         let (store, names) = cx.update(|cx| {
@@ -733,9 +917,15 @@ mod tests {
         });
         let id = match session {
             Session::Remote => ConnectionId::new("remote-1"),
-            Session::Local => {
-                cx.update(|cx| store.read(cx).sessions().find(|slot| slot.is_local()).expect("local").id.clone())
-            }
+            Session::Local => cx.update(|cx| {
+                store
+                    .read(cx)
+                    .sessions()
+                    .find(|slot| slot.is_local())
+                    .expect("local")
+                    .id
+                    .clone()
+            }),
         };
         let (view, cx) = cx.add_window_view({
             let store = store.clone();
@@ -751,7 +941,10 @@ mod tests {
         draw(cx);
     }
 
-    pub(super) fn dialog(view: &Entity<SessionInfoView>, cx: &mut VisualTestContext) -> Option<Entity<ForwardDialog>> {
+    pub(super) fn dialog(
+        view: &Entity<SessionInfoView>,
+        cx: &mut VisualTestContext,
+    ) -> Option<Entity<ForwardDialog>> {
         cx.update(|_, cx| view.read(cx).forward_dialog.clone())
     }
 
@@ -792,8 +985,14 @@ mod tests {
 
     #[test]
     fn the_json_tab_lists_keys_in_electrons_order() {
-        let value = serde_json::json!({ "workspaces": {}, "extra": 1, "sessionId": "s", "connection": {} });
-        let keys: Vec<String> = electron_order(value).as_object().unwrap().keys().cloned().collect();
+        let value =
+            serde_json::json!({ "workspaces": {}, "extra": 1, "sessionId": "s", "connection": {} });
+        let keys: Vec<String> = electron_order(value)
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
         assert_eq!(keys, ["sessionId", "connection", "workspaces", "extra"]);
     }
 }

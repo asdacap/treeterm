@@ -95,7 +95,10 @@ pub enum ImagePaste {
 impl ImagePaste {
     /// Beside the daemon's workspace files (`~/.treeterm/workspaces`): the user's own.
     pub fn beside_workspaces(workspace_data_dir: &str) -> Self {
-        match std::path::Path::new(workspace_data_dir).parent().and_then(std::path::Path::to_str) {
+        match std::path::Path::new(workspace_data_dir)
+            .parent()
+            .and_then(std::path::Path::to_str)
+        {
             Some(data) if !data.is_empty() => ImagePaste::Into(format!("{data}/pasted-images")),
             Some(_) | None => ImagePaste::Off,
         }
@@ -206,7 +209,9 @@ enum PtySize {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TerminalEvent {
     /// The program exited and the tab should close.
-    CloseRequested { exit_code: i32 },
+    CloseRequested {
+        exit_code: i32,
+    },
     /// Text for the clipboard: the program copied it (OSC 52, already allowed by the
     /// settings).
     Clipboard(String),
@@ -333,7 +338,11 @@ impl RawOutput {
     }
 
     fn data(&self, bytes: &[u8]) {
-        let line = self.log.lock().expect("raw output log poisoned").output(bytes);
+        let line = self
+            .log
+            .lock()
+            .expect("raw output log poisoned")
+            .output(bytes);
         if let Some(escaped) = line {
             tracing::info!(pty = %self.pty_id, "[RAW] {escaped}");
         }
@@ -406,7 +415,8 @@ impl TerminalModel {
         let now = cx.background_executor().now();
         let idle_snapshots = IdleSnapshots::AfterOutput;
         let idle = options.idle_timeout.map(|timeout| {
-            let snapshot = idle_snapshots.snapshot(view::snapshot_viewport(&*attachment.term.lock()));
+            let snapshot =
+                idle_snapshots.snapshot(view::snapshot_viewport(&*attachment.term.lock()));
             IdleDetector::new(snapshot, timeout, now)
         });
         Self {
@@ -433,7 +443,11 @@ impl TerminalModel {
         }
     }
 
-    fn attach(conn: &DaemonConnection, options: &TerminalOptions, cx: &mut Context<Self>) -> Attachment {
+    fn attach(
+        conn: &DaemonConnection,
+        options: &TerminalOptions,
+        cx: &mut Context<Self>,
+    ) -> Attachment {
         let attachment = conn.attach_pty(&options.pty_id, AttachKind::Terminal);
         let input = attachment.input.clone();
         let answers = attachment.input.clone();
@@ -469,7 +483,10 @@ impl TerminalModel {
         let deliver = cx.spawn(async move |this, cx| {
             while wake_rx.next().await.is_some() {
                 let batch = std::mem::take(&mut *inbox.lock().expect("terminal inbox poisoned"));
-                if this.update(cx, |model, cx| model.on_batch(batch, cx)).is_err() {
+                if this
+                    .update(cx, |model, cx| model.on_batch(batch, cx))
+                    .is_err()
+                {
                     return; // model dropped
                 }
             }
@@ -582,7 +599,9 @@ impl TerminalModel {
             tracing::error!(pty = %self.options.pty_id, %error, "pty write failed");
             self.show_write_failure(error.to_string(), cx);
         }
-        cx.emit(TerminalEvent::Input(String::from_utf8_lossy(bytes).into_owned()));
+        cx.emit(TerminalEvent::Input(
+            String::from_utf8_lossy(bytes).into_owned(),
+        ));
         // Typing returns to the newest output, as xterm.js does.
         self.scroll_to_bottom_quietly();
     }
@@ -646,7 +665,8 @@ impl TerminalModel {
     /// Something the viewport text does not show changed (the analyzer's configuration): the
     /// idle detector counts it as a change of screen, as it would new output.
     pub fn mark_viewport_changed(&mut self, cx: &mut Context<Self>) {
-        let (Some(detector), Some(timeout)) = (self.idle.as_mut(), self.options.idle_timeout) else {
+        let (Some(detector), Some(timeout)) = (self.idle.as_mut(), self.options.idle_timeout)
+        else {
             return;
         };
         let now = cx.background_executor().now();
@@ -671,12 +691,16 @@ impl TerminalModel {
         let mode = *self.attachment.term.lock().mode();
         let bytes = paste_bytes(text, mode);
         let write = self.attachment.input.write(&bytes);
-        cx.emit(TerminalEvent::Input(String::from_utf8_lossy(&bytes).into_owned()));
+        cx.emit(TerminalEvent::Input(
+            String::from_utf8_lossy(&bytes).into_owned(),
+        ));
         let pty = self.options.pty_id.clone();
         cx.spawn(async move |this, cx| {
             if let Err(error) = write.await {
                 tracing::error!(%pty, %error, "paste write failed");
-                match this.update(cx, |model, cx| model.show_write_failure(error.to_string(), cx)) {
+                match this.update(cx, |model, cx| {
+                    model.show_write_failure(error.to_string(), cx)
+                }) {
                     Ok(()) | Err(_) => {} // Err: model dropped
                 }
             }
@@ -691,8 +715,14 @@ impl TerminalModel {
         let ImagePaste::Into(dir) = self.options.image_paste.clone() else {
             return;
         };
-        let name = format!("{}.{extension}", &treeterm_core::fs::sha256_hex(&image)[..16]);
-        let write = self.conn.fs_client().write_file(&dir, &name, image, WriteGuard::Unconditional);
+        let name = format!(
+            "{}.{extension}",
+            &treeterm_core::fs::sha256_hex(&image)[..16]
+        );
+        let write = self
+            .conn
+            .fs_client()
+            .write_file(&dir, &name, image, WriteGuard::Unconditional);
         self.image_pastes += 1;
         cx.notify();
         let pty = self.options.pty_id.clone();
@@ -866,7 +896,9 @@ impl TerminalModel {
             return;
         }
         self.options.shown = shown;
-        self.attachment.raw_output.set(self.options.logs_raw_chars());
+        self.attachment
+            .raw_output
+            .set(self.options.logs_raw_chars());
     }
 
     // ---- viewport ----------------------------------------------------------------------
@@ -882,7 +914,10 @@ impl TerminalModel {
 
     /// Scroll by `lines` (positive = toward older output).
     pub fn scroll_lines(&mut self, lines: i32, cx: &mut Context<Self>) {
-        self.attachment.term.lock().scroll_display(Scroll::Delta(lines));
+        self.attachment
+            .term
+            .lock()
+            .scroll_display(Scroll::Delta(lines));
         self.after_scroll(cx);
     }
 
@@ -991,7 +1026,13 @@ impl TerminalModel {
     /// (xterm.js's incremental click; a plain click leaves an empty selection to extend).
     /// Otherwise it starts one: by character, by column with Alt/Option (on every platform,
     /// as xterm.js's `shouldColumnSelect`), by word on a double click, by line on a triple.
-    pub fn press_selection(&mut self, at: CellPoint, click_count: usize, modifiers: Modifiers, cx: &mut Context<Self>) {
+    pub fn press_selection(
+        &mut self,
+        at: CellPoint,
+        click_count: usize,
+        modifiers: Modifiers,
+        cx: &mut Context<Self>,
+    ) {
         self.selection_gesture = Some(SelectionGesture {
             pressed_at: cx.background_executor().now(),
             drag_scroll: None,
@@ -1036,7 +1077,11 @@ impl TerminalModel {
         let lines = mouse::drag_scroll_lines(overshoot);
         gesture.drag_scroll = match (lines, gesture.drag_scroll.take()) {
             (0, _) => None,
-            (lines, Some(scroll)) => Some(DragScroll { lines, at: to, ..scroll }),
+            (lines, Some(scroll)) => Some(DragScroll {
+                lines,
+                at: to,
+                ..scroll
+            }),
             (lines, None) => Some(DragScroll {
                 lines,
                 at: to,
@@ -1053,7 +1098,10 @@ impl TerminalModel {
         cx.spawn(async move |this, cx| {
             loop {
                 executor.timer(DRAG_SCROLL_INTERVAL).await;
-                if this.update(cx, |model, cx| model.drag_scroll_tick(cx)).is_err() {
+                if this
+                    .update(cx, |model, cx| model.drag_scroll_tick(cx))
+                    .is_err()
+                {
                     return; // model dropped
                 }
             }
@@ -1063,7 +1111,11 @@ impl TerminalModel {
     /// Scroll a selection dragged past the grid's edge, and take it to the row that came
     /// into view there. A selection that went meanwhile (cleared by output) stays gone.
     fn drag_scroll_tick(&mut self, cx: &mut Context<Self>) {
-        let Some(scroll) = self.selection_gesture.as_ref().and_then(|gesture| gesture.drag_scroll.as_ref()) else {
+        let Some(scroll) = self
+            .selection_gesture
+            .as_ref()
+            .and_then(|gesture| gesture.drag_scroll.as_ref())
+        else {
             return;
         };
         let (lines, at) = (scroll.lines, scroll.at);
@@ -1072,7 +1124,11 @@ impl TerminalModel {
         }
         self.scroll_lines(-lines, cx);
         let mut term = self.attachment.term.lock();
-        let edge = if lines > 0 { term.screen_lines() - 1 } else { 0 };
+        let edge = if lines > 0 {
+            term.screen_lines() - 1
+        } else {
+            0
+        };
         drag_end(&mut *term, CellPoint { line: edge, ..at }, lines);
     }
 
@@ -1080,13 +1136,23 @@ impl TerminalModel {
     /// released within [`ALT_CLICK_MOVE_CURSOR_TIME`] that selected at most one character
     /// moves the program's cursor there with arrow keys, when the newest output is in view
     /// (xterm.js's `altClickMovesCursor`).
-    pub fn release_selection(&mut self, at: CellPoint, modifiers: Modifiers, cx: &mut Context<Self>) {
+    pub fn release_selection(
+        &mut self,
+        at: CellPoint,
+        modifiers: Modifiers,
+        cx: &mut Context<Self>,
+    ) {
         let Some(gesture) = self.selection_gesture.take() else {
             return;
         };
-        let held = cx.background_executor().now().saturating_duration_since(gesture.pressed_at);
+        let held = cx
+            .background_executor()
+            .now()
+            .saturating_duration_since(gesture.pressed_at);
         // xterm.js counts the selected text in UTF-16 code units.
-        let selected = self.selection_text().map_or(0, |text| text.encode_utf16().count());
+        let selected = self
+            .selection_text()
+            .map_or(0, |text| text.encode_utf16().count());
         if modifiers.alt && held < ALT_CLICK_MOVE_CURSOR_TIME && selected <= 1 {
             self.move_cursor_to(at, cx);
         }
@@ -1119,11 +1185,15 @@ impl TerminalModel {
         let mut term = self.attachment.term.lock();
         let (point, side) = grid_point(&*term, at);
         let selection = term.selection.as_ref();
-        if selection.and_then(|selection| selection.to_range(&*term)).is_some_and(|range| range.contains(point)) {
+        if selection
+            .and_then(|selection| selection.to_range(&*term))
+            .is_some_and(|range| range.contains(point))
+        {
             return;
         }
         let cell = &term.grid()[point];
-        let blank = !cell.flags.contains(Flags::WIDE_CHAR_SPACER) && (cell.c.is_whitespace() || cell.c == '\0');
+        let blank = !cell.flags.contains(Flags::WIDE_CHAR_SPACER)
+            && (cell.c.is_whitespace() || cell.c == '\0');
         if !blank {
             term.selection = Some(Selection::new(SelectionType::Semantic, point, side));
             cx.notify();
@@ -1179,7 +1249,8 @@ impl TerminalModel {
 
     /// The link a click at `pointer` opens.
     fn link_to_open(&self, pointer: Pointer) -> Option<Link> {
-        self.link_at(pointer.at).filter(|link| link.opens(pointer.secondary))
+        self.link_at(pointer.at)
+            .filter(|link| link.opens(pointer.secondary))
     }
 
     /// The pointer moved, onto the grid or off it (`None`).
@@ -1193,7 +1264,10 @@ impl TerminalModel {
 
     /// Cmd/Ctrl went down or up with the pointer where it was.
     pub fn hover_secondary(&mut self, secondary: bool, cx: &mut Context<Self>) {
-        let pointer = self.pointer.map(|pointer| Pointer { secondary, ..pointer });
+        let pointer = self.pointer.map(|pointer| Pointer {
+            secondary,
+            ..pointer
+        });
         self.hover(pointer, cx);
     }
 
@@ -1231,7 +1305,9 @@ impl TerminalModel {
             self.options.width_limit = WidthLimit::Capped(settings.max_cols);
         }
         self.options.settings = settings;
-        self.attachment.raw_output.set(self.options.logs_raw_chars());
+        self.attachment
+            .raw_output
+            .set(self.options.logs_raw_chars());
         // Electron mounts its terminals again on a settings change, which fits them again.
         self.fit.reset();
         cx.notify();
@@ -1358,7 +1434,8 @@ impl TerminalModel {
 
     /// No title and an empty one (a replay sets that) are the same.
     fn set_title(&mut self, title: Option<String>, cx: &mut Context<Self>) {
-        let changed = self.title.as_deref().unwrap_or_default() != title.as_deref().unwrap_or_default();
+        let changed =
+            self.title.as_deref().unwrap_or_default() != title.as_deref().unwrap_or_default();
         self.title = title;
         if changed {
             cx.emit(TerminalEvent::TitleChanged);
@@ -1371,7 +1448,10 @@ impl TerminalModel {
         let keep_on_exit = match self.options.role {
             TerminalRole::Tab { keep_on_exit } => keep_on_exit,
             TerminalRole::Viewer => {
-                write_local(&self.attachment.term, b"\r\n\x1b[90m[Process exited]\x1b[0m\r\n");
+                write_local(
+                    &self.attachment.term,
+                    b"\r\n\x1b[90m[Process exited]\x1b[0m\r\n",
+                );
                 return;
             }
         };
@@ -1399,7 +1479,8 @@ impl TerminalModel {
             return;
         }
         let snapshot = self.idle_snapshot();
-        let (Some(detector), Some(timeout)) = (self.idle.as_mut(), self.options.idle_timeout) else {
+        let (Some(detector), Some(timeout)) = (self.idle.as_mut(), self.options.idle_timeout)
+        else {
             return;
         };
         let now = cx.background_executor().now();
@@ -1444,7 +1525,14 @@ impl TerminalModel {
 fn grid_point<T>(term: &Term<T>, at: CellPoint) -> (Point, Side) {
     let offset = term.grid().display_offset();
     let point = Point::new(Line(at.line as i32 - offset as i32), Column(at.column));
-    (point, if at.right_half { Side::Right } else { Side::Left })
+    (
+        point,
+        if at.right_half {
+            Side::Right
+        } else {
+            Side::Left
+        },
+    )
 }
 
 /// End the selection at `at`, dragged there with the scrollback scrolling `lines` per tick

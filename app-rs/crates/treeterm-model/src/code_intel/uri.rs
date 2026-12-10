@@ -64,7 +64,9 @@ pub(super) fn percent_decode(text: &str) -> String {
 /// Whether `scheme` is one (`/^\w[\w\d+.-]*$/`).
 pub(super) fn is_scheme(scheme: &str) -> bool {
     let mut chars = scheme.chars();
-    chars.next().is_some_and(|first| first.is_ascii_alphanumeric() || first == '_')
+    chars
+        .next()
+        .is_some_and(|first| first.is_ascii_alphanumeric() || first == '_')
         && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '+' | '.' | '-'))
 }
 
@@ -97,7 +99,9 @@ impl Uri {
     pub(super) fn parse(value: &str) -> Option<Self> {
         // `^(([^:/?#]+?):)?(\/\/([^/?#]*))?([^?#]*)(\?([^#]*))?(#(.*))?`
         let (scheme, rest) = match value.find([':', '/', '?', '#']) {
-            Some(colon) if colon > 0 && value[colon..].starts_with(':') => (&value[..colon], &value[colon + 1..]),
+            Some(colon) if colon > 0 && value[colon..].starts_with(':') => {
+                (&value[..colon], &value[colon + 1..])
+            }
             Some(_) | None => ("", value),
         };
         let (authority, rest) = match rest.strip_prefix("//") {
@@ -127,7 +131,11 @@ impl Uri {
         // `_validateUri`
         let valid = is_scheme(&uri.scheme)
             && (uri.path.is_empty()
-                || if uri.authority.is_empty() { !uri.path.starts_with("//") } else { uri.path.starts_with('/') });
+                || if uri.authority.is_empty() {
+                    !uri.path.starts_with("//")
+                } else {
+                    uri.path.starts_with('/')
+                });
         valid.then_some(uri)
     }
 
@@ -141,8 +149,18 @@ impl Uri {
             None => ("", path),
         };
         // `_referenceResolution`
-        let path = if path.starts_with('/') { path.to_owned() } else { format!("/{path}") };
-        Self { scheme: "file".to_owned(), authority: authority.to_owned(), path, query: String::new(), fragment: String::new() }
+        let path = if path.starts_with('/') {
+            path.to_owned()
+        } else {
+            format!("/{path}")
+        };
+        Self {
+            scheme: "file".to_owned(),
+            authority: authority.to_owned(),
+            path,
+            query: String::new(),
+            fragment: String::new(),
+        }
     }
 
     /// `toString(true)` (`_asFormatted` without encoding): as read, but `#` and `?` escaped in
@@ -163,8 +181,16 @@ impl Uri {
         formatted.push_str(&encode_minimal(&host.to_lowercase()));
         let path = self.path.as_bytes();
         let path = match path {
-            [b'/', letter @ b'A'..=b'Z', b':', ..] => format!("/{}:{}", letter.to_ascii_lowercase() as char, &self.path[3..]),
-            [letter @ b'A'..=b'Z', b':', ..] => format!("{}:{}", letter.to_ascii_lowercase() as char, &self.path[2..]),
+            [b'/', letter @ b'A'..=b'Z', b':', ..] => format!(
+                "/{}:{}",
+                letter.to_ascii_lowercase() as char,
+                &self.path[3..]
+            ),
+            [letter @ b'A'..=b'Z', b':', ..] => format!(
+                "{}:{}",
+                letter.to_ascii_lowercase() as char,
+                &self.path[2..]
+            ),
             _ => self.path.clone(),
         };
         formatted.push_str(&encode_minimal(&path));
@@ -189,7 +215,9 @@ impl Uri {
             ([b'/', drive, b':', ..], DriveLetter::Lowered) if drive.is_ascii_alphabetic() => {
                 format!("{}{}", drive.to_ascii_lowercase() as char, &self.path[2..])
             }
-            ([b'/', drive, b':', ..], DriveLetter::Kept) if drive.is_ascii_alphabetic() => self.path[1..].to_owned(),
+            ([b'/', drive, b':', ..], DriveLetter::Kept) if drive.is_ascii_alphabetic() => {
+                self.path[1..].to_owned()
+            }
             _ => self.path.clone(),
         }
     }
@@ -209,7 +237,10 @@ impl Uri {
             "file" => Self::file(&posix_normalize(&self.fs_path_with(DriveLetter::Kept))).path,
             _ => posix_normalize(&self.path),
         };
-        Self { path, ..self.clone() }
+        Self {
+            path,
+            ..self.clone()
+        }
     }
 }
 
@@ -242,8 +273,16 @@ fn posix_normalize(path: &str) -> String {
         (true, false, true) => "./".to_owned(),
         (true, false, false) => ".".to_owned(),
         (false, _, _) => {
-            let joined = if trailing { format!("{joined}/") } else { joined };
-            if absolute { format!("/{joined}") } else { joined }
+            let joined = if trailing {
+                format!("{joined}/")
+            } else {
+                joined
+            };
+            if absolute {
+                format!("/{joined}")
+            } else {
+                joined
+            }
         }
     }
 }
@@ -284,12 +323,30 @@ mod tests {
     #[test]
     fn a_uri_is_read_and_written_back_as_vscode_uri_does() {
         let uri = Uri::parse("FILE://Host/C:/x%20y.ts?q?r#L1").expect("a URI");
-        assert_eq!((uri.scheme.as_str(), uri.authority.as_str(), uri.path.as_str()), ("FILE", "Host", "/C:/x y.ts"));
+        assert_eq!(
+            (
+                uri.scheme.as_str(),
+                uri.authority.as_str(),
+                uri.path.as_str()
+            ),
+            ("FILE", "Host", "/C:/x y.ts")
+        );
         assert_eq!((uri.query.as_str(), uri.fragment.as_str()), ("q?r", "L1"));
         assert_eq!(uri.to_display_string(), "FILE://host/c:/x y.ts?q%3Fr#L1");
-        assert_eq!(Uri::parse("https://User@Example.com:8080").expect("a URI").to_display_string(), "https://User@example.com:8080/");
-        assert_eq!(Uri::parse("file:///C:/x.json").expect("a URI").fs_path(), "c:/x.json");
-        assert_eq!(Uri::parse("file://host/a").expect("a URI").fs_path(), "//host/a");
+        assert_eq!(
+            Uri::parse("https://User@Example.com:8080")
+                .expect("a URI")
+                .to_display_string(),
+            "https://User@example.com:8080/"
+        );
+        assert_eq!(
+            Uri::parse("file:///C:/x.json").expect("a URI").fs_path(),
+            "c:/x.json"
+        );
+        assert_eq!(
+            Uri::parse("file://host/a").expect("a URI").fs_path(),
+            "//host/a"
+        );
         // No authority but a path starting `//`: vscode-uri throws.
         assert_eq!(Uri::parse("file:////x"), None);
     }

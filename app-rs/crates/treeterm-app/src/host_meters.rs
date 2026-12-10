@@ -6,7 +6,9 @@
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Context, Entity, Hsla, Subscription, Window, div, px, relative, rgb};
+use gpui_kit::{
+    AnyElement, App, Context, Entity, Hsla, Subscription, Window, div, px, relative, rgb,
+};
 use treeterm_core::connection::ConnectionId;
 use treeterm_core::system_monitor::{SystemMetrics, utilization_color};
 use treeterm_core::traffic::{format_bytes, format_rate};
@@ -33,7 +35,11 @@ impl HostMeters {
     ) -> Self {
         let monitor = cx.new(|cx| SystemMonitor::new(app, connection, Polling::Meters, cx));
         let observe = cx.observe(&monitor, |_, _, cx| cx.notify());
-        Self { monitor, traffic, _observe: observe }
+        Self {
+            monitor,
+            traffic,
+            _observe: observe,
+        }
     }
 }
 
@@ -44,7 +50,12 @@ fn bar(percent: f64, height: f32, track: Hsla) -> gpui_kit::Div {
         .rounded(px(height / 2.))
         .overflow_hidden()
         .bg(track)
-        .child(div().h_full().w(relative((percent / 100.) as f32)).bg(rgb(utilization_color(percent))))
+        .child(
+            div()
+                .h_full()
+                .w(relative((percent / 100.) as f32))
+                .bg(rgb(utilization_color(percent))),
+        )
 }
 
 fn tabular() -> gpui_kit::FontFeatures {
@@ -79,10 +90,17 @@ impl Render for HostMeters {
 }
 
 /// The hover: the latest sample in numbers, else why there is none.
-fn details(monitor: &Entity<SystemMonitor>, traffic: &Entity<TrafficMeter>, cx: &App) -> AnyElement {
+fn details(
+    monitor: &Entity<SystemMonitor>,
+    traffic: &Entity<TrafficMeter>,
+    cx: &App,
+) -> AnyElement {
     match monitor.read(cx).metrics() {
         Metrics::Loading => div().child("Collecting…").into_any_element(),
-        Metrics::Failed(why) => div().max_w(px(400.)).child(format!("Unavailable: {why}")).into_any_element(),
+        Metrics::Failed(why) => div()
+            .max_w(px(400.))
+            .child(format!("Unavailable: {why}"))
+            .into_any_element(),
         Metrics::Loaded(m) => loaded(m, traffic.read(cx).reading(), cx),
     }
 }
@@ -94,7 +112,13 @@ fn loaded(m: &SystemMetrics, traffic: Reading, cx: &App) -> AnyElement {
         h_flex()
             .gap(px(8.))
             .items_center()
-            .child(div().w(px(56.)).flex_shrink_0().text_color(secondary).child(label))
+            .child(
+                div()
+                    .w(px(56.))
+                    .flex_shrink_0()
+                    .text_color(secondary)
+                    .child(label),
+            )
             .child(div().flex_1().min_w_0().child(value))
     };
     let gauge = |percent: f64| {
@@ -102,7 +126,12 @@ fn loaded(m: &SystemMetrics, traffic: Reading, cx: &App) -> AnyElement {
             .gap(px(8.))
             .items_center()
             .child(div().flex_1().child(bar(percent, 4., track)))
-            .child(div().w(px(32.)).text_right().child(format!("{percent:.0}%")))
+            .child(
+                div()
+                    .w(px(32.))
+                    .text_right()
+                    .child(format!("{percent:.0}%")),
+            )
             .into_any_element()
     };
     let cores = match m.cpu.core_count {
@@ -113,7 +142,11 @@ fn loaded(m: &SystemMetrics, traffic: Reading, cx: &App) -> AnyElement {
     let traffic = match traffic {
         Reading::Loading => "↓ …".to_owned(),
         Reading::Ready(rate) => {
-            format!("↓ {} · {} total", format_rate(rate.bytes_per_sec), format_bytes(rate.total_bytes))
+            format!(
+                "↓ {} · {} total",
+                format_rate(rate.bytes_per_sec),
+                format_bytes(rate.total_bytes)
+            )
         }
     };
     v_flex()
@@ -131,7 +164,12 @@ fn loaded(m: &SystemMetrics, traffic: Reading, cx: &App) -> AnyElement {
                 .child(format!("up {}", m.uptime)),
         )
         .child(row("CPU", gauge(m.cpu.usage_percent)))
-        .child(row("Load", div().child(format!("{one:.2}  {five:.2}  {fifteen:.2}")).into_any_element()))
+        .child(row(
+            "Load",
+            div()
+                .child(format!("{one:.2}  {five:.2}  {fifteen:.2}"))
+                .into_any_element(),
+        ))
         .child(row("Memory", gauge(m.memory.usage_percent)))
         .child(row(
             "",

@@ -38,7 +38,12 @@ pub struct ForwardMonitor {
 impl ForwardMonitor {
     /// Watches `id`, trying again whenever `page` (the tab's page, which owns the forward)
     /// changes while there is nothing to watch.
-    pub fn new<T: 'static>(app: WeakEntity<AppStore>, id: PortForwardId, page: &Entity<T>, cx: &mut Context<Self>) -> Self {
+    pub fn new<T: 'static>(
+        app: WeakEntity<AppStore>,
+        id: PortForwardId,
+        page: &Entity<T>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let observe = cx.observe(page, |monitor, _, cx| monitor.watch(cx));
         let mut monitor = Self {
             app,
@@ -67,11 +72,17 @@ impl ForwardMonitor {
         let Ok(watch) = app.read(cx).manager().watch_port_forward_status(&self.id) else {
             return; // not created yet: the page notifies once it is
         };
-        self.state = ForwardState::Live { info: Box::new(watch.initial), log: Vec::new() };
+        self.state = ForwardState::Live {
+            info: Box::new(watch.initial),
+            log: Vec::new(),
+        };
         let mut updates = watch.updates;
         self._status = Some(cx.spawn(async move |this, cx| {
             while let Some(info) = updates.next().await {
-                if this.update(cx, |monitor, cx| monitor.on_status(info, cx)).is_err() {
+                if this
+                    .update(cx, |monitor, cx| monitor.on_status(info, cx))
+                    .is_err()
+                {
                     return;
                 }
             }
@@ -93,7 +104,8 @@ impl ForwardMonitor {
         let ForwardState::Live { info, .. } = &mut self.state else {
             return;
         };
-        let restarted = next.status == PortForwardStatus::Connecting && info.status != PortForwardStatus::Connecting;
+        let restarted = next.status == PortForwardStatus::Connecting
+            && info.status != PortForwardStatus::Connecting;
         **info = next;
         if restarted {
             self.watch_output(cx);

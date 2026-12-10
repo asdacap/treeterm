@@ -21,24 +21,27 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
-use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::component::input::{
-    Copy as CopyText, Editor, EditorState, GutterDecoration, Input, InputEvent, InputState, RangeDecoration,
-    RangeDecorationCollection, RangeDecorationStyle, Search, SelectAll, TextareaState,
+    Copy as CopyText, Editor, EditorState, GutterDecoration, Input, InputEvent, InputState,
+    RangeDecoration, RangeDecorationCollection, RangeDecorationStyle, Search, SelectAll,
+    TextareaState,
 };
+use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Bounds, ClickEvent, Context, DragMoveEvent, Entity, Focusable as _, FontWeight, Hsla, KeyBinding,
-    MouseButton, MouseUpEvent, Pixels, Point, SharedString, Subscription, Window, actions, div, px, relative, rgb, rgba,
+    AnyElement, App, Bounds, ClickEvent, Context, DragMoveEvent, Entity, Focusable as _,
+    FontWeight, Hsla, KeyBinding, MouseButton, MouseUpEvent, Pixels, Point, SharedString,
+    Subscription, Window, actions, div, px, relative, rgb, rgba,
+};
+use treeterm_core::files::{
+    HiddenEntries, ImageFormat, detect_monaco_language, favourite_file_name, format_megabytes,
+    max_read_bytes_for,
 };
 use treeterm_core::review::{Freshness, MetadataError, ReviewComment};
-use treeterm_core::files::{
-    HiddenEntries, ImageFormat, detect_monaco_language, favourite_file_name, format_megabytes, max_read_bytes_for,
-};
 use treeterm_model::file_browser::{
-    DefinitionLookup, Favourites, FileBrowser, FileView, LineDraft, Listing, NameResults, SearchOpen, SearchOpened,
-    SearchPanel, Star,
+    DefinitionLookup, Favourites, FileBrowser, FileView, LineDraft, Listing, NameResults,
+    SearchOpen, SearchOpened, SearchPanel, Star,
 };
 use treeterm_model::review::Notice;
 
@@ -81,7 +84,11 @@ pub(crate) fn definition_keys(context: &'static str) -> [KeyBinding; 4] {
 /// Monaco's Peek Definition key in a code editor's key `context`: Alt+F12, Ctrl+Shift+F10
 /// on Linux.
 pub(crate) fn peek_key(context: &'static str) -> KeyBinding {
-    let keys = if cfg!(target_os = "linux") { "ctrl-shift-f10" } else { "alt-f12" };
+    let keys = if cfg!(target_os = "linux") {
+        "ctrl-shift-f10"
+    } else {
+        "alt-f12"
+    };
     KeyBinding::new(keys, PeekDefinition, Some(context))
 }
 
@@ -91,7 +98,10 @@ pub(crate) fn peek_menu(menu: NativeMenu, has_definitions: bool) -> NativeMenu {
     if !has_definitions {
         return menu;
     }
-    menu.submenu("Peek", NativeMenu::new().menu("Peek Definition", Box::new(PeekDefinition)))
+    menu.submenu(
+        "Peek",
+        NativeMenu::new().menu("Peek Definition", Box::new(PeekDefinition)),
+    )
 }
 
 /// Go-to-definition progress, failures and the pick list, over a code editor (the Files
@@ -103,10 +113,17 @@ pub(crate) fn definition_overlay<V: 'static>(
     cx: &mut Context<V>,
 ) -> Option<AnyElement> {
     let c = colors(cx);
-    let (secondary, primary, border, bg, hover) = (c.text_secondary, c.text_primary, c.border, c.bg_secondary, c.bg_hover);
+    let (secondary, primary, border, bg, hover) = (
+        c.text_secondary,
+        c.text_primary,
+        c.border,
+        c.bg_secondary,
+        c.bg_hover,
+    );
     let close = |cx: &mut Context<V>| {
         let dismiss = dismiss.clone();
-        ui::find_button("close-definition", IconName::X, false, cx).on_click(cx.listener(move |view, _, _, cx| dismiss(view, cx)))
+        ui::find_button("close-definition", IconName::X, false, cx)
+            .on_click(cx.listener(move |view, _, _, cx| dismiss(view, cx)))
     };
     let status = |text: String, color: Hsla, cx: &mut Context<V>| {
         h_flex()
@@ -125,14 +142,35 @@ pub(crate) fn definition_overlay<V: 'static>(
     let error: Hsla = rgb(ui::FILE_ERROR).into();
     match lookup {
         DefinitionLookup::Idle => None,
-        DefinitionLookup::Searching { symbol } => Some(status(format!("Finding the definition of {symbol}…"), secondary, cx)),
-        DefinitionLookup::NotFound { symbol } => Some(status(format!("No definition found for '{symbol}'"), secondary, cx)),
-        DefinitionLookup::Unavailable { language } => {
-            Some(status(format!("Go to definition is not available for {language} files"), secondary, cx))
-        }
-        DefinitionLookup::Failed { symbol, error: message } => Some(status(format!("Could not look up {symbol}: {message}"), error, cx)),
+        DefinitionLookup::Searching { symbol } => Some(status(
+            format!("Finding the definition of {symbol}…"),
+            secondary,
+            cx,
+        )),
+        DefinitionLookup::NotFound { symbol } => Some(status(
+            format!("No definition found for '{symbol}'"),
+            secondary,
+            cx,
+        )),
+        DefinitionLookup::Unavailable { language } => Some(status(
+            format!("Go to definition is not available for {language} files"),
+            secondary,
+            cx,
+        )),
+        DefinitionLookup::Failed {
+            symbol,
+            error: message,
+        } => Some(status(
+            format!("Could not look up {symbol}: {message}"),
+            error,
+            cx,
+        )),
         DefinitionLookup::Choose { symbol, locations } => {
-            let mut list = v_flex().id("definitions").max_h(px(240.)).overflow_y_scroll().pb(px(4.));
+            let mut list = v_flex()
+                .id("definitions")
+                .max_h(px(240.))
+                .overflow_y_scroll()
+                .pb(px(4.));
             for (index, location) in locations.iter().enumerate() {
                 let choose = choose.clone();
                 list = list.child(
@@ -163,10 +201,12 @@ pub(crate) fn definition_overlay<V: 'static>(
                             .px(px(8.))
                             .py(px(4.))
                             .text_size(px(ui::SMALL))
-                            .child(div().flex_1().text_color(secondary).child(match locations.len() {
-                                1 => format!("1 definition of '{symbol}'"),
-                                count => format!("{count} definitions of '{symbol}'"),
-                            }))
+                            .child(div().flex_1().text_color(secondary).child(
+                                match locations.len() {
+                                    1 => format!("1 definition of '{symbol}'"),
+                                    count => format!("{count} definitions of '{symbol}'"),
+                                },
+                            ))
                             .child(close(cx)),
                     )
                     .child(list)
@@ -194,7 +234,8 @@ fn glyph_strip(lines: usize, glyph_margin: bool) -> f32 {
 
 /// Where the code starts: GPUI Kit's gutter (34px plus the numbers) and the strip.
 fn gutter_width(lines: usize, glyph_margin: bool) -> f32 {
-    34. + (lines.max(1).ilog10() as usize + 1).max(3) as f32 * 8.43 + glyph_strip(lines, glyph_margin)
+    34. + (lines.max(1).ilog10() as usize + 1).max(3) as f32 * 8.43
+        + glyph_strip(lines, glyph_margin)
 }
 
 /// GPUI Kit's fold column and the 6px before it, at the gutter's right end.
@@ -240,7 +281,10 @@ struct DraftInput {
 
 /// Monaco's bracket pair colours (`editorBracketHighlight.foreground1..3`, cycling by depth,
 /// and `unexpectedBracket`) for `text`, a file of Monaco `language`.
-pub(crate) fn bracket_colors(text: &str, language: &str) -> Vec<gpui_kit::component::input::TextDecoration> {
+pub(crate) fn bracket_colors(
+    text: &str,
+    language: &str,
+) -> Vec<gpui_kit::component::input::TextDecoration> {
     use treeterm_model::bracket_pairs::{Depth, bracket_pairs};
     const LEVELS: [u32; 3] = [0xffd700, 0xda70d6, 0x179fff];
     bracket_pairs(text, language)
@@ -252,7 +296,10 @@ pub(crate) fn bracket_colors(text: &str, language: &str) -> Vec<gpui_kit::compon
             };
             gpui_kit::component::input::TextDecoration::new(
                 bracket.range,
-                gpui_kit::HighlightStyle { color: Some(color), ..Default::default() },
+                gpui_kit::HighlightStyle {
+                    color: Some(color),
+                    ..Default::default()
+                },
             )
         })
         .collect()
@@ -260,14 +307,20 @@ pub(crate) fn bracket_colors(text: &str, language: &str) -> Vec<gpui_kit::compon
 
 /// Monaco's `revealLineInCenter` with the range selected: the line it starts on is scrolled
 /// to the middle of the editor (as near as the ends of the text allow).
-pub(crate) fn reveal_in_center(editor: &Entity<EditorState>, range: std::ops::Range<usize>, cx: &mut App) {
+pub(crate) fn reveal_in_center(
+    editor: &Entity<EditorState>,
+    range: std::ops::Range<usize>,
+    cx: &mut App,
+) {
     editor.update(cx, |editor, cx| {
         editor.set_selected_range(range.clone(), cx);
         let Some(line_height) = editor.line_height() else {
             return;
         };
         let text = editor.text().to_string();
-        let line = text.get(..range.start).map_or(0, |before| before.matches('\n').count());
+        let line = text
+            .get(..range.start)
+            .map_or(0, |before| before.matches('\n').count());
         // Wrapped lines above take more than one row.
         let row = editor.display_map().buffer_line_to_display_row(line);
         let viewport = editor.input_bounds().size.height;
@@ -294,7 +347,10 @@ pub(crate) fn code_editor(
     };
     EditorState::new(window, cx)
         .language(language)
-        .tab_size(gpui_kit::component::input::TabSize { tab_size: indentation.tab_size, hard_tabs })
+        .tab_size(gpui_kit::component::input::TabSize {
+            tab_size: indentation.tab_size,
+            hard_tabs,
+        })
         .scroll_beyond_last_line(Some(0))
         .default_value(text)
 }
@@ -305,13 +361,18 @@ pub(crate) type PointerOver = Rc<Cell<bool>>;
 
 /// Track the pointer over `frame`, the element around a code editor, for its scrollbar
 /// ([`monaco_gutter`]). Typing does not end the hover, as it does not in Monaco.
-pub(crate) fn pointer_over(frame: gpui_kit::Stateful<gpui_kit::Div>, over: &PointerOver) -> gpui_kit::Stateful<gpui_kit::Div> {
+pub(crate) fn pointer_over(
+    frame: gpui_kit::Stateful<gpui_kit::Div>,
+    over: &PointerOver,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
     let over = over.clone();
-    frame.hover_listener_mode(gpui_kit::HoverListenerMode::InputModalityIndependent).on_hover(move |hovered, window, _| {
-        over.set(*hovered);
-        // The scrollbar picks its mode as it is laid out.
-        window.refresh();
-    })
+    frame
+        .hover_listener_mode(gpui_kit::HoverListenerMode::InputModalityIndependent)
+        .on_hover(move |hovered, window, _| {
+            over.set(*hovered);
+            // The scrollbar picks its mode as it is laid out.
+            window.refresh();
+        })
 }
 
 /// Monaco's `renderLineHighlight: 'line'`: vs-dark's `editor.lineHighlightBorder`, a 2px
@@ -319,7 +380,10 @@ pub(crate) fn pointer_over(frame: gpui_kit::Stateful<gpui_kit::Div>, over: &Poin
 /// the editor, after it, so it reads the caret the editor has just laid out and follows the
 /// cursor and the scroll in the same frame. It is drawn over the text (Monaco draws it
 /// under), so it stops at the scrollbar instead of running under it.
-pub(crate) fn current_line_outline(editor: &Entity<EditorState>, glyph_margin: bool) -> impl IntoElement {
+pub(crate) fn current_line_outline(
+    editor: &Entity<EditorState>,
+    glyph_margin: bool,
+) -> impl IntoElement {
     let editor = editor.clone();
     gpui_kit::canvas(
         |_, _, _| {},
@@ -331,17 +395,23 @@ pub(crate) fn current_line_outline(editor: &Entity<EditorState>, glyph_margin: b
             let Some(caret) = editor.prepaint_caret_geometry() else {
                 return;
             };
-            let gutter = gutter_width(gpui_kit::component::input::RopeExt::lines_len(editor.text()), glyph_margin);
+            let gutter = gutter_width(
+                gpui_kit::component::input::RopeExt::lines_len(editor.text()),
+                glyph_margin,
+            );
             let (cursor, scroll) = (caret.cursor_bounds(), caret.scroll_offset());
-            let Some(row) = current_line_row(bounds, cursor, caret.line_height(), scroll, gutter) else {
+            let Some(row) = current_line_row(bounds, cursor, caret.line_height(), scroll, gutter)
+            else {
                 return;
             };
             // Where the text scrolls: under the search panel, from the padding above the text.
             let top = caret.input_bounds().top() - gpui_kit::component::Size::Medium.input_py();
-            let viewport = Bounds::from_corners(gpui_kit::point(bounds.left(), top), bounds.bottom_right());
+            let viewport =
+                Bounds::from_corners(gpui_kit::point(bounds.left(), top), bounds.bottom_right());
             window.with_content_mask(Some(gpui_kit::ContentMask { bounds: viewport }), |window| {
                 window.paint_quad(
-                    gpui_kit::outline(row, rgb(0x282828), gpui_kit::BorderStyle::Solid).border_widths(px(2.)),
+                    gpui_kit::outline(row, rgb(0x282828), gpui_kit::BorderStyle::Solid)
+                        .border_widths(px(2.)),
                 );
             });
         },
@@ -366,7 +436,12 @@ fn current_line_row(
     let left = bounds.left() + px(gutter);
     let right = bounds.right() - px(SCROLLBAR);
     let top = caret.top() + scroll.y - (line_height - caret.size.height) / 2.;
-    (left < right).then(|| Bounds::from_corners(gpui_kit::point(left, top), gpui_kit::point(right, top + line_height)))
+    (left < right).then(|| {
+        Bounds::from_corners(
+            gpui_kit::point(left, top),
+            gpui_kit::point(right, top + line_height),
+        )
+    })
 }
 
 /// The code editors' scrollbar width (Monaco's `verticalScrollbarSize`).
@@ -390,11 +465,26 @@ pub(crate) fn monaco_gutter(
             use gpui_kit::base::{Scrollbar, ScrollbarMode};
             Scrollbar::new(&context)
                 .axis(context.axis())
-                .mode(if over.get() { ScrollbarMode::Always } else { ScrollbarMode::Scrolling })
+                .mode(if over.get() {
+                    ScrollbarMode::Always
+                } else {
+                    ScrollbarMode::Scrolling
+                })
                 .styles(|styles| {
                     styles
-                        .track(|track| track.width(px(SCROLLBAR)).bg(gpui_kit::transparent_black()).border_color(rgba(0x7f7f7f4d).into()))
-                        .thumb(|thumb| thumb.width(px(SCROLLBAR)).inset(px(0.)).radius(px(0.)).bg(rgba(0x79797966)))
+                        .track(|track| {
+                            track
+                                .width(px(SCROLLBAR))
+                                .bg(gpui_kit::transparent_black())
+                                .border_color(rgba(0x7f7f7f4d).into())
+                        })
+                        .thumb(|thumb| {
+                            thumb
+                                .width(px(SCROLLBAR))
+                                .inset(px(0.))
+                                .radius(px(0.))
+                                .bg(rgba(0x79797966))
+                        })
                         .thumb_hover(|thumb| thumb.bg(rgba(0x646464b3)))
                         .thumb_active(|thumb| thumb.bg(rgba(0xbfbfbf66)))
                 })
@@ -407,7 +497,11 @@ pub(crate) fn monaco_gutter(
 
 /// Size the strip ([`glyph_strip`]) for the editor's lines now: as lines are added or
 /// removed, the code stays where Monaco's starts (and under [`current_line_outline`]).
-pub(crate) fn fit_glyph_strip(editor: &mut EditorState, glyph_margin: bool, cx: &mut Context<EditorState>) {
+pub(crate) fn fit_glyph_strip(
+    editor: &mut EditorState,
+    glyph_margin: bool,
+    cx: &mut Context<EditorState>,
+) {
     let lines = gpui_kit::component::input::RopeExt::lines_len(editor.text());
     editor.set_gutter_decorations_width(px(glyph_strip(lines, glyph_margin)), cx);
 }
@@ -518,7 +612,10 @@ pub struct FileBrowserView {
 /// GPUI Kit language name for a path, by extension or file name.
 pub fn language_for(path: &str) -> &'static str {
     let name = path.rsplit('/').next().unwrap_or(path);
-    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default();
     match (name, ext.as_str()) {
         ("Makefile" | "makefile" | "GNUmakefile", _) => "make",
         ("CMakeLists.txt", _) => "cmake",
@@ -588,7 +685,9 @@ pub(crate) fn image_drawing(format: ImageFormat) -> ImageDrawing {
 fn page_read(view: &FileView) -> Option<&std::sync::Arc<Vec<u8>>> {
     match view {
         FileView::Pdf { bytes, .. } | FileView::Model { bytes, .. } => Some(bytes),
-        FileView::Image { bytes, format, .. } => (image_drawing(*format) == ImageDrawing::Webview).then_some(bytes),
+        FileView::Image { bytes, format, .. } => {
+            (image_drawing(*format) == ImageDrawing::Webview).then_some(bytes)
+        }
         FileView::Nothing
         | FileView::Loading(_)
         | FileView::Text { .. }
@@ -604,7 +703,10 @@ fn shows_page(view: &FileView, built: &std::sync::Arc<Vec<u8>>) -> bool {
 }
 
 fn file_name(path: &str) -> &str {
-    path.rsplit('/').next().filter(|name| !name.is_empty()).unwrap_or(path)
+    path.rsplit('/')
+        .next()
+        .filter(|name| !name.is_empty())
+        .unwrap_or(path)
 }
 
 /// `highlightMatch`: the name split around the first case-insensitive match of the query
@@ -621,7 +723,8 @@ fn split_match<'a>(name: &'a str, query: &str) -> Option<(&'a str, &'a str, &'a 
     }
     let start = lower_name.find(&lower_query)?;
     let end = start + query.len();
-    (name.is_char_boundary(start) && name.is_char_boundary(end)).then(|| (&name[..start], &name[start..end], &name[end..]))
+    (name.is_char_boundary(start) && name.is_char_boundary(end))
+        .then(|| (&name[..start], &name[start..end], &name[end..]))
 }
 
 /// The length of the common prefix of two row lists.
@@ -676,7 +779,10 @@ impl FileBrowserView {
         workspace: Entity<treeterm_model::workspace_store::WorkspaceStore>,
         cx: &mut Context<Self>,
     ) -> Self {
-        Self { layout: Layout::Viewer, ..Self::new(model, workspace, cx) }
+        Self {
+            layout: Layout::Viewer,
+            ..Self::new(model, workspace, cx)
+        }
     }
 
     /// Show the PDF / model / AVIF webview only while this tab is shown and no dialog covers
@@ -698,7 +804,8 @@ impl FileBrowserView {
             && let Some(editor) = self.shown_editor(cx)
         {
             let top = f32::from(-editor.read(cx).scroll_offset().y);
-            self.model.update(cx, |model, cx| model.save_scroll_top(top, cx));
+            self.model
+                .update(cx, |model, cx| model.save_scroll_top(top, cx));
         }
         self.visible = visible;
         self.model.update(cx, |m, cx| m.set_visible(visible, cx));
@@ -751,7 +858,11 @@ impl FileBrowserView {
                         }
                     }
                 });
-                self.page = Some(ShownPage { read: bytes.clone(), view: view.clone(), _requests: requests });
+                self.page = Some(ShownPage {
+                    read: bytes.clone(),
+                    view: view.clone(),
+                    _requests: requests,
+                });
                 view
             }
         }
@@ -763,7 +874,9 @@ impl FileBrowserView {
         // is open, and the download must not show on that file's button.
         let read = self.model.read(cx).reads();
         let name = path.rsplit('/').next().unwrap_or("download").to_owned();
-        let dir = dirs::download_dir().or_else(dirs::home_dir).unwrap_or_default();
+        let dir = dirs::download_dir()
+            .or_else(dirs::home_dir)
+            .unwrap_or_default();
         let picked = cx.prompt_for_new_path(&dir, Some(&name));
         let model = self.model.clone();
         cx.spawn(async move |_, cx| {
@@ -778,7 +891,13 @@ impl FileBrowserView {
     }
 
     /// The editor for `path`, created when the shown file changes or is read again.
-    fn editor_for(&mut self, path: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) -> Entity<EditorState> {
+    fn editor_for(
+        &mut self,
+        path: &str,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<EditorState> {
         let read = self.model.read(cx).reads();
         if let Some((shown, shown_read, editor)) = &self.editor
             && shown == path
@@ -794,15 +913,23 @@ impl FileBrowserView {
         // Not searchable: Cmd/Ctrl+F reaches this view's search panel instead.
         let editor = cx.new(|cx| code_editor(language, text, window, cx).searchable(false));
         self.gutter = Some(monaco_gutter(&editor, true, &self.pointer_over, cx));
-        self.brackets = Some(editor.update(cx, |editor, cx| editor.create_decorations_collection(brackets, cx)));
-        self.links = Some(editor.update(cx, |editor, cx| editor.create_decorations_collection(links, cx)));
+        self.brackets = Some(editor.update(cx, |editor, cx| {
+            editor.create_decorations_collection(brackets, cx)
+        }));
+        self.links = Some(editor.update(cx, |editor, cx| {
+            editor.create_decorations_collection(links, cx)
+        }));
         let mut problems = crate::editor_hooks::ProblemMarks::new(monaco_language, path.to_owned());
         problems.mark(&editor, cx);
         self.problems = Some(problems);
         crate::editor_hooks::install_colors(&editor, monaco_language, cx);
-        self.comment_lines = Some(editor.update(cx, |editor, cx| editor.create_range_decorations_collection(Vec::new(), cx)));
-        let mut highlights = crate::editor_hooks::CursorHighlights::new(&editor, monaco_language, cx);
-        self.highlights = Some(cx.observe(&editor, move |_, editor, cx| highlights.follow(&editor, cx)));
+        self.comment_lines = Some(editor.update(cx, |editor, cx| {
+            editor.create_range_decorations_collection(Vec::new(), cx)
+        }));
+        let mut highlights =
+            crate::editor_hooks::CursorHighlights::new(&editor, monaco_language, cx);
+        self.highlights =
+            Some(cx.observe(&editor, move |_, editor, cx| highlights.follow(&editor, cx)));
         if let Some(probe) = self.model.read(cx).definition_probe() {
             let model = self.model.downgrade();
             let go = move |follow: Follow, cx: &mut App| {
@@ -814,7 +941,14 @@ impl FileBrowserView {
                 }
             };
             let clicked = self.definition_clicked.clone();
-            crate::editor_hooks::install_definitions(&editor, monaco_language, probe, clicked, go, cx);
+            crate::editor_hooks::install_definitions(
+                &editor,
+                monaco_language,
+                probe,
+                clicked,
+                go,
+                cx,
+            );
         }
         self.marked = (String::new(), Vec::new());
         self.editor = Some((path.to_owned(), read, editor.clone()));
@@ -828,7 +962,9 @@ impl FileBrowserView {
             return None;
         };
         match &self.editor {
-            Some((shown, read, editor)) if shown == path && *read == model.reads() => Some(editor.clone()),
+            Some((shown, read, editor)) if shown == path && *read == model.reads() => {
+                Some(editor.clone())
+            }
             Some(_) | None => None,
         }
     }
@@ -838,17 +974,22 @@ impl FileBrowserView {
             return input.clone();
         }
         let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
-        let events = cx.subscribe_in(&input, window, |view, input, event: &InputEvent, _, cx| match event {
-            InputEvent::Change => {
-                let query = input.read(cx).value().to_string();
-                view.model.update(cx, |m, cx| m.set_query(&query, cx));
-            }
-            InputEvent::PressEnter { shift, .. } => {
-                let forward = !*shift;
-                view.model.update(cx, |m, cx| m.step_match(forward, cx));
-            }
-            InputEvent::Focus | InputEvent::Blur => cx.notify(),
-        });
+        let events =
+            cx.subscribe_in(
+                &input,
+                window,
+                |view, input, event: &InputEvent, _, cx| match event {
+                    InputEvent::Change => {
+                        let query = input.read(cx).value().to_string();
+                        view.model.update(cx, |m, cx| m.set_query(&query, cx));
+                    }
+                    InputEvent::PressEnter { shift, .. } => {
+                        let forward = !*shift;
+                        view.model.update(cx, |m, cx| m.step_match(forward, cx));
+                    }
+                    InputEvent::Focus | InputEvent::Blur => cx.notify(),
+                },
+            );
         self.search_input = Some((input.clone(), events));
         input
     }
@@ -858,14 +999,19 @@ impl FileBrowserView {
             return input.clone();
         }
         let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search files..."));
-        let events = cx.subscribe_in(&input, window, |view, input, event: &InputEvent, _, cx| match event {
-            InputEvent::Change => {
-                let query = input.read(cx).value().to_string();
-                view.model.update(cx, |m, cx| m.set_name_query(&query, cx));
-            }
-            InputEvent::PressEnter { .. } => {}
-            InputEvent::Focus | InputEvent::Blur => cx.notify(),
-        });
+        let events =
+            cx.subscribe_in(
+                &input,
+                window,
+                |view, input, event: &InputEvent, _, cx| match event {
+                    InputEvent::Change => {
+                        let query = input.read(cx).value().to_string();
+                        view.model.update(cx, |m, cx| m.set_name_query(&query, cx));
+                    }
+                    InputEvent::PressEnter { .. } => {}
+                    InputEvent::Focus | InputEvent::Blur => cx.notify(),
+                },
+            );
         self.name_input = Some((input.clone(), events));
         input
     }
@@ -889,10 +1035,19 @@ impl FileBrowserView {
     /// Cmd/Ctrl+F: open the panel with the editor's selection.
     fn on_search(&mut self, _: &Search, window: &mut Window, cx: &mut Context<Self>) {
         let selection = match self.shown_editor(cx) {
-            Some(editor) if editor.read(cx).focus_handle(cx).is_focused(window) => editor.read(cx).selected_value().to_string(),
+            Some(editor) if editor.read(cx).focus_handle(cx).is_focused(window) => {
+                editor.read(cx).selected_value().to_string()
+            }
             Some(_) | None => String::new(),
         };
-        let opened = self.model.update(cx, |m, cx| m.open_search(SearchOpen::Shortcut { selection: &selection }, cx));
+        let opened = self.model.update(cx, |m, cx| {
+            m.open_search(
+                SearchOpen::Shortcut {
+                    selection: &selection,
+                },
+                cx,
+            )
+        });
         self.searched(opened, window, cx);
     }
 
@@ -905,8 +1060,15 @@ impl FileBrowserView {
             let editor = editor.read(cx);
             (editor.selected_value().to_string(), editor.cursor())
         };
-        let opened =
-            self.model.update(cx, |m, cx| m.open_search(SearchOpen::ContextMenu { selection: &selection, cursor }, cx));
+        let opened = self.model.update(cx, |m, cx| {
+            m.open_search(
+                SearchOpen::ContextMenu {
+                    selection: &selection,
+                    cursor,
+                },
+                cx,
+            )
+        });
         self.searched(opened, window, cx);
     }
 
@@ -924,7 +1086,8 @@ impl FileBrowserView {
             return;
         };
         let offset = editor.read(cx).cursor();
-        self.model.update(cx, |m, cx| m.go_to_definition(offset, cx));
+        self.model
+            .update(cx, |m, cx| m.go_to_definition(offset, cx));
     }
 
     fn on_peek_definition(&mut self, _: &PeekDefinition, _: &mut Window, cx: &mut Context<Self>) {
@@ -946,14 +1109,19 @@ impl FileBrowserView {
         };
         let (selected, offset, lines) = {
             let editor = editor.read(cx);
-            (editor.selected_range(), editor.cursor(), gpui_kit::component::input::RopeExt::lines_len(editor.text()))
+            (
+                editor.selected_range(),
+                editor.cursor(),
+                gpui_kit::component::input::RopeExt::lines_len(editor.text()),
+            )
         };
         if !selected.is_empty() {
             return;
         }
         if event.modifiers.secondary(cx) {
             if !definition_clicked {
-                self.model.update(cx, |m, cx| m.go_to_definition(offset, cx));
+                self.model
+                    .update(cx, |m, cx| m.go_to_definition(offset, cx));
             }
             return;
         }
@@ -978,7 +1146,12 @@ impl FileBrowserView {
     }
 
     /// Select what the model asked to reveal, once the editor has a layout to scroll.
-    fn apply_reveal(&mut self, editor: &Entity<EditorState>, window: &mut Window, cx: &mut Context<Self>) {
+    fn apply_reveal(
+        &mut self,
+        editor: &Entity<EditorState>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some((seq, range)) = self.model.read(cx).reveal_range() else {
             return;
         };
@@ -991,11 +1164,18 @@ impl FileBrowserView {
         }
         self.revealed = seq;
         crate::file_browser_view::reveal_in_center(editor, range, cx);
-        self.model.update(cx, |model, cx| model.reveal_applied(seq, cx));
+        self.model
+            .update(cx, |model, cx| model.reveal_applied(seq, cx));
     }
 
     /// Scroll to the offset the tab state saved for the file, once the editor has a layout.
-    fn restore_scroll(&mut self, path: &str, editor: &Entity<EditorState>, window: &mut Window, cx: &mut Context<Self>) {
+    fn restore_scroll(
+        &mut self,
+        path: &str,
+        editor: &Entity<EditorState>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.model.read(cx).scroll_restore(path).is_none() {
             return;
         }
@@ -1003,10 +1183,15 @@ impl FileBrowserView {
             window.request_animation_frame();
             return;
         }
-        let Some(top) = self.model.update(cx, |model, _| model.take_scroll_restore(path)) else {
+        let Some(top) = self
+            .model
+            .update(cx, |model, _| model.take_scroll_restore(path))
+        else {
             return;
         };
-        editor.update(cx, |editor, cx| editor.set_scroll_offset(gpui_kit::point(editor.scroll_offset().x, px(-top)), cx));
+        editor.update(cx, |editor, cx| {
+            editor.set_scroll_offset(gpui_kit::point(editor.scroll_offset().x, px(-top)), cx)
+        });
     }
 
     // ---- tree --------------------------------------------------------------------------
@@ -1016,8 +1201,11 @@ impl FileBrowserView {
         let search = self.name_search_box(window, cx);
         let hidden = self.hidden_toggle(window, cx);
         let favourites = self.favourites_section(cx);
-        let body =
-            if self.model.read(cx).name_search().is_active() { self.name_results(window, cx) } else { self.tree_rows(window, cx) };
+        let body = if self.model.read(cx).name_search().is_active() {
+            self.name_results(window, cx)
+        } else {
+            self.tree_rows(window, cx)
+        };
         let c = colors(cx);
         let (secondary, primary, hover) = (c.text_secondary, c.text_primary, c.bg_hover);
         let header = h_flex()
@@ -1040,18 +1228,32 @@ impl FileBrowserView {
                     .cursor_pointer()
                     .hover(move |d| d.bg(hover).text_color(primary))
                     .child(Icon::new(IconName::PanelLeftClose).size(px(16.)))
-                    .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Hide file tree").build(window, cx))
+                    .tooltip(|window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new("Hide file tree")
+                            .build(window, cx)
+                    })
                     .on_click(cx.listener(|view, _, _, cx| {
                         view.tree_collapsed = true;
                         cx.notify();
                     })),
             );
-        let tree = div().flex_1().min_h_0().border_r_1().border_color(c.border).bg(c.bg_secondary).child(ui::scroll_area(
-            "file-tree",
-            &self.tree_scroll,
-            v_flex().w_full().child(search).child(hidden).children(favourites).children(body),
-            cx,
-        ));
+        let tree = div()
+            .flex_1()
+            .min_h_0()
+            .border_r_1()
+            .border_color(c.border)
+            .bg(c.bg_secondary)
+            .child(ui::scroll_area(
+                "file-tree",
+                &self.tree_scroll,
+                v_flex()
+                    .w_full()
+                    .child(search)
+                    .child(hidden)
+                    .children(favourites)
+                    .children(body),
+                cx,
+            ));
         v_flex()
             .w(px(self.tree_width))
             .h_full()
@@ -1090,7 +1292,14 @@ impl FileBrowserView {
                     .bg(c.bg_primary)
                     .text_size(px(ui::BODY))
                     .text_color(c.text_primary)
-                    .child(Styled::h(Input::new(&input).appearance(false).text_size(px(ui::BODY)).px_0().py_0(), px(16.))),
+                    .child(Styled::h(
+                        Input::new(&input)
+                            .appearance(false)
+                            .text_size(px(ui::BODY))
+                            .px_0()
+                            .py_0(),
+                        px(16.),
+                    )),
             )
             .when_some(clear, |d, clear| {
                 d.child(
@@ -1105,7 +1314,10 @@ impl FileBrowserView {
                         .cursor_pointer()
                         .hover(move |d| d.bg(hover).text_color(primary))
                         .child("\u{2715}")
-                        .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Clear search").build(window, cx))
+                        .tooltip(|window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new("Clear search")
+                                .build(window, cx)
+                        })
                         .on_click(cx.listener(|view, _, window, cx| {
                             view.model.update(cx, |m, cx| m.clear_name_search(cx));
                             if let Some((input, _)) = &view.name_input {
@@ -1121,7 +1333,11 @@ impl FileBrowserView {
     /// checkbox in its label, the whole row toggling it; Enter does not, as for a native one.
     fn hidden_toggle(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let shown = self.model.read(cx).hidden() == HiddenEntries::Include;
-        let next = if shown { HiddenEntries::Skip } else { HiddenEntries::Include };
+        let next = if shown {
+            HiddenEntries::Skip
+        } else {
+            HiddenEntries::Include
+        };
         let toggle = cx.listener(move |view, event: &ClickEvent, _, cx| {
             if !ui::pressed_enter(event) {
                 view.model.update(cx, |m, cx| m.set_hidden(next, cx));
@@ -1151,7 +1367,11 @@ impl FileBrowserView {
     }
 
     /// `.file-tree-item`: a 13px row, hover-filled, accent-filled when selected.
-    fn row_frame(id: impl Into<gpui_kit::ElementId>, selected: bool, cx: &App) -> gpui_kit::Stateful<gpui_kit::Div> {
+    fn row_frame(
+        id: impl Into<gpui_kit::ElementId>,
+        selected: bool,
+        cx: &App,
+    ) -> gpui_kit::Stateful<gpui_kit::Div> {
         let c = colors(cx);
         let (hover, active) = (c.bg_hover, c.bg_active);
         h_flex()
@@ -1183,7 +1403,12 @@ impl FileBrowserView {
 
     /// A message row (`Loading...`, an error, `No files found`): a `.file-tree-item` too,
     /// hover-filled under a pointer cursor.
-    fn message_row(text: impl Into<SharedString>, indent: f32, error: bool, cx: &App) -> AnyElement {
+    fn message_row(
+        text: impl Into<SharedString>,
+        indent: f32,
+        error: bool,
+        cx: &App,
+    ) -> AnyElement {
         let c = colors(cx);
         let (secondary, hover) = (c.text_secondary, c.bg_hover);
         let text: SharedString = text.into();
@@ -1197,7 +1422,13 @@ impl FileBrowserView {
             .whitespace_nowrap()
             .cursor_pointer()
             .hover(move |d| d.bg(hover))
-            .map(|d| if error { d.text_color(rgb(ui::FILE_ERROR)) } else { d.text_color(secondary).italic() })
+            .map(|d| {
+                if error {
+                    d.text_color(rgb(ui::FILE_ERROR))
+                } else {
+                    d.text_color(secondary).italic()
+                }
+            })
             .child(text)
             .into_any_element()
     }
@@ -1205,7 +1436,13 @@ impl FileBrowserView {
     /// `.file-tree-favourite`: the star, shown (taking its space) while the row is hovered
     /// or when starred. A button: Tab reaches it, Enter or Space presses it, and a screen
     /// reader announces its title.
-    fn star_button(&self, path: &str, is_dir: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn star_button(
+        &self,
+        path: &str,
+        is_dir: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let star = self.model.read(cx).star(path, cx);
         let active = star != Star::Off;
         if !active && self.hovered_row.as_deref() != Some(path) {
@@ -1223,19 +1460,29 @@ impl FileBrowserView {
             .flex_shrink_0()
             .p(px(2.))
             .cursor_pointer()
-            .text_color(if active { rgb(FAVOURITE).into() } else { colors(cx).text_secondary })
+            .text_color(if active {
+                rgb(FAVOURITE).into()
+            } else {
+                colors(cx).text_secondary
+            })
             .child(ui::star_icon(13., active))
-            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(title).build(window, cx))
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(title).build(window, cx)
+            })
             .on_click(cx.listener(move |view, _, _, cx| {
                 cx.stop_propagation();
-                view.model.update(cx, |m, cx| m.toggle_favourite(&owned, cx));
+                view.model
+                    .update(cx, |m, cx| m.toggle_favourite(&owned, cx));
             }))
             .into_any_element()
             .into()
     }
 
     /// Track which row the pointer is over: its star shows (`.file-tree-item:hover`).
-    fn track_hover(path: String, cx: &Context<Self>) -> impl Fn(&bool, &mut Window, &mut App) + 'static {
+    fn track_hover(
+        path: String,
+        cx: &Context<Self>,
+    ) -> impl Fn(&bool, &mut Window, &mut App) + 'static {
         cx.listener(move |view, hovered: &bool, _, cx| {
             let over = view.hovered_row.as_deref() == Some(path.as_str());
             if *hovered && !over {
@@ -1255,54 +1502,72 @@ impl FileBrowserView {
         let model = self.model.read(cx);
         let selected = model.selected().map(str::to_owned);
         let mut rows = match model.root_listing() {
-            Some(Listing::Failed(error)) => return vec![Self::message_row(error.clone(), 8., true, cx)],
-            Some(Listing::Loading) | None => return vec![Self::message_row("Loading...", 8., false, cx)],
+            Some(Listing::Failed(error)) => {
+                return vec![Self::message_row(error.clone(), 8., true, cx)];
+            }
+            Some(Listing::Loading) | None => {
+                return vec![Self::message_row("Loading...", 8., false, cx)];
+            }
             Some(Listing::Loaded(_)) => Vec::new(),
         };
         let entries = model.rows();
-        let child_states: Vec<Option<Listing>> =
-            entries.iter().map(|row| row.expanded.then(|| model.listing(&row.path).cloned()).flatten()).collect();
+        let child_states: Vec<Option<Listing>> = entries
+            .iter()
+            .map(|row| {
+                row.expanded
+                    .then(|| model.listing(&row.path).cloned())
+                    .flatten()
+            })
+            .collect();
         for (row, child_state) in entries.into_iter().zip(child_states) {
             let is_selected = selected.as_deref() == Some(row.path.as_str());
             let (path, is_dir) = (row.path.clone(), row.is_dir);
             let star = self.star_button(&row.path, row.is_dir, window, cx);
             rows.push(
-                Self::row_frame(SharedString::from(format!("file-{}", row.path)), is_selected, cx)
-                    .on_hover(Self::track_hover(row.path.clone(), cx))
-                    .pl(px(row.depth as f32 * 16. + 8.))
-                    .child(
-                        div()
-                            .w(px(16.))
-                            .flex_shrink_0()
-                            .flex()
-                            .justify_center()
-                            .text_size(px(10.))
-                            .text_color(secondary)
-                            .child(match (row.is_dir, row.expanded) {
-                                (true, true) => "\u{25BC}",
-                                (true, false) => "\u{25B6}",
-                                (false, _) => "",
-                            }),
-                    )
-                    .child(Self::entry_icon(row.is_dir))
-                    .child(div().flex_1().min_w_0().truncate().child(row.name.clone()))
-                    .children(star)
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.model.update(cx, |model, cx| {
-                            if is_dir {
-                                model.toggle_dir(&path, cx);
-                            } else {
-                                model.select_file(&path, cx);
-                            }
-                        });
-                    }))
-                    .into_any_element(),
+                Self::row_frame(
+                    SharedString::from(format!("file-{}", row.path)),
+                    is_selected,
+                    cx,
+                )
+                .on_hover(Self::track_hover(row.path.clone(), cx))
+                .pl(px(row.depth as f32 * 16. + 8.))
+                .child(
+                    div()
+                        .w(px(16.))
+                        .flex_shrink_0()
+                        .flex()
+                        .justify_center()
+                        .text_size(px(10.))
+                        .text_color(secondary)
+                        .child(match (row.is_dir, row.expanded) {
+                            (true, true) => "\u{25BC}",
+                            (true, false) => "\u{25B6}",
+                            (false, _) => "",
+                        }),
+                )
+                .child(Self::entry_icon(row.is_dir))
+                .child(div().flex_1().min_w_0().truncate().child(row.name.clone()))
+                .children(star)
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.model.update(cx, |model, cx| {
+                        if is_dir {
+                            model.toggle_dir(&path, cx);
+                        } else {
+                            model.select_file(&path, cx);
+                        }
+                    });
+                }))
+                .into_any_element(),
             );
             // An expanded directory still loading, or failing, says so under it.
             let indent = (row.depth + 1) as f32 * 16. + 8.;
             match child_state {
-                Some(Listing::Loading) => rows.push(Self::message_row("Loading...", indent, false, cx)),
-                Some(Listing::Failed(error)) => rows.push(Self::message_row(error, indent, true, cx)),
+                Some(Listing::Loading) => {
+                    rows.push(Self::message_row("Loading...", indent, false, cx))
+                }
+                Some(Listing::Failed(error)) => {
+                    rows.push(Self::message_row(error, indent, true, cx))
+                }
                 Some(Listing::Loaded(_)) | None => {}
             }
         }
@@ -1315,7 +1580,9 @@ impl FileBrowserView {
         let search = self.model.read(cx).name_search().clone();
         let selected = self.model.read(cx).selected().map(str::to_owned);
         let entries = match search.results {
-            NameResults::Searching => return vec![Self::message_row("Searching...", 8., false, cx)],
+            NameResults::Searching => {
+                return vec![Self::message_row("Searching...", 8., false, cx)];
+            }
             NameResults::Failed(error) => return vec![Self::message_row(error, 8., true, cx)],
             NameResults::Idle => Vec::new(),
             NameResults::Found(entries) => entries,
@@ -1334,31 +1601,46 @@ impl FileBrowserView {
                     Some((before, matched, after)) => h_flex()
                         .gap(px(6.))
                         .when(!before.is_empty(), |d| d.child(before.to_owned()))
-                        .child(div().px(px(2.)).rounded(px(2.)).text_color(primary).child(matched.to_owned()))
+                        .child(
+                            div()
+                                .px(px(2.))
+                                .rounded(px(2.))
+                                .text_color(primary)
+                                .child(matched.to_owned()),
+                        )
                         .when(!after.is_empty(), |d| d.child(after.to_owned())),
                     None => h_flex().child(entry.name.clone()),
                 };
                 let tooltip = SharedString::from(entry.relative_path.clone());
-                Self::row_frame(SharedString::from(format!("name-result-{}", entry.path)), selected.as_deref() == Some(entry.path.as_str()), cx)
-                    .on_hover(Self::track_hover(entry.path.clone(), cx))
-                    .flex_col()
-                    .items_start()
-                    .py(px(6.))
-                    .child(Self::entry_icon(entry.is_directory))
-                    .child(name.font_weight(FontWeight::MEDIUM))
-                    .child(
-                        div()
-                            .max_w_full()
-                            .ml(px(26.))
-                            .text_size(px(ui::SMALL))
-                            .text_color(secondary)
-                            .truncate()
-                            .child(entry.relative_path.clone()),
-                    )
-                    .children(star)
-                    .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx))
-                    .on_click(cx.listener(move |view, _, _, cx| view.model.update(cx, |m, cx| m.open_name_result(&entry, cx))))
-                    .into_any_element()
+                Self::row_frame(
+                    SharedString::from(format!("name-result-{}", entry.path)),
+                    selected.as_deref() == Some(entry.path.as_str()),
+                    cx,
+                )
+                .on_hover(Self::track_hover(entry.path.clone(), cx))
+                .flex_col()
+                .items_start()
+                .py(px(6.))
+                .child(Self::entry_icon(entry.is_directory))
+                .child(name.font_weight(FontWeight::MEDIUM))
+                .child(
+                    div()
+                        .max_w_full()
+                        .ml(px(26.))
+                        .text_size(px(ui::SMALL))
+                        .text_color(secondary)
+                        .truncate()
+                        .child(entry.relative_path.clone()),
+                )
+                .children(star)
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
+                })
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.model
+                        .update(cx, |m, cx| m.open_name_result(&entry, cx))
+                }))
+                .into_any_element()
             })
             .collect()
     }
@@ -1366,11 +1648,19 @@ impl FileBrowserView {
     /// The files the favourites name, above the tree (`FavouriteFilesSection`).
     fn favourites_section(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let c = colors(cx);
-        let (secondary, primary, border, bg_primary) = (c.text_secondary, c.text_primary, c.border, c.bg_primary);
+        let (secondary, primary, border, bg_primary) =
+            (c.text_secondary, c.text_primary, c.border, c.bg_primary);
         let model = self.model.read(cx);
         let selected = model.selected().map(str::to_owned);
         let message = |text: String| {
-            div().pt(px(4.)).px(px(8.)).pb(px(8.)).text_size(px(ui::SMALL)).text_color(secondary).child(text).into_any_element()
+            div()
+                .pt(px(4.))
+                .px(px(8.))
+                .pb(px(8.))
+                .text_size(px(ui::SMALL))
+                .text_color(secondary)
+                .child(text)
+                .into_any_element()
         };
         let body = match model.favourites().clone() {
             Favourites::Empty => return None,
@@ -1398,11 +1688,15 @@ impl FileBrowserView {
                             .text_color(primary)
                             .cursor_pointer()
                             .child("Retry")
-                            .on_click(cx.listener(|view, _, _, cx| view.model.update(cx, |m, cx| m.resolve_favourites(cx)))),
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                view.model.update(cx, |m, cx| m.resolve_favourites(cx))
+                            })),
                     )
                     .into_any_element(),
             ],
-            Favourites::Ready(files) if files.is_empty() => vec![message("No favourite files exist in this workspace".into())],
+            Favourites::Ready(files) if files.is_empty() => {
+                vec![message("No favourite files exist in this workspace".into())]
+            }
             Favourites::Ready(files) => files
                 .into_iter()
                 .enumerate()
@@ -1413,9 +1707,21 @@ impl FileBrowserView {
                     let tooltip = SharedString::from(file.relative_path.clone());
                     Self::row_frame(("favourite", index), is_selected, cx)
                         .child(Self::entry_icon(false))
-                        .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).child(name))
-                        .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx))
-                        .on_click(cx.listener(move |view, _, _, cx| view.model.update(cx, |m, cx| m.select_file(&path, cx))))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(12.))
+                                .child(name),
+                        )
+                        .tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(tooltip.clone())
+                                .build(window, cx)
+                        })
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.model.update(cx, |m, cx| m.select_file(&path, cx))
+                        }))
                         .into_any_element()
                 })
                 .collect(),
@@ -1466,7 +1772,10 @@ impl FileBrowserView {
                     .text_size(px(ui::SMALL))
                     .text_color(rgb(ui::FILE_ERROR))
                     .child(format!("Download failed: {error}"))
-                    .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx))
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(tooltip.clone())
+                            .build(window, cx)
+                    })
                     .into_any_element(),
             );
         }
@@ -1475,7 +1784,10 @@ impl FileBrowserView {
             .child(Icon::new(IconName::Download).size(px(ui::SMALL)))
             .child(label)
             .tooltip(|window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new("Save a copy of this file to your computer").build(window, cx)
+                gpui_kit::component::tooltip::Tooltip::new(
+                    "Save a copy of this file to your computer",
+                )
+                .build(window, cx)
             });
         let button = if busy {
             button
@@ -1487,7 +1799,13 @@ impl FileBrowserView {
     }
 
     /// `.file-viewer-header`: the file name, then the actions and the language.
-    fn viewer_header(&mut self, path: &str, language: SharedString, text: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn viewer_header(
+        &mut self,
+        path: &str,
+        language: SharedString,
+        text: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let download = self.download_button(path, cx);
         let c = colors(cx);
         let markdown = text && detect_monaco_language(path) == "markdown";
@@ -1498,7 +1816,12 @@ impl FileBrowserView {
                 ui::viewer_button("markdown-view-mode", None, cx)
                     .child(if preview { "</> Source" } else { "Preview" })
                     .tooltip(move |window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(if preview { "View source" } else { "View preview" }).build(window, cx)
+                        gpui_kit::component::tooltip::Tooltip::new(if preview {
+                            "View source"
+                        } else {
+                            "View preview"
+                        })
+                        .build(window, cx)
                     })
                     .on_click(cx.listener({
                         let path = path.to_owned();
@@ -1515,9 +1838,13 @@ impl FileBrowserView {
             actions = actions.child(
                 ui::viewer_button("open-in-tab", None, cx)
                     .child("\u{21D7} Open in Tab")
-                    .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Open in new tab for editing").build(window, cx))
+                    .tooltip(|window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new("Open in new tab for editing")
+                            .build(window, cx)
+                    })
                     .on_click(cx.listener(move |view, _, _, cx| {
-                        view.workspace.update(cx, |w, cx| w.open_in_editor(&edit_path, cx));
+                        view.workspace
+                            .update(cx, |w, cx| w.open_in_editor(&edit_path, cx));
                     })),
             );
         }
@@ -1546,7 +1873,12 @@ impl FileBrowserView {
     /// `.file-viewer`: a placeholder, an error, or the header over the file.
     fn viewer(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let c = colors(cx);
-        let frame = v_flex().flex_1().min_h_0().min_w_0().overflow_hidden().bg(c.bg_primary);
+        let frame = v_flex()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .overflow_hidden()
+            .bg(c.bg_primary);
         let view = self.model.read(cx).view().clone();
         self.drop_stale_page(cx);
         // A markdown preview belongs to its file; another file opens on its source.
@@ -1558,10 +1890,21 @@ impl FileBrowserView {
         }
         let (path, language, body): (String, SharedString, AnyElement) = match view {
             FileView::Nothing => {
-                return frame.child(ui::viewer_placeholder("Select a file to view its contents", cx)).into_any_element();
+                return frame
+                    .child(ui::viewer_placeholder(
+                        "Select a file to view its contents",
+                        cx,
+                    ))
+                    .into_any_element();
             }
-            FileView::Loading(_) => return frame.child(ui::viewer_placeholder("Loading...", cx)).into_any_element(),
-            FileView::Failed { error: message, .. } => return frame.child(ui::viewer_error(message)).into_any_element(),
+            FileView::Loading(_) => {
+                return frame
+                    .child(ui::viewer_placeholder("Loading...", cx))
+                    .into_any_element();
+            }
+            FileView::Failed { error: message, .. } => {
+                return frame.child(ui::viewer_error(message)).into_any_element();
+            }
             FileView::TooLarge { path, size } => {
                 let message = format!(
                     "File too large to open ({}, limit {})",
@@ -1572,15 +1915,30 @@ impl FileBrowserView {
                     .mt(px(12.))
                     .child(format!("Open anyway ({})", format_megabytes(size)))
                     .tooltip(|window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new("Load the whole file despite the size limit").build(window, cx)
+                        gpui_kit::component::tooltip::Tooltip::new(
+                            "Load the whole file despite the size limit",
+                        )
+                        .build(window, cx)
                     })
-                    .on_click(cx.listener(move |view, _, _, cx| view.model.update(cx, |model, cx| model.open(&path, true, cx))));
-                return frame.child(ui::viewer_error(div().child(message)).child(button)).into_any_element();
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.model
+                            .update(cx, |model, cx| model.open(&path, true, cx))
+                    }));
+                return frame
+                    .child(ui::viewer_error(div().child(message)).child(button))
+                    .into_any_element();
             }
-            FileView::Image { path, bytes, format } => {
+            FileView::Image {
+                path,
+                bytes,
+                format,
+            } => {
                 let body = match image_drawing(format) {
                     ImageDrawing::Gpui(gpui_format) => {
-                        let image = std::sync::Arc::new(gpui_kit::Image::from_bytes(gpui_format, (*bytes).clone()));
+                        let image = std::sync::Arc::new(gpui_kit::Image::from_bytes(
+                            gpui_format,
+                            (*bytes).clone(),
+                        ));
                         let broken = ui::broken_image(file_name(&path).to_owned(), cx);
                         div()
                             .size_full()
@@ -1601,7 +1959,13 @@ impl FileBrowserView {
                         let alt = file_name(&path).to_owned();
                         let page = self.page_for(
                             &bytes,
-                            || crate::browser_view::AssetPageView::image(bytes.clone(), format.mime_type(), &alt),
+                            || {
+                                crate::browser_view::AssetPageView::image(
+                                    bytes.clone(),
+                                    format.mime_type(),
+                                    &alt,
+                                )
+                            },
                             cx,
                         );
                         div().size_full().child(page).into_any_element()
@@ -1611,35 +1975,75 @@ impl FileBrowserView {
             }
             FileView::Pdf { path, bytes } => {
                 let name = file_name(&path).to_owned();
-                let page = self.page_for(&bytes, || crate::browser_view::AssetPageView::pdf(bytes.clone(), &name), cx);
-                (path, "pdf".into(), div().size_full().child(page).into_any_element())
+                let page = self.page_for(
+                    &bytes,
+                    || crate::browser_view::AssetPageView::pdf(bytes.clone(), &name),
+                    cx,
+                );
+                (
+                    path,
+                    "pdf".into(),
+                    div().size_full().child(page).into_any_element(),
+                )
             }
-            FileView::Model { path, bytes, format } => {
-                let page =
-                    self.page_for(&bytes, || crate::browser_view::AssetPageView::model(bytes.clone(), format.as_str()), cx);
-                (path, format.as_str().into(), div().size_full().child(page).into_any_element())
+            FileView::Model {
+                path,
+                bytes,
+                format,
+            } => {
+                let page = self.page_for(
+                    &bytes,
+                    || crate::browser_view::AssetPageView::model(bytes.clone(), format.as_str()),
+                    cx,
+                );
+                (
+                    path,
+                    format.as_str().into(),
+                    div().size_full().child(page).into_any_element(),
+                )
             }
-            FileView::Binary { path, .. } => {
-                (path, "binary".into(), ui::viewer_placeholder("Binary file \u{2014} not shown as text", cx).into_any_element())
-            }
+            FileView::Binary { path, .. } => (
+                path,
+                "binary".into(),
+                ui::viewer_placeholder("Binary file \u{2014} not shown as text", cx)
+                    .into_any_element(),
+            ),
             FileView::Text { path, text } => {
                 let language: SharedString = detect_monaco_language(&path).into();
                 let body = if self.markdown_preview.as_deref() == Some(path.as_str()) {
-                    markdown_preview(SharedString::from(format!("md-{path}")), text, &self.preview_scroll, window, cx)
+                    markdown_preview(
+                        SharedString::from(format!("md-{path}")),
+                        text,
+                        &self.preview_scroll,
+                        window,
+                        cx,
+                    )
                 } else {
                     self.text_body(&path, &text, window, cx)
                 };
                 let header = self.viewer_header(&path, language, true, cx);
-                return frame.child(header).child(div().flex_1().min_h_0().overflow_hidden().child(body)).into_any_element();
+                return frame
+                    .child(header)
+                    .child(div().flex_1().min_h_0().overflow_hidden().child(body))
+                    .into_any_element();
             }
         };
         let header = self.viewer_header(&path, language, false, cx);
-        frame.child(header).child(div().flex_1().min_h_0().overflow_hidden().child(body)).into_any_element()
+        frame
+            .child(header)
+            .child(div().flex_1().min_h_0().overflow_hidden().child(body))
+            .into_any_element()
     }
 
     /// The read-only editor (Monaco: 14px Menlo, 21px rows, 8px above the first line), and
     /// the file's review comments under it.
-    fn text_body(&mut self, path: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn text_body(
+        &mut self,
+        path: &str,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let editor = self.editor_for(path, text, window, cx);
         let has_definitions = treeterm_model::definition::has_definitions(path);
         // Monaco shows the search panel's matches only by selecting the chosen one.
@@ -1647,7 +2051,10 @@ impl FileBrowserView {
         self.restore_scroll(path, &editor, window, cx);
         let overlay = definition_overlay(
             self.model.read(cx).definition().clone(),
-            |view: &mut Self, index, cx| view.model.update(cx, |m, cx| m.choose_definition(index, cx)),
+            |view: &mut Self, index, cx| {
+                view.model
+                    .update(cx, |m, cx| m.choose_definition(index, cx))
+            },
             |view: &mut Self, cx| view.model.update(cx, |m, cx| m.dismiss_definition(cx)),
             cx,
         );
@@ -1655,7 +2062,9 @@ impl FileBrowserView {
         self.mark_comment_lines(path, text, comments.as_deref().unwrap_or_default(), cx);
         let panel = self.comments_panel(path, comments, window, cx);
         let bounds = self.editor_bounds.clone();
-        let measure = gpui_kit::canvas(move |b, _, _| bounds.set(Some(b)), |_, _, _, _| {}).absolute().size_full();
+        let measure = gpui_kit::canvas(move |b, _, _| bounds.set(Some(b)), |_, _, _, _| {})
+            .absolute()
+            .size_full();
         v_flex()
             .size_full()
             .child(
@@ -1686,7 +2095,8 @@ impl FileBrowserView {
                                 .font_family(MONO)
                                 .text_size(px(14.))
                                 .context_menu(move |menu, _, _| {
-                                    let menu = menu.menu("Go to Definition", Box::new(GoToDefinition));
+                                    let menu =
+                                        menu.menu("Go to Definition", Box::new(GoToDefinition));
                                     peek_menu(menu, has_definitions)
                                         .separator()
                                         .menu("Copy", Box::new(CopyText))
@@ -1703,8 +2113,17 @@ impl FileBrowserView {
     }
 
     /// Tint the commented lines and mark them in the glyph margin, when they change.
-    fn mark_comment_lines(&mut self, path: &str, text: &str, comments: &[ReviewComment], cx: &mut Context<Self>) {
-        let mut marks: Vec<(u32, Freshness)> = comments.iter().map(|c| (c.line_number, c.freshness)).collect();
+    fn mark_comment_lines(
+        &mut self,
+        path: &str,
+        text: &str,
+        comments: &[ReviewComment],
+        cx: &mut Context<Self>,
+    ) {
+        let mut marks: Vec<(u32, Freshness)> = comments
+            .iter()
+            .map(|c| (c.line_number, c.freshness))
+            .collect();
         marks.sort_unstable_by_key(|(line, freshness)| (*line, *freshness == Freshness::Current));
         marks.dedup_by_key(|(line, _)| *line);
         if self.marked.0 == path && self.marked.1 == marks {
@@ -1713,10 +2132,18 @@ impl FileBrowserView {
         let (Some(gutter), Some(lines)) = (&self.gutter, &self.comment_lines) else {
             return;
         };
-        let spans: Vec<(std::ops::Range<usize>, Freshness)> =
-            marks.iter().filter_map(|(line, freshness)| Some((line_bytes(text, *line)?, *freshness))).collect();
+        let spans: Vec<(std::ops::Range<usize>, Freshness)> = marks
+            .iter()
+            .filter_map(|(line, freshness)| Some((line_bytes(text, *line)?, *freshness)))
+            .collect();
         gutter.set(
-            spans.iter().map(|(range, freshness)| GutterDecoration::new(range.clone()).with_color(comment_line_colors(*freshness).1)).collect(),
+            spans
+                .iter()
+                .map(|(range, freshness)| {
+                    GutterDecoration::new(range.clone())
+                        .with_color(comment_line_colors(*freshness).1)
+                })
+                .collect(),
             cx,
         );
         lines.set(
@@ -1734,27 +2161,43 @@ impl FileBrowserView {
     }
 
     /// The draft's comment box, made when the draft changes.
-    fn draft_box(&mut self, draft: &LineDraft, window: &mut Window, cx: &mut Context<Self>) -> (Entity<TextareaState>, bool) {
+    fn draft_box(
+        &mut self,
+        draft: &LineDraft,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Entity<TextareaState>, bool) {
         if let Some(shown) = &self.draft_input
             && shown.draft == *draft
         {
             return (shown.input.clone(), !shown.text.trim().is_empty());
         }
         let input = cx.new(|cx| {
-            TextareaState::new(window, cx).placeholder("Add your comment... (Cmd/Ctrl+Enter to submit, Esc to cancel)")
+            TextareaState::new(window, cx)
+                .placeholder("Add your comment... (Cmd/Ctrl+Enter to submit, Esc to cancel)")
         });
         // Cmd/Ctrl+Enter submits in `comment_input`, before the textarea sees it.
-        let events = cx.subscribe_in(&input, window, |view, input, event: &InputEvent, _, cx| match event {
-            InputEvent::Change => {
-                if let Some(draft) = &mut view.draft_input {
-                    draft.text = input.read(cx).value().to_string();
-                }
-                cx.notify();
-            }
-            InputEvent::PressEnter { .. } | InputEvent::Focus | InputEvent::Blur => {}
-        });
+        let events =
+            cx.subscribe_in(
+                &input,
+                window,
+                |view, input, event: &InputEvent, _, cx| match event {
+                    InputEvent::Change => {
+                        if let Some(draft) = &mut view.draft_input {
+                            draft.text = input.read(cx).value().to_string();
+                        }
+                        cx.notify();
+                    }
+                    InputEvent::PressEnter { .. } | InputEvent::Focus | InputEvent::Blur => {}
+                },
+            );
         input.update(cx, |input, cx| input.focus(window, cx));
-        self.draft_input = Some(DraftInput { draft: draft.clone(), input: input.clone(), text: String::new(), _events: events });
+        self.draft_input = Some(DraftInput {
+            draft: draft.clone(),
+            input: input.clone(),
+            text: String::new(),
+            _events: events,
+        });
         (input, false)
     }
 
@@ -1768,16 +2211,27 @@ impl FileBrowserView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let c = colors(cx);
-        let (border, accent, secondary, bg_secondary) = (c.border, c.accent, c.text_secondary, c.bg_secondary);
+        let (border, accent, secondary, bg_secondary) =
+            (c.border, c.accent, c.text_secondary, c.bg_secondary);
         let (draft, adding, notice) = {
             let model = self.model.read(cx);
-            (model.comment_draft().filter(|d| d.path == path).cloned(), model.adding_comment().clone(), model.comment_notice().clone())
+            (
+                model.comment_draft().filter(|d| d.path == path).cloned(),
+                model.adding_comment().clone(),
+                model.comment_notice().clone(),
+            )
         };
         let comments = match comments {
             Ok(comments) => comments,
             Err(error) => {
                 return Some(
-                    div().px(px(12.)).py(px(8.)).border_t_1().border_color(border).child(ui::viewer_error(error.to_string())).into_any_element(),
+                    div()
+                        .px(px(12.))
+                        .py(px(8.))
+                        .border_t_1()
+                        .border_color(border)
+                        .child(ui::viewer_error(error.to_string()))
+                        .into_any_element(),
                 );
             }
         };
@@ -1795,15 +2249,23 @@ impl FileBrowserView {
         if comments.is_empty() && draft.is_none() && notice.is_none() {
             return None;
         }
-        let (delete, cancel, submit, reveal) = (self.model.clone(), self.model.clone(), self.model.clone(), self.model.clone());
-        let shown = treeterm_core::search::to_workspace_relative(self.model.read(cx).root(), path).to_owned();
+        let (delete, cancel, submit, reveal) = (
+            self.model.clone(),
+            self.model.clone(),
+            self.model.clone(),
+            self.model.clone(),
+        );
+        let shown = treeterm_core::search::to_workspace_relative(self.model.read(cx).root(), path)
+            .to_owned();
         let actions = CommentActions {
             delete: Rc::new(move |id, cx| delete.update(cx, |m, cx| m.delete_comment(id, cx))),
             cancel: Rc::new(move |cx| cancel.update(cx, |m, cx| m.cancel_comment(cx))),
             submit: Rc::new(move |text, cx| submit.update(cx, |m, cx| m.submit_comment(text, cx))),
         };
         let placement = Placement::Viewer {
-            reveal: Rc::new(move |line, cx| reveal.update(cx, |m, cx| m.open_location(&shown, line as usize, 1, 0, cx))),
+            reveal: Rc::new(move |line, cx| {
+                reveal.update(cx, |m, cx| m.open_location(&shown, line as usize, 1, 0, cx))
+            }),
         };
         let draft_zone = draft.map(|draft| {
             let (input, has_text) = self.draft_box(&draft, window, cx);
@@ -1817,12 +2279,17 @@ impl FileBrowserView {
                 .border_color(accent)
                 .bg(bg_secondary)
                 .shadow_md()
-                .child(comment_input(&input, has_text, label, &adding, &actions, window, cx))
+                .child(comment_input(
+                    &input, has_text, label, &adding, &actions, window, cx,
+                ))
                 .into_any_element()
         });
         let mut lines: Vec<(u32, Vec<ReviewComment>)> = Vec::new();
         for comment in comments {
-            match lines.iter_mut().find(|(line, _)| *line == comment.line_number) {
+            match lines
+                .iter_mut()
+                .find(|(line, _)| *line == comment.line_number)
+            {
                 Some((_, group)) => group.push(comment),
                 None => lines.push((comment.line_number, vec![comment])),
             }
@@ -1845,7 +2312,9 @@ impl FileBrowserView {
                 .border_color(border)
                 .bg(bg_secondary);
             for comment in &group {
-                shown = shown.child(comment_display(comment, &placement, &actions, &mut text, cx));
+                shown = shown.child(comment_display(
+                    comment, &placement, &actions, &mut text, cx,
+                ));
             }
             groups.push(shown.into_any_element());
         }
@@ -1863,7 +2332,14 @@ impl FileBrowserView {
             .children(draft_zone)
             .children(groups)
             .when_some(notice, |d, error| {
-                d.child(div().mx(px(12.)).my(px(4.)).text_size(px(12.)).text_color(rgb(0xf85149)).child(error))
+                d.child(
+                    div()
+                        .mx(px(12.))
+                        .my(px(4.))
+                        .text_size(px(12.))
+                        .text_color(rgb(0xf85149))
+                        .child(error),
+                )
             });
         Some(
             v_flex()
@@ -1873,7 +2349,12 @@ impl FileBrowserView {
                 .border_color(border)
                 .bg(colors(cx).bg_primary)
                 .child(title)
-                .child(div().flex_1().min_h_0().child(ui::scroll_area("file-comments", &self.comments_scroll, body, cx)))
+                .child(div().flex_1().min_h_0().child(ui::scroll_area(
+                    "file-comments",
+                    &self.comments_scroll,
+                    body,
+                    cx,
+                )))
                 .into_any_element(),
         )
     }
@@ -1888,17 +2369,38 @@ impl FileBrowserView {
         let input = self.search_input(window, cx);
         let (rows, count, has_matches) = {
             let model = self.model.read(cx);
-            (model.search_rows(), model.match_count_label(), !model.file_matches().is_empty())
+            (
+                model.search_rows(),
+                model.match_count_label(),
+                !model.file_matches().is_empty(),
+            )
         };
-        let (select, open, step, close) = (self.model.clone(), self.model.clone(), self.model.clone(), self.model.clone());
+        let (select, open, step, close) = (
+            self.model.clone(),
+            self.model.clone(),
+            self.model.clone(),
+            self.model.clone(),
+        );
         let actions = crate::search_panel::PanelActions {
             select: Rc::new(move |index, cx| select.update(cx, |m, cx| m.select_match(index, cx))),
             open_repo: Rc::new(move |hit, cx| open.update(cx, |m, cx| m.open_repo_hit(hit, cx))),
             step: Rc::new(move |forward, cx| step.update(cx, |m, cx| m.step_match(forward, cx))),
             close: Rc::new(move |cx| close.update(cx, |m, cx| m.close_search(cx))),
         };
-        let bar = crate::search_panel::Bar { input, count, has_matches, has_query: !search.query.is_empty() };
-        Some(crate::search_panel::panel(bar, rows, &mut self.search_results, &actions, window, cx))
+        let bar = crate::search_panel::Bar {
+            input,
+            count,
+            has_matches,
+            has_query: !search.query.is_empty(),
+        };
+        Some(crate::search_panel::panel(
+            bar,
+            rows,
+            &mut self.search_results,
+            &actions,
+            window,
+            cx,
+        ))
     }
 }
 
@@ -1931,9 +2433,19 @@ impl Render for FileBrowserView {
         let c = colors(cx);
         // `.filesystem-browser-error`.
         if self.model.read(cx).is_invalid() {
-            return div().p(px(20.)).text_color(rgb(ui::FILE_ERROR)).child("Invalid tab").into_any_element();
+            return div()
+                .p(px(20.))
+                .text_color(rgb(ui::FILE_ERROR))
+                .child("Invalid tab")
+                .into_any_element();
         }
-        let (border, accent, secondary, primary, hover) = (c.border, c.accent, c.text_secondary, c.text_primary, c.bg_hover);
+        let (border, accent, secondary, primary, hover) = (
+            c.border,
+            c.accent,
+            c.text_secondary,
+            c.text_primary,
+            c.bg_hover,
+        );
         if self.resizing && !cx.has_active_drag() {
             self.resizing = false;
         }
@@ -1953,7 +2465,10 @@ impl Render for FileBrowserView {
                     .cursor_pointer()
                     .hover(move |d| d.bg(hover).text_color(primary))
                     .child(Icon::new(IconName::PanelLeftOpen).size(px(16.)))
-                    .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Show file tree").build(window, cx))
+                    .tooltip(|window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new("Show file tree")
+                            .build(window, cx)
+                    })
                     .on_click(cx.listener(|view, _, _, cx| {
                         view.tree_collapsed = false;
                         cx.notify();
@@ -1983,16 +2498,27 @@ impl Render for FileBrowserView {
             .size_full()
             .items_stretch()
             .on_action(cx.listener(Self::on_search))
-            .on_drag_move(cx.listener(|view, event: &DragMoveEvent<TreeResize>, _, cx| {
-                let width = f32::from(event.event.position.x - event.bounds.left()).clamp(TREE_MIN_WIDTH, TREE_MAX_WIDTH);
-                view.resizing = true;
-                if (width - view.tree_width).abs() >= 1. {
-                    view.tree_width = width;
-                }
-                cx.notify();
-            }))
+            .on_drag_move(
+                cx.listener(|view, event: &DragMoveEvent<TreeResize>, _, cx| {
+                    let width = f32::from(event.event.position.x - event.bounds.left())
+                        .clamp(TREE_MIN_WIDTH, TREE_MAX_WIDTH);
+                    view.resizing = true;
+                    if (width - view.tree_width).abs() >= 1. {
+                        view.tree_width = width;
+                    }
+                    cx.notify();
+                }),
+            )
             .children(tree)
-            .child(v_flex().flex_1().min_w_0().h_full().overflow_hidden().child(viewer).children(search))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .overflow_hidden()
+                    .child(viewer)
+                    .children(search),
+            )
             .into_any_element()
     }
 }
@@ -2018,15 +2544,44 @@ mod tests {
 
     #[test]
     fn the_current_line_outline_spans_the_carets_row_of_code() {
-        let bounds = Bounds::new(gpui_kit::point(px(100.), px(50.)), gpui_kit::size(px(400.), px(300.)));
+        let bounds = Bounds::new(
+            gpui_kit::point(px(100.), px(50.)),
+            gpui_kit::size(px(400.), px(300.)),
+        );
         // A 17.85px caret centred in its 21px row, three rows down; scrolled up a row.
-        let caret = Bounds::new(gpui_kit::point(px(190.), px(50. + 8. + 63. + 1.575)), gpui_kit::size(px(2.), px(17.85)));
-        let row = current_line_row(bounds, caret, px(21.), gpui_kit::point(px(0.), px(-21.)), 68.).unwrap();
+        let caret = Bounds::new(
+            gpui_kit::point(px(190.), px(50. + 8. + 63. + 1.575)),
+            gpui_kit::size(px(2.), px(17.85)),
+        );
+        let row = current_line_row(
+            bounds,
+            caret,
+            px(21.),
+            gpui_kit::point(px(0.), px(-21.)),
+            68.,
+        )
+        .unwrap();
         // From the end of the gutter to the scrollbar.
-        assert_eq!((row.left(), row.right(), row.size.height), (px(168.), px(486.), px(21.)));
-        assert!((f32::from(row.top()) - 100.).abs() < 0.001, "{:?}", row.top());
+        assert_eq!(
+            (row.left(), row.right(), row.size.height),
+            (px(168.), px(486.), px(21.))
+        );
+        assert!(
+            (f32::from(row.top()) - 100.).abs() < 0.001,
+            "{:?}",
+            row.top()
+        );
         // A gutter reaching the scrollbar leaves no code to outline.
-        assert_eq!(current_line_row(bounds, caret, px(21.), gpui_kit::point(px(0.), px(0.)), 386.), None);
+        assert_eq!(
+            current_line_row(
+                bounds,
+                caret,
+                px(21.),
+                gpui_kit::point(px(0.), px(0.)),
+                386.
+            ),
+            None
+        );
     }
 
     /// A 400 x 300 code editor, as the Editor tab lays it out.
@@ -2036,7 +2591,13 @@ mod tests {
 
     impl Render for Host {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div().w(px(400.)).h(px(300.)).child(Editor::new(&self.editor).bordered(false).h_full().font_family(MONO).text_size(px(14.)))
+            div().w(px(400.)).h(px(300.)).child(
+                Editor::new(&self.editor)
+                    .bordered(false)
+                    .h_full()
+                    .font_family(MONO)
+                    .text_size(px(14.)),
+            )
         }
     }
 
@@ -2051,7 +2612,9 @@ mod tests {
         cx: &'a mut gpui_kit::TestAppContext,
     ) -> (Entity<EditorState>, &'a mut gpui_kit::VisualTestContext) {
         let text = text.to_owned();
-        let (host, cx) = cx.add_window_view(move |window, cx| Host { editor: cx.new(|cx| code_editor("rust", text, window, cx)) });
+        let (host, cx) = cx.add_window_view(move |window, cx| Host {
+            editor: cx.new(|cx| code_editor("rust", text, window, cx)),
+        });
         let editor = cx.update(|_, cx| host.read(cx).editor.clone());
         cx.update(|window, cx| editor.update(cx, |editor, cx| editor.focus(window, cx)));
         draw(cx);
@@ -2066,14 +2629,22 @@ mod tests {
     #[gpui_kit::test]
     fn tab_indents_as_the_file_does(cx: &mut gpui_kit::TestAppContext) {
         cx.update(gpui_kit::init);
-        for (text, indent) in [("all:\n\tcc a.c\n", "\t"), ("fn f() {\n  g();\n}\n", "  "), ("one\ntwo\n", "    ")] {
+        for (text, indent) in [
+            ("all:\n\tcc a.c\n", "\t"),
+            ("fn f() {\n  g();\n}\n", "  "),
+            ("one\ntwo\n", "    "),
+        ] {
             let (editor, cx) = code_editor_host(text, cx);
             editor.update(cx, |editor, cx| {
                 let end = editor.value().len();
                 editor.set_selected_range(end..end, cx);
             });
             cx.simulate_keystrokes("tab");
-            assert_eq!(cx.update(|_, cx| editor.read(cx).value().to_string()), format!("{text}{indent}"), "{text:?}");
+            assert_eq!(
+                cx.update(|_, cx| editor.read(cx).value().to_string()),
+                format!("{text}{indent}"),
+                "{text:?}"
+            );
         }
     }
 
@@ -2082,16 +2653,25 @@ mod tests {
         cx.update(gpui_kit::init);
         // 100 lines and the empty one after the final newline.
         let (editor, cx) = code_editor_host(&numbered_lines(100), cx);
-        editor.update(cx, |editor, cx| editor.set_scroll_offset(gpui_kit::point(px(0.), px(-1.0e6)), cx));
+        editor.update(cx, |editor, cx| {
+            editor.set_scroll_offset(gpui_kit::point(px(0.), px(-1.0e6)), cx)
+        });
         draw(cx);
         draw(cx);
         let (scroll, line_height, viewport) = cx.update(|_, cx| {
             let editor = editor.read(cx);
-            (editor.scroll_offset().y, editor.line_height().unwrap(), editor.input_bounds().size.height)
+            (
+                editor.scroll_offset().y,
+                editor.line_height().unwrap(),
+                editor.input_bounds().size.height,
+            )
         });
         let below_last_line = -scroll + viewport - line_height * 101.;
         // GPUI Kit's default leaves half the viewport; only its bottom padding is left.
-        assert!(below_last_line <= px(16.), "{below_last_line:?} under the last line");
+        assert!(
+            below_last_line <= px(16.),
+            "{below_last_line:?} under the last line"
+        );
         assert!(-scroll > px(0.), "scrolled");
     }
 
@@ -2103,15 +2683,29 @@ mod tests {
         // The first line, one further down, and one the editor scrolls to.
         for line in [0, 3, 60] {
             let offset: usize = text.split_inclusive('\n').take(line).map(str::len).sum();
-            editor.update(cx, |editor, cx| editor.set_selected_range(offset..offset, cx));
+            editor.update(cx, |editor, cx| {
+                editor.set_selected_range(offset..offset, cx)
+            });
             draw(cx);
             let (row, text_row) = cx.update(|_, cx| {
                 let editor = editor.read(cx);
                 let caret = editor.prepaint_caret_geometry().unwrap();
-                let row = current_line_row(caret.input_bounds(), caret.cursor_bounds(), caret.line_height(), caret.scroll_offset(), 0.);
-                (row.unwrap(), editor.range_to_bounds(&(offset..offset + 1)).unwrap())
+                let row = current_line_row(
+                    caret.input_bounds(),
+                    caret.cursor_bounds(),
+                    caret.line_height(),
+                    caret.scroll_offset(),
+                    0.,
+                );
+                (
+                    row.unwrap(),
+                    editor.range_to_bounds(&(offset..offset + 1)).unwrap(),
+                )
             });
-            assert!((f32::from(row.top() - text_row.top())).abs() < 0.01, "line {line}: {row:?} against {text_row:?}");
+            assert!(
+                (f32::from(row.top() - text_row.top())).abs() < 0.01,
+                "line {line}: {row:?} against {text_row:?}"
+            );
             assert_eq!(row.size.height, text_row.size.height);
         }
     }
@@ -2135,14 +2729,27 @@ mod tests {
         });
         draw(cx);
         draw(cx);
-        assert!((f32::from(code_left(cx) - before)).abs() < 0.5, "moved from {before:?} to {:?}", code_left(cx));
+        assert!(
+            (f32::from(code_left(cx) - before)).abs() < 0.5,
+            "moved from {before:?} to {:?}",
+            code_left(cx)
+        );
     }
 
     #[test]
     fn gpui_draws_every_image_but_avif() {
-        assert_eq!(image_drawing(ImageFormat::Ico), ImageDrawing::Gpui(gpui_kit::ImageFormat::Ico));
-        assert_eq!(image_drawing(ImageFormat::Jpeg), ImageDrawing::Gpui(gpui_kit::ImageFormat::Jpeg));
-        assert_eq!(image_drawing(ImageFormat::Svg), ImageDrawing::Gpui(gpui_kit::ImageFormat::Svg));
+        assert_eq!(
+            image_drawing(ImageFormat::Ico),
+            ImageDrawing::Gpui(gpui_kit::ImageFormat::Ico)
+        );
+        assert_eq!(
+            image_drawing(ImageFormat::Jpeg),
+            ImageDrawing::Gpui(gpui_kit::ImageFormat::Jpeg)
+        );
+        assert_eq!(
+            image_drawing(ImageFormat::Svg),
+            ImageDrawing::Gpui(gpui_kit::ImageFormat::Svg)
+        );
         assert_eq!(image_drawing(ImageFormat::Avif), ImageDrawing::Webview);
     }
 
@@ -2152,12 +2759,31 @@ mod tests {
         use treeterm_core::files::ModelFormat;
         let bytes = Arc::new(b"x".to_vec());
         let path = String::from("/w/a");
-        let in_page = |view: FileView| page_read(&view).is_some_and(|read| Arc::ptr_eq(read, &bytes));
-        assert!(in_page(FileView::Pdf { path: path.clone(), bytes: bytes.clone() }));
-        assert!(in_page(FileView::Model { path: path.clone(), bytes: bytes.clone(), format: ModelFormat::Glb }));
-        assert!(in_page(FileView::Image { path: path.clone(), bytes: bytes.clone(), format: ImageFormat::Avif }));
-        assert!(!in_page(FileView::Image { path: path.clone(), bytes: bytes.clone(), format: ImageFormat::Ico }));
-        assert!(!in_page(FileView::Text { path: path.clone(), text: "x".into() }));
+        let in_page =
+            |view: FileView| page_read(&view).is_some_and(|read| Arc::ptr_eq(read, &bytes));
+        assert!(in_page(FileView::Pdf {
+            path: path.clone(),
+            bytes: bytes.clone()
+        }));
+        assert!(in_page(FileView::Model {
+            path: path.clone(),
+            bytes: bytes.clone(),
+            format: ModelFormat::Glb
+        }));
+        assert!(in_page(FileView::Image {
+            path: path.clone(),
+            bytes: bytes.clone(),
+            format: ImageFormat::Avif
+        }));
+        assert!(!in_page(FileView::Image {
+            path: path.clone(),
+            bytes: bytes.clone(),
+            format: ImageFormat::Ico
+        }));
+        assert!(!in_page(FileView::Text {
+            path: path.clone(),
+            text: "x".into()
+        }));
         assert!(!in_page(FileView::Loading(path)));
     }
 
@@ -2167,23 +2793,46 @@ mod tests {
         use treeterm_core::files::ModelFormat;
         let built = Arc::new(b"solid".to_vec());
         let path = String::from("/w/a.stl");
-        let model = |bytes: &Arc<Vec<u8>>| FileView::Model { path: path.clone(), bytes: bytes.clone(), format: ModelFormat::Stl };
+        let model = |bytes: &Arc<Vec<u8>>| FileView::Model {
+            path: path.clone(),
+            bytes: bytes.clone(),
+            format: ModelFormat::Stl,
+        };
         assert!(shows_page(&model(&built), &built));
         // The same file read again (its bytes may have changed on disk): a fresh page.
         assert!(!shows_page(&model(&Arc::new(b"solid".to_vec())), &built));
-        assert!(shows_page(&FileView::Pdf { path: "/w/a.pdf".into(), bytes: built.clone() }, &built));
-        let image = |format| FileView::Image { path: "/w/a".into(), bytes: built.clone(), format };
+        assert!(shows_page(
+            &FileView::Pdf {
+                path: "/w/a.pdf".into(),
+                bytes: built.clone()
+            },
+            &built
+        ));
+        let image = |format| FileView::Image {
+            path: "/w/a".into(),
+            bytes: built.clone(),
+            format,
+        };
         assert!(shows_page(&image(ImageFormat::Avif), &built));
         assert!(!shows_page(&image(ImageFormat::Png), &built));
         // Another file shown, or the model being read again.
-        assert!(!shows_page(&FileView::Text { path: "/w/a.txt".into(), text: "a".into() }, &built));
+        assert!(!shows_page(
+            &FileView::Text {
+                path: "/w/a.txt".into(),
+                text: "a".into()
+            },
+            &built
+        ));
         assert!(!shows_page(&FileView::Loading(path.clone()), &built));
         assert!(!shows_page(&FileView::Nothing, &built));
     }
 
     #[test]
     fn the_first_match_is_split_out_of_the_name() {
-        assert_eq!(split_match("FileTree.tsx", "tree"), Some(("File", "Tree", ".tsx")));
+        assert_eq!(
+            split_match("FileTree.tsx", "tree"),
+            Some(("File", "Tree", ".tsx"))
+        );
         assert_eq!(split_match("main.rs", "MAIN"), Some(("", "main", ".rs")));
         assert_eq!(split_match("main.rs", "x"), None);
         assert_eq!(split_match("main.rs", " "), None);

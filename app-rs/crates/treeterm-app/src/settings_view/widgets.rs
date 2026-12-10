@@ -4,8 +4,8 @@
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, Context, Div, ElementId, FocusHandle, Font, FontWeight, Hsla, SharedString, Stateful, StyledText, TextRun,
-    Window, div, px,
+    App, Context, Div, ElementId, FocusHandle, Font, FontWeight, Hsla, SharedString, Stateful,
+    StyledText, TextRun, Window, div, px,
 };
 use treeterm_core::settings::Settings;
 
@@ -38,16 +38,29 @@ pub fn label_for(
 ) -> Stateful<Div> {
     let id = id.into();
     let selector = format!("{id}");
-    label(text, cx).id(id).debug_selector(move || selector).on_click(move |_, window, cx| focus(window, cx))
+    label(text, cx)
+        .id(id)
+        .debug_selector(move || selector)
+        .on_click(move |_, window, cx| focus(window, cx))
 }
 
 /// `.settings-group`: a label above its control (6px apart), an optional hint below.
-pub fn group(label_text: &'static str, control: impl IntoElement, hint: Option<&'static str>, cx: &App) -> Div {
+pub fn group(
+    label_text: &'static str,
+    control: impl IntoElement,
+    hint: Option<&'static str>,
+    cx: &App,
+) -> Div {
     labelled(label(label_text, cx), control, hint, cx)
 }
 
 /// [`group`] with its own label element ([`label_for`]).
-pub fn labelled(label: impl IntoElement, control: impl IntoElement, hint: Option<&'static str>, cx: &App) -> Div {
+pub fn labelled(
+    label: impl IntoElement,
+    control: impl IntoElement,
+    hint: Option<&'static str>,
+    cx: &App,
+) -> Div {
     div()
         .flex()
         .flex_col()
@@ -84,7 +97,10 @@ pub fn hint_with_code(before: &str, code: &str, after: &str, window: &Window, cx
 /// The runs of text `lens` bytes long around a `<code>` (the middle one): `font`, the code
 /// in [`ui::MONO`].
 fn code_runs(lens: [usize; 3], font: Font, color: Hsla) -> Vec<TextRun> {
-    let code = Font { family: ui::MONO.into(), ..font.clone() };
+    let code = Font {
+        family: ui::MONO.into(),
+        ..font.clone()
+    };
     let run = |len: usize, font: Font| TextRun {
         len,
         font,
@@ -93,17 +109,27 @@ fn code_runs(lens: [usize; 3], font: Font, color: Hsla) -> Vec<TextRun> {
         underline: None,
         strikethrough: None,
     };
-    vec![run(lens[0], font.clone()), run(lens[1], code), run(lens[2], font)]
+    vec![
+        run(lens[0], font.clone()),
+        run(lens[1], code),
+        run(lens[2], font),
+    ]
 }
 
 /// The box of a [`hint`].
 fn hint_box(cx: &App) -> Div {
-    div().mt(px(2.)).text_size(px(ui::SMALL)).line_height(px(13.)).text_color(colors(cx).text_secondary)
+    div()
+        .mt(px(2.))
+        .text_size(px(ui::SMALL))
+        .line_height(px(13.))
+        .text_color(colors(cx).text_secondary)
 }
 
 /// `.settings-hint.webapp-error`: a problem with an instance, in #f44336.
 pub fn error_text(text: impl Into<SharedString>, cx: &App) -> Div {
-    hint(text, cx).px(px(8.)).text_color(gpui_kit::rgb(0xf44336))
+    hint(text, cx)
+        .px(px(8.))
+        .text_color(gpui_kit::rgb(0xf44336))
 }
 
 /// `<h3 class="settings-section-title">`: Chromium's h3 (18.72px bold), 24px above.
@@ -145,7 +171,10 @@ pub fn reset_button(
         .line_height(px(13.))
         .text_color(c.text_secondary)
         .when(disabled, |d| d.opacity(0.5))
-        .when(!disabled, |d| d.cursor_pointer().hover(move |d| d.bg(hover_bg).text_color(primary)))
+        .when(!disabled, |d| {
+            d.cursor_pointer()
+                .hover(move |d| d.bg(hover_bg).text_color(primary))
+        })
         .child(text)
 }
 
@@ -172,8 +201,14 @@ pub fn toggle(
 }
 
 /// The label of the option `selected` among `options`.
-pub fn option_label<T: PartialEq>(options: &'static [(T, &'static str)], selected: &T) -> &'static str {
-    options.iter().find(|(value, _)| value == selected).map_or("", |(_, label)| *label)
+pub fn option_label<T: PartialEq>(
+    options: &'static [(T, &'static str)],
+    selected: &T,
+) -> &'static str {
+    options
+        .iter()
+        .find(|(value, _)| value == selected)
+        .map_or("", |(_, label)| *label)
 }
 
 /// A `.settings-select` (`<select>`): the chosen option's label in the box; the options in
@@ -202,21 +237,26 @@ pub fn select_from<T: Copy + PartialEq + 'static>(
     select_menu(boxed, move |mut menu| {
         for (value, text) in options.iter().copied() {
             let view = view.clone();
-            menu = menu.item(ui::menu_item(text).checked(value == selected).on_click(move |_, _, cx| {
-                if let Err(error) = view.update(cx, |view, cx| {
-                    set(&mut view.draft, value);
-                    cx.notify();
-                }) {
-                    tracing::debug!(%error, "settings closed");
-                }
-            }));
+            menu = menu.item(ui::menu_item(text).checked(value == selected).on_click(
+                move |_, _, cx| {
+                    if let Err(error) = view.update(cx, |view, cx| {
+                        set(&mut view.draft, value);
+                        cx.notify();
+                    }) {
+                        tracing::debug!(%error, "settings closed");
+                    }
+                },
+            ));
         }
         menu
     })
 }
 
 /// A select box opening `build`'s menu, at least as wide as Electron's popup.
-pub fn select_menu(boxed: Stateful<Div>, build: impl Fn(PopupMenu) -> PopupMenu + 'static) -> impl IntoElement {
+pub fn select_menu(
+    boxed: Stateful<Div>,
+    build: impl Fn(PopupMenu) -> PopupMenu + 'static,
+) -> impl IntoElement {
     ui::Trigger::new(boxed).dropdown_menu(move |menu, _, _| build(menu.min_w(px(200.))))
 }
 
@@ -227,10 +267,16 @@ mod tests {
     /// A hint's `<code>` is set in Menlo, the text around it in the hint's font and weight.
     #[test]
     fn the_code_in_a_hint_is_menlo_and_the_rest_the_hint_font() {
-        let font = Font { weight: FontWeight::MEDIUM, ..gpui_kit::font("Helvetica") };
+        let font = Font {
+            weight: FontWeight::MEDIUM,
+            ..gpui_kit::font("Helvetica")
+        };
         let color = gpui_kit::black();
         let runs = code_runs([19, 13, 4], font, color);
-        let shown: Vec<_> = runs.iter().map(|run| (run.len, run.font.family.to_string(), run.font.weight)).collect();
+        let shown: Vec<_> = runs
+            .iter()
+            .map(|run| (run.len, run.font.family.to_string(), run.font.weight))
+            .collect();
         assert_eq!(
             shown,
             [
@@ -239,6 +285,9 @@ mod tests {
                 (4, "Helvetica".to_owned(), FontWeight::MEDIUM),
             ]
         );
-        assert!(runs.iter().all(|run| run.color == color && run.background_color.is_none()));
+        assert!(
+            runs.iter()
+                .all(|run| run.color == color && run.background_color.is_none())
+        );
     }
 }

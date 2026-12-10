@@ -23,7 +23,9 @@ use treeterm_model::session_info::SessionInfo;
 use treeterm_model::session_store::{SessionState, SessionStore, WorkspaceEntry};
 use treeterm_model::settings_store::SettingsStore;
 use treeterm_model::system_monitor::{Metrics, POLL_INTERVAL, Polling, SystemMonitor};
-use treeterm_model::tool_tabs::ssh_upload::{LinkStatus, SshUpload, SshUploadEvent, UploadState, UploadTarget};
+use treeterm_model::tool_tabs::ssh_upload::{
+    LinkStatus, SshUpload, SshUploadEvent, UploadState, UploadTarget,
+};
 use treeterm_model::traffic::{ConnectionTraffic, Reading, TrafficMeter};
 use treeterm_model::web_app::{RemoteHost, WebAppModel, WebAppPhase};
 use treeterm_model::workspace_store::{TabContent, WorkspaceStore};
@@ -32,7 +34,9 @@ use treeterm_testkit::fake_ssh::{Proxy, fake_ssh_response, remote_config, ssh_en
 use treeterm_testkit::logs::Captured;
 
 mod common;
-use common::{Harness, Proxy as DaemonProxy, call, harness, refusing_daemon, wait_until, wait_until_app};
+use common::{
+    Harness, Proxy as DaemonProxy, call, harness, refusing_daemon, wait_until, wait_until_app,
+};
 
 /// The daemon (in this process) runs `echo $HOME` with this process's environment: point
 /// `HOME` at an empty directory, so the remote home workspace and the worktree registry
@@ -51,7 +55,10 @@ fn isolated_home() -> &'static Path {
         unsafe { std::env::set_var("HOME", &home) };
         // SAFETY: registers a plain `extern "C" fn` that captures nothing.
         let registered = unsafe { libc::atexit(remove_isolated_home) };
-        assert_eq!(registered, 0, "atexit failed; {home:?} would be left behind");
+        assert_eq!(
+            registered, 0,
+            "atexit failed; {home:?} would be left behind"
+        );
         home
     })
 }
@@ -60,7 +67,9 @@ static ISOLATED_HOME: OnceLock<PathBuf> = OnceLock::new();
 
 /// Runs at exit (libtest exits the process once the tests are done).
 extern "C" fn remove_isolated_home() {
-    let Some(home) = ISOLATED_HOME.get() else { return };
+    let Some(home) = ISOLATED_HOME.get() else {
+        return;
+    };
     if let Err(error) = std::fs::remove_dir_all(home) {
         eprintln!("cannot remove the isolated HOME {home:?}: {error}");
     }
@@ -126,7 +135,8 @@ fn app(cx: &mut TestAppContext, h: &Harness, local: Option<&Path>) -> App {
     };
     let settings = cx.new(|_| SettingsStore::in_memory(Default::default()));
     let (rt, ssh) = (h.rt.clone(), ssh_env(dir.path()));
-    let app = cx.new(|cx| AppStore::with_ssh(rt, spec, Arc::new(spawner.clone()), ssh, settings, cx));
+    let app =
+        cx.new(|cx| AppStore::with_ssh(rt, spec, Arc::new(spawner.clone()), ssh, settings, cx));
     let events = Rc::new(RefCell::new(Vec::new()));
     let subscription = cx.update(|cx| {
         let events = events.clone();
@@ -232,11 +242,7 @@ fn publish(h: &Harness, workspaces: &[(&str, String)]) {
     let refs = workspaces
         .iter()
         .map(|(id, body)| {
-            std::fs::write(
-                h.daemon.workspaces_dir().join(format!("{id}.json")),
-                body,
-            )
-            .unwrap();
+            std::fs::write(h.daemon.workspaces_dir().join(format!("{id}.json")), body).unwrap();
             WorkspaceRef {
                 id: (*id).into(),
                 path: path.clone(),
@@ -425,12 +431,21 @@ fn the_log_follows_a_connections_session_stores(cx: &mut TestAppContext) {
 
     app.connect(cx);
     let first = app.restored(cx);
-    let session = format!("session={}", first.read_with(cx, |s, _| s.session_id().to_owned()));
+    let session = format!(
+        "session={}",
+        first.read_with(cx, |s, _| s.session_id().to_owned())
+    );
     let created = logged(&logs, "creating new session store");
     assert_eq!(created.len(), 1, "{}", logs.text());
-    assert!(created[0].contains(" INFO ") && created[0].ends_with("id=remote-1"), "{created:?}");
+    assert!(
+        created[0].contains(" INFO ") && created[0].ends_with("id=remote-1"),
+        "{created:?}"
+    );
     let restoring = logged_line(&logs, "restoring 2 workspace refs");
-    assert!(restoring.contains(" INFO ") && restoring.contains(&session), "{restoring}");
+    assert!(
+        restoring.contains(" INFO ") && restoring.contains(&session),
+        "{restoring}"
+    );
     assert_eq!(logged(&logs, "disposed"), Vec::<String>::new());
 
     // A later snapshot is logged at debug only.
@@ -441,7 +456,9 @@ fn the_log_follows_a_connections_session_stores(cx: &mut TestAppContext) {
 
     // A reconnect: the kept store hands over, a new one is built, and the kept one is
     // disposed once the new one is restored.
-    let forced = app.app.read_with(cx, |a, _| a.manager().force_reconnect(&remote_id()));
+    let forced = app
+        .app
+        .read_with(cx, |a, _| a.manager().force_reconnect(&remote_id()));
     forced.unwrap();
     wait_until_app(cx, &app.app, |a, cx| {
         remote(a)
@@ -449,17 +466,37 @@ fn the_log_follows_a_connections_session_stores(cx: &mut TestAppContext) {
             .is_some_and(|s| *s != first && matches!(s.read(cx).state(), SessionState::Live))
     });
     let reconnected = logged_line(&logs, "connection reconnected");
-    assert!(reconnected.contains(" INFO ") && reconnected.contains("id=remote-1"), "{reconnected}");
+    assert!(
+        reconnected.contains(" INFO ") && reconnected.contains("id=remote-1"),
+        "{reconnected}"
+    );
     assert!(reconnected.contains(&session), "{reconnected}");
-    assert_eq!(logged(&logs, "creating new session store").len(), 2, "{}", logs.text());
-    assert!(logs.line("restoring 1 workspace refs").is_some(), "{}", logs.text());
+    assert_eq!(
+        logged(&logs, "creating new session store").len(),
+        2,
+        "{}",
+        logs.text()
+    );
+    assert!(
+        logs.line("restoring 1 workspace refs").is_some(),
+        "{}",
+        logs.text()
+    );
     let disposed = logged(&logs, "session store disposed");
     assert_eq!(disposed.len(), 1, "{}", logs.text());
-    assert!(disposed[0].contains(" INFO ") && disposed[0].contains(&session), "{disposed:?}");
+    assert!(
+        disposed[0].contains(" INFO ") && disposed[0].contains(&session),
+        "{disposed:?}"
+    );
 
     // Disconnecting disposes the connection's store.
     app.app.update(cx, |a, cx| a.disconnect(&remote_id(), cx));
-    assert_eq!(logged(&logs, "session store disposed").len(), 2, "{}", logs.text());
+    assert_eq!(
+        logged(&logs, "session store disposed").len(),
+        2,
+        "{}",
+        logs.text()
+    );
 }
 
 #[gpui_kit::test]
@@ -623,7 +660,9 @@ fn with_no_session_shown_the_window_shows_the_start_up_until_the_local_session_l
 
     // Retried while no daemon is reachable.
     app.app.read_with(cx, |a, _| a.reconnect(&id));
-    wait_for_local(cx, &app, |state| matches!(state, ConnState::Reconnecting { .. }));
+    wait_for_local(cx, &app, |state| {
+        matches!(state, ConnState::Reconnecting { .. })
+    });
     let ConnState::Reconnecting { attempt, error } = local_state(cx, &app) else {
         unreachable!("waited for it")
     };
@@ -638,14 +677,28 @@ fn with_no_session_shown_the_window_shows_the_start_up_until_the_local_session_l
 
     // The daemon goes away: the loaded session is kept, reconnecting and once stopped.
     drop(proxy);
-    wait_for_local(cx, &app, |state| matches!(state, ConnState::Reconnecting { .. }));
-    assert_eq!(idle(cx, &app), IdlePane::SelectWorkspace, "kept while reconnecting");
+    wait_for_local(cx, &app, |state| {
+        matches!(state, ConnState::Reconnecting { .. })
+    });
+    assert_eq!(
+        idle(cx, &app),
+        IdlePane::SelectWorkspace,
+        "kept while reconnecting"
+    );
     app.app.read_with(cx, |a, _| a.cancel_reconnect(&id));
     wait_for_local(cx, &app, |state| matches!(state, ConnState::Failed { .. }));
-    assert_eq!(idle(cx, &app), IdlePane::SelectWorkspace, "kept once stopped");
+    assert_eq!(
+        idle(cx, &app),
+        IdlePane::SelectWorkspace,
+        "kept once stopped"
+    );
 
     app.app.update(cx, |a, cx| a.disconnect(&id, cx));
-    assert_eq!(idle(cx, &app), IdlePane::SelectWorkspace, "no connection left");
+    assert_eq!(
+        idle(cx, &app),
+        IdlePane::SelectWorkspace,
+        "no connection left"
+    );
 }
 
 fn unmerged(cx: &mut TestAppContext, app: &App) -> Vec<(String, Option<String>)> {
@@ -657,7 +710,9 @@ fn unmerged(cx: &mut TestAppContext, app: &App) -> Vec<(String, Option<String>)>
 /// and once reconnecting is stopped, as Electron's `onCloseConfirm` walks every session store.
 /// Disconnected, they go with it.
 #[gpui_kit::test]
-fn the_unmerged_worktrees_of_a_lost_connection_count_until_it_is_disconnected(cx: &mut TestAppContext) {
+fn the_unmerged_worktrees_of_a_lost_connection_count_until_it_is_disconnected(
+    cx: &mut TestAppContext,
+) {
     cx.executor().allow_parking();
     isolated_home();
     let h = harness();
@@ -675,11 +730,15 @@ fn the_unmerged_worktrees_of_a_lost_connection_count_until_it_is_disconnected(cx
     let app = app(cx, &h, Some(&socket));
     let id = local_id(cx, &app.app);
     let kid = vec![("kid".to_owned(), Some("kid-branch".to_owned()))];
-    wait_until_app(cx, &app.app, |a, cx| !a.unmerged_sub_workspaces(cx).is_empty());
+    wait_until_app(cx, &app.app, |a, cx| {
+        !a.unmerged_sub_workspaces(cx).is_empty()
+    });
     assert_eq!(unmerged(cx, &app), kid);
 
     drop(proxy);
-    wait_for_local(cx, &app, |state| matches!(state, ConnState::Reconnecting { .. }));
+    wait_for_local(cx, &app, |state| {
+        matches!(state, ConnState::Reconnecting { .. })
+    });
     assert_eq!(unmerged(cx, &app), kid, "reconnecting");
 
     // The next generation connects, but its daemon does not answer: its store waits for the
@@ -689,7 +748,9 @@ fn the_unmerged_worktrees_of_a_lost_connection_count_until_it_is_disconnected(cx
     assert_eq!(unmerged(cx, &app), kid, "while the next session loads");
 
     drop(silent);
-    wait_for_local(cx, &app, |state| matches!(state, ConnState::Reconnecting { .. }));
+    wait_for_local(cx, &app, |state| {
+        matches!(state, ConnState::Reconnecting { .. })
+    });
     app.app.read_with(cx, |a, _| a.cancel_reconnect(&id));
     wait_for_local(cx, &app, |state| matches!(state, ConnState::Failed { .. }));
     assert_eq!(unmerged(cx, &app), kid, "reconnecting stopped");
@@ -702,7 +763,9 @@ fn the_unmerged_worktrees_of_a_lost_connection_count_until_it_is_disconnected(cx
 /// local connection has failed (`quitAndKillDaemon`'s temporary client). With nothing on the
 /// socket it fails with why; a daemon that drops the call as it exits has shut down.
 #[gpui_kit::test]
-fn exit_and_kill_daemon_reaches_the_local_daemon_while_its_connection_has_failed(cx: &mut TestAppContext) {
+fn exit_and_kill_daemon_reaches_the_local_daemon_while_its_connection_has_failed(
+    cx: &mut TestAppContext,
+) {
     cx.executor().allow_parking();
     isolated_home();
     let h = harness();
@@ -715,18 +778,26 @@ fn exit_and_kill_daemon_reaches_the_local_daemon_while_its_connection_has_failed
     wait_for_local(cx, &app, |state| matches!(state, ConnState::Failed { .. }));
     let shut_down = |cx: &mut TestAppContext| {
         let shutdown = app.app.read_with(cx, |a, _| a.shutdown_daemon());
-        futures::executor::block_on(shutdown).expect("the shutdown ran").map_err(|error| error.to_string())
+        futures::executor::block_on(shutdown)
+            .expect("the shutdown ran")
+            .map_err(|error| error.to_string())
     };
 
     assert_eq!(
         shut_down(cx),
-        Err(format!("daemon is not running: Daemon socket not found at {}", socket.display()))
+        Err(format!(
+            "daemon is not running: Daemon socket not found at {}",
+            socket.display()
+        ))
     );
 
     // A daemon answers on the socket now, while the connection stays failed.
     let (refusing, _conn) = refusing_daemon(tonic::Status::permission_denied("not you"));
     let proxy = DaemonProxy::start(&socket, refusing.socket_path());
-    assert_eq!(shut_down(cx), Err("7 PERMISSION_DENIED: not you".to_owned()));
+    assert_eq!(
+        shut_down(cx),
+        Err("7 PERMISSION_DENIED: not you".to_owned())
+    );
     drop(proxy);
 
     let (exiting, _conn) = refusing_daemon(tonic::Status::unavailable("Connection reset by peer"));
@@ -838,13 +909,22 @@ fn forwards(cx: &mut TestAppContext, app: &App) -> Vec<(String, u16)> {
         a.manager()
             .list_port_forwards(&remote_id())
             .into_iter()
-            .map(|info| (info.config.id.as_str().to_owned(), info.config.spec.local_port))
+            .map(|info| {
+                (
+                    info.config.id.as_str().to_owned(),
+                    info.config.spec.local_port,
+                )
+            })
             .collect()
     })
 }
 
 /// Wait for a session store other than `old` to be restored on the remote connection.
-fn restored_anew(cx: &mut TestAppContext, app: &App, old: &Entity<SessionStore>) -> Entity<SessionStore> {
+fn restored_anew(
+    cx: &mut TestAppContext,
+    app: &App,
+    old: &Entity<SessionStore>,
+) -> Entity<SessionStore> {
     wait_until_app(cx, &app.app, |a, cx| {
         remote(a)
             .and_then(SessionSlot::session)
@@ -854,7 +934,9 @@ fn restored_anew(cx: &mut TestAppContext, app: &App, old: &Entity<SessionStore>)
 }
 
 #[gpui_kit::test]
-fn a_retry_after_the_reconnects_were_stopped_starts_the_saved_forwards_again(cx: &mut TestAppContext) {
+fn a_retry_after_the_reconnects_were_stopped_starts_the_saved_forwards_again(
+    cx: &mut TestAppContext,
+) {
     cx.executor().allow_parking();
     isolated_home();
     let h = harness();
@@ -868,7 +950,9 @@ fn a_retry_after_the_reconnects_were_stopped_starts_the_saved_forwards_again(cx:
     assert_eq!(started[0].1, 18080);
 
     // A reconnect keeps the connection, which restarts its own forwards: none is added.
-    let forced = app.app.read_with(cx, |a, _| a.manager().force_reconnect(&remote_id()));
+    let forced = app
+        .app
+        .read_with(cx, |a, _| a.manager().force_reconnect(&remote_id()));
     forced.unwrap();
     let second = restored_anew(cx, &app, &first);
     settle(cx);
@@ -876,7 +960,9 @@ fn a_retry_after_the_reconnects_were_stopped_starts_the_saved_forwards_again(cx:
 
     // Lost, the host refuses, and the reconnect loop is stopped.
     app.refuse.store(true, Ordering::SeqCst);
-    let forced = app.app.read_with(cx, |a, _| a.manager().force_reconnect(&remote_id()));
+    let forced = app
+        .app
+        .read_with(cx, |a, _| a.manager().force_reconnect(&remote_id()));
     forced.unwrap();
     app.app.read_with(cx, |a, _| a.reconnect_now(&remote_id()));
     wait_until(cx, &app.app, |a| {
@@ -885,9 +971,13 @@ fn a_retry_after_the_reconnects_were_stopped_starts_the_saved_forwards_again(cx:
             Some(ConnState::Reconnecting { error, .. }) if error.starts_with("SSH bootstrap failed")
         )
     });
-    app.app.read_with(cx, |a, _| a.cancel_reconnect(&remote_id()));
+    app.app
+        .read_with(cx, |a, _| a.cancel_reconnect(&remote_id()));
     wait_until(cx, &app.app, |a| {
-        matches!(remote(a).map(|slot| &slot.state), Some(ConnState::Failed { .. }))
+        matches!(
+            remote(a).map(|slot| &slot.state),
+            Some(ConnState::Failed { .. })
+        )
     });
 
     // The session pane's Retry: a new connect replaces the connection, and its forwards
@@ -1014,7 +1104,10 @@ fn the_connections_download_meter_spans_its_reconnects(cx: &mut TestAppContext) 
     let (traffic_after, meter_after, after) = remote_traffic(cx, &app);
     assert_eq!((traffic_after, meter_after), (traffic, meter.clone()));
     // Never "↓ …" again, and the next generation's bytes count on from the total.
-    assert!(matches!(meter.read_with(cx, |m, _| m.reading()), Reading::Ready(_)));
+    assert!(matches!(
+        meter.read_with(cx, |m, _| m.reading()),
+        Reading::Ready(_)
+    ));
     assert!(after.total_bytes > before.total_bytes);
 }
 
@@ -1330,7 +1423,8 @@ fn monitor_and_upload(
     cx: &mut TestAppContext,
     app: &App,
 ) -> (Entity<SystemMonitor>, Entity<SshUpload>) {
-    let monitor = cx.new(|cx| SystemMonitor::new(app.app.clone(), remote_id(), Polling::Graphs, cx));
+    let monitor =
+        cx.new(|cx| SystemMonitor::new(app.app.clone(), remote_id(), Polling::Graphs, cx));
     let remote = remote_host(cx, app);
     let upload = cx.new(|cx| SshUpload::new(Some(remote), cx));
     (monitor, upload)
@@ -1398,10 +1492,7 @@ fn the_monitor_and_upload_keep_their_state_while_the_connection_is_down_and_work
     poll_again(cx, &monitor, |m| {
         failed_with(m, "Connection remote-1 is reconnecting: ")
     });
-    assert_eq!(
-        monitor.read_with(cx, |m, cx| m.cpu_samples(cx).len()),
-        1
-    );
+    assert_eq!(monitor.read_with(cx, |m, cx| m.cpu_samples(cx).len()), 1);
     // Retry shows "Collecting…", then why again.
     monitor.update(cx, |m, cx| m.refresh(cx));
     assert!(matches!(
@@ -1432,10 +1523,7 @@ fn the_monitor_and_upload_keep_their_state_while_the_connection_is_down_and_work
             .is_some_and(|s| *s != first && matches!(s.read(cx).state(), SessionState::Live))
     });
     poll_again(cx, &monitor, |m| matches!(m.metrics(), Metrics::Loaded(_)));
-    assert_eq!(
-        monitor.read_with(cx, |m, cx| m.cpu_samples(cx).len()),
-        2
-    );
+    assert_eq!(monitor.read_with(cx, |m, cx| m.cpu_samples(cx).len()), 2);
     assert_eq!(link(cx, &upload), LinkStatus::Connected);
     upload.read_with(cx, |u, cx| {
         assert_eq!(u.local_path(), Some(Path::new("/tmp/notes.txt")));
@@ -1474,14 +1562,24 @@ fn a_failed_connection_reads_error_in_the_monitor_and_upload(cx: &mut TestAppCon
 }
 
 /// Workspace `id` of `session`, once loaded.
-fn loaded(cx: &mut TestAppContext, session: &Entity<SessionStore>, id: &str) -> Entity<WorkspaceStore> {
+fn loaded(
+    cx: &mut TestAppContext,
+    session: &Entity<SessionStore>,
+    id: &str,
+) -> Entity<WorkspaceStore> {
     let id = id.to_owned();
-    wait_until(cx, session, |s| matches!(s.entry(&id), Some(WorkspaceEntry::Loaded(_))));
+    wait_until(cx, session, |s| {
+        matches!(s.entry(&id), Some(WorkspaceEntry::Loaded(_)))
+    });
     session.read_with(cx, |s, _| s.workspace_store(&id).unwrap().clone())
 }
 
 /// The model of Upload tab `tab` of `workspace`.
-fn upload_tab(cx: &mut TestAppContext, workspace: &Entity<WorkspaceStore>, tab: &str) -> Entity<SshUpload> {
+fn upload_tab(
+    cx: &mut TestAppContext,
+    workspace: &Entity<WorkspaceStore>,
+    tab: &str,
+) -> Entity<SshUpload> {
     match workspace.read_with(cx, |w, _| w.tab_content(tab)) {
         Some(TabContent::SshUpload(model)) => model,
         _ => panic!("not an upload tab"),
@@ -1490,7 +1588,10 @@ fn upload_tab(cx: &mut TestAppContext, workspace: &Entity<WorkspaceStore>, tab: 
 
 /// Whether the app keeps a model for Upload tab `tab` of `workspace` on the remote connection.
 fn kept(app: &AppStore, cx: &gpui_kit::App, workspace: &str, tab: &str) -> bool {
-    app.upload_tabs().read(cx).get(&remote_id(), workspace, tab).is_some()
+    app.upload_tabs()
+        .read(cx)
+        .get(&remote_id(), workspace, tab)
+        .is_some()
 }
 
 /// Wait for workspace `id`'s body on the host to list `tab`.
@@ -1498,7 +1599,8 @@ fn wait_for_tab_on_host(cx: &mut TestAppContext, h: &Harness, id: &str, tab: &st
     let path = h.daemon.workspaces_dir().join(format!("{id}.json"));
     for _ in 0..1000 {
         cx.run_until_parked();
-        let body: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let body: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         if body["appStates"].get(tab).is_some() {
             return;
         }
@@ -1517,7 +1619,9 @@ fn scp_runs(app: &App) -> Vec<FakeProcess> {
 }
 
 #[gpui_kit::test]
-fn the_upload_tab_keeps_its_file_directory_and_upload_result_across_a_reconnect(cx: &mut TestAppContext) {
+fn the_upload_tab_keeps_its_file_directory_and_upload_result_across_a_reconnect(
+    cx: &mut TestAppContext,
+) {
     cx.executor().allow_parking();
     isolated_home();
     let h = harness();
@@ -1526,19 +1630,26 @@ fn the_upload_tab_keeps_its_file_directory_and_upload_result_across_a_reconnect(
     app.connect(cx);
     let first = app.restored(cx);
     let workspace = loaded(cx, &first, "a");
-    let tab = workspace.update(cx, |w, cx| w.add_tab("ssh-upload", cx)).unwrap();
+    let tab = workspace
+        .update(cx, |w, cx| w.add_tab("ssh-upload", cx))
+        .unwrap();
     let upload = upload_tab(cx, &workspace, &tab);
     upload.update(cx, |u, cx| {
         u.set_local_path(PathBuf::from("/tmp/notes.txt"), cx);
         u.set_remote_dir("/srv/drop", cx);
         u.upload(cx);
     });
-    assert_eq!(upload.read_with(cx, |u, _| u.upload_state().clone()), UploadState::Uploading);
+    assert_eq!(
+        upload.read_with(cx, |u, _| u.upload_state().clone()),
+        UploadState::Uploading
+    );
     wait_for_tab_on_host(cx, &h, "a", &tab);
 
     // scp is still copying when the connection is lost and comes back: the next generation
     // builds the workspace and its tabs anew, and the first one's store is disposed.
-    let forced = app.app.read_with(cx, |a, _| a.manager().force_reconnect(&remote_id()));
+    let forced = app
+        .app
+        .read_with(cx, |a, _| a.manager().force_reconnect(&remote_id()));
     forced.unwrap();
     let second = restored_anew(cx, &app, &first);
     let rebuilt = loaded(cx, &second, "a");
@@ -1558,9 +1669,14 @@ fn the_upload_tab_keeps_its_file_directory_and_upload_result_across_a_reconnect(
     // scp finishes: the result shows.
     let scp = scp_runs(&app);
     assert_eq!(scp.len(), 1);
-    assert_eq!(scp[0].args().last().map(String::as_str), Some("test@example.com:/srv/drop/notes.txt"));
+    assert_eq!(
+        scp[0].args().last().map(String::as_str),
+        Some("test@example.com:/srv/drop/notes.txt")
+    );
     scp[0].exit(0);
-    wait_until(cx, &upload, |u| *u.upload_state() == UploadState::Done("/srv/drop/notes.txt".to_owned()));
+    wait_until(cx, &upload, |u| {
+        *u.upload_state() == UploadState::Done("/srv/drop/notes.txt".to_owned())
+    });
 
     // Closed, the tab's model goes.
     assert!(app.app.read_with(cx, |a, cx| kept(a, cx, "a", &tab)));
@@ -1569,7 +1685,9 @@ fn the_upload_tab_keeps_its_file_directory_and_upload_result_across_a_reconnect(
 }
 
 #[gpui_kit::test]
-fn an_emptied_upload_directory_is_the_home_directory_again_at_the_next_status_change(cx: &mut TestAppContext) {
+fn an_emptied_upload_directory_is_the_home_directory_again_at_the_next_status_change(
+    cx: &mut TestAppContext,
+) {
     cx.executor().allow_parking();
     isolated_home();
     let h = harness();
@@ -1581,7 +1699,9 @@ fn an_emptied_upload_directory_is_the_home_directory_again_at_the_next_status_ch
     let refilled = Rc::new(RefCell::new(Vec::new()));
     let _refilled = cx.update(|cx| {
         let refilled = refilled.clone();
-        cx.subscribe(&upload, move |_, event: &SshUploadEvent, _| refilled.borrow_mut().push(event.clone()))
+        cx.subscribe(&upload, move |_, event: &SshUploadEvent, _| {
+            refilled.borrow_mut().push(event.clone())
+        })
     });
     let dir = |cx: &mut TestAppContext| upload.read_with(cx, |u, cx| u.remote_dir(cx));
     assert_eq!(dir(cx), "/home/test");
@@ -1599,17 +1719,28 @@ fn an_emptied_upload_directory_is_the_home_directory_again_at_the_next_status_ch
     app.refuse.store(true, Ordering::SeqCst);
     app.tunnels.lock().unwrap().clear();
     wait_until(cx, &app.app, |a| {
-        matches!(remote(a).map(|slot| &slot.state), Some(ConnState::Reconnecting { .. }))
+        matches!(
+            remote(a).map(|slot| &slot.state),
+            Some(ConnState::Reconnecting { .. })
+        )
     });
     cx.run_until_parked();
     assert_eq!(dir(cx), "/home/test");
-    assert_eq!(*refilled.borrow(), [SshUploadEvent::RemoteDirRefilled("/home/test".to_owned())]);
+    assert_eq!(
+        *refilled.borrow(),
+        [SshUploadEvent::RemoteDirRefilled("/home/test".to_owned())]
+    );
 
     // A typed directory, blanks too, stays through the reconnect.
     upload.update(cx, |u, cx| u.set_remote_dir("  ", cx));
     app.refuse.store(false, Ordering::SeqCst);
     app.app.read_with(cx, |a, _| a.reconnect_now(&remote_id()));
-    wait_until(cx, &app.app, |a| matches!(remote(a).map(|slot| &slot.state), Some(ConnState::Connected(_))));
+    wait_until(cx, &app.app, |a| {
+        matches!(
+            remote(a).map(|slot| &slot.state),
+            Some(ConnState::Connected(_))
+        )
+    });
     cx.run_until_parked();
     assert_eq!(link(cx, &upload), LinkStatus::Connected);
     assert_eq!(dir(cx), "  ");
@@ -1617,7 +1748,9 @@ fn an_emptied_upload_directory_is_the_home_directory_again_at_the_next_status_ch
 }
 
 #[gpui_kit::test]
-fn upload_tab_models_go_with_their_tab_their_workspace_and_their_connection(cx: &mut TestAppContext) {
+fn upload_tab_models_go_with_their_tab_their_workspace_and_their_connection(
+    cx: &mut TestAppContext,
+) {
     cx.executor().allow_parking();
     isolated_home();
     let h = harness();
@@ -1631,14 +1764,23 @@ fn upload_tab_models_go_with_their_tab_their_workspace_and_their_connection(cx: 
     let in_b = b.update(cx, |w, cx| w.add_tab("ssh-upload", cx)).unwrap();
     wait_for_tab_on_host(cx, &h, "a", &in_a);
     wait_for_tab_on_host(cx, &h, "b", &in_b);
-    assert!(app.app.read_with(cx, |app, cx| [("a", &closed), ("a", &in_a), ("b", &in_b)]
-        .iter()
-        .all(|(workspace, tab)| kept(app, cx, workspace, tab))));
+    assert!(app.app.read_with(cx, |app, cx| {
+        [("a", &closed), ("a", &in_a), ("b", &in_b)]
+            .iter()
+            .all(|(workspace, tab)| kept(app, cx, workspace, tab))
+    }));
 
     // Another window closes a tab.
     let settings = cx.new(|_| SettingsStore::in_memory(Default::default()));
     let other = cx.new(|cx| {
-        SessionStore::new(h.conn.clone(), "other-window".to_owned(), settings, None, cx.new(ConnectionTraffic::new), cx)
+        SessionStore::new(
+            h.conn.clone(),
+            "other-window".to_owned(),
+            settings,
+            None,
+            cx.new(ConnectionTraffic::new),
+            cx,
+        )
     });
     let other_a = loaded(cx, &other, "a");
     wait_until(cx, &other_a, |w| w.file().app_states.contains_key(&in_a));
@@ -1649,8 +1791,13 @@ fn upload_tab_models_go_with_their_tab_their_workspace_and_their_connection(cx: 
 
     // Workspace a leaves the session.
     let path = h.daemon.root().to_string_lossy().into_owned();
-    let refs = vec![WorkspaceRef { id: "b".into(), path }];
-    futures::executor::block_on(h.conn.update_session(refs, None, "test-writer")).unwrap().unwrap();
+    let refs = vec![WorkspaceRef {
+        id: "b".into(),
+        path,
+    }];
+    futures::executor::block_on(h.conn.update_session(refs, None, "test-writer"))
+        .unwrap()
+        .unwrap();
     wait_until(cx, &session, |s| s.workspace_store("a").is_none());
     assert!(!app.app.read_with(cx, |app, cx| kept(app, cx, "a", &in_a)));
     assert!(app.app.read_with(cx, |app, cx| kept(app, cx, "b", &in_b)));
@@ -1699,7 +1846,9 @@ fn a_remote_browser_page_opens_anew_on_its_forward_after_a_restart(cx: &mut Test
     assert_eq!(mount(cx), 0);
 
     // Ready on the forward's local end: the page opens for the first time.
-    let ready = wait_for_page(cx, &page, |phase| matches!(phase, BrowserPhase::Ready { .. }));
+    let ready = wait_for_page(cx, &page, |phase| {
+        matches!(phase, BrowserPhase::Ready { .. })
+    });
     let forwards = app
         .app
         .read_with(cx, |a, _| a.manager().list_port_forwards(&remote_id()));
@@ -1720,7 +1869,10 @@ fn a_remote_browser_page_opens_anew_on_its_forward_after_a_restart(cx: &mut Test
         BrowserPhase::Forwarding { port: 3000 }
     );
     assert_eq!(
-        wait_for_page(cx, &page, |phase| matches!(phase, BrowserPhase::Ready { .. })),
+        wait_for_page(cx, &page, |phase| matches!(
+            phase,
+            BrowserPhase::Ready { .. }
+        )),
         ready
     );
     assert_eq!(mount(cx), 2);
@@ -1728,7 +1880,9 @@ fn a_remote_browser_page_opens_anew_on_its_forward_after_a_restart(cx: &mut Test
 }
 
 #[gpui_kit::test]
-fn a_remote_browser_page_restarts_its_forward_on_the_local_port_another_window_saved(cx: &mut TestAppContext) {
+fn a_remote_browser_page_restarts_its_forward_on_the_local_port_another_window_saved(
+    cx: &mut TestAppContext,
+) {
     cx.executor().allow_parking();
     isolated_home();
     let h = harness();
@@ -1738,7 +1892,9 @@ fn a_remote_browser_page_restarts_its_forward_on_the_local_port_another_window_s
     let remote = remote_host(cx, &app);
     let home = "http://localhost:3000/app/".to_owned();
     let page = cx.new(|cx| BrowserPageModel::new(home, "tab-1".to_owned(), None, Some(remote), cx));
-    let ready = wait_for_page(cx, &page, |phase| matches!(phase, BrowserPhase::Ready { .. }));
+    let ready = wait_for_page(cx, &page, |phase| {
+        matches!(phase, BrowserPhase::Ready { .. })
+    });
     let first = forward_local_ports(&app);
     assert_eq!(page.read_with(cx, |p, _| p.local_port()), Some(first[0]));
 
@@ -1750,7 +1906,10 @@ fn a_remote_browser_page_restarts_its_forward_on_the_local_port_another_window_s
     // ...and its next start tries that one first (`readState` at each start).
     page.update(cx, |p, cx| p.restart_forward(cx));
     assert_eq!(
-        wait_for_page(cx, &page, |phase| matches!(phase, BrowserPhase::Ready { .. })),
+        wait_for_page(cx, &page, |phase| matches!(
+            phase,
+            BrowserPhase::Ready { .. }
+        )),
         BrowserPhase::Ready {
             home: format!("http://localhost:{saved}/app/")
         }
@@ -1780,7 +1939,9 @@ fn http_server() -> u16 {
 }
 
 #[gpui_kit::test]
-fn a_remote_web_app_forwards_from_the_local_port_saved_while_its_server_started(cx: &mut TestAppContext) {
+fn a_remote_web_app_forwards_from_the_local_port_saved_while_its_server_started(
+    cx: &mut TestAppContext,
+) {
     cx.executor().allow_parking();
     isolated_home();
     let h = harness();
@@ -1790,9 +1951,21 @@ fn a_remote_web_app_forwards_from_the_local_port_saved_while_its_server_started(
     let server = http_server();
     let remote = remote_host(cx, &app);
     let exec = h.conn.exec_client();
-    let web = cx.new(|cx| WebAppModel::new(exec, "tab-1".to_owned(), Some(server), None, Some(remote), cx));
+    let web = cx.new(|cx| {
+        WebAppModel::new(
+            exec,
+            "tab-1".to_owned(),
+            Some(server),
+            None,
+            Some(remote),
+            cx,
+        )
+    });
     cx.run_until_parked();
-    assert_eq!(web.read_with(cx, |w, _| w.phase().clone()), WebAppPhase::AllocatingPort);
+    assert_eq!(
+        web.read_with(cx, |w, _| w.phase().clone()),
+        WebAppPhase::AllocatingPort
+    );
 
     // While its server starts, another window saves a local port: the forward, made after
     // the server answers, tries it first (`afterServer = readState()`).
@@ -1805,14 +1978,20 @@ fn a_remote_web_app_forwards_from_the_local_port_saved_while_its_server_started(
     let mut phase = WebAppPhase::AllocatingPort;
     for _ in 0..500 {
         std::thread::sleep(std::time::Duration::from_millis(20));
-        cx.executor().advance_clock(std::time::Duration::from_millis(500));
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(500));
         cx.run_until_parked();
         phase = web.read_with(cx, |w, _| w.phase().clone());
         if matches!(phase, WebAppPhase::Ready { .. } | WebAppPhase::Error(_)) {
             break;
         }
     }
-    assert_eq!(phase, WebAppPhase::Ready { home: "http://localhost:23456/".to_owned() });
+    assert_eq!(
+        phase,
+        WebAppPhase::Ready {
+            home: "http://localhost:23456/".to_owned()
+        }
+    );
     assert_eq!(forward_local_ports(&app), [23456]);
     web.update(cx, |w, cx| w.close(cx));
 }
@@ -1824,14 +2003,21 @@ fn forward_local_ports(app: &App) -> Vec<u16> {
         .iter()
         .filter(|command| is_port_forward(command))
         .map(|command| {
-            let spec = command.args.iter().skip_while(|arg| *arg != "-L").nth(1).unwrap();
+            let spec = command
+                .args
+                .iter()
+                .skip_while(|arg| *arg != "-L")
+                .nth(1)
+                .unwrap();
             spec.split(':').next().unwrap().parse().unwrap()
         })
         .collect()
 }
 
 #[gpui_kit::test]
-fn a_remote_page_whose_forwards_all_fail_says_so_after_5_attempts_as_in_electron(cx: &mut TestAppContext) {
+fn a_remote_page_whose_forwards_all_fail_says_so_after_5_attempts_as_in_electron(
+    cx: &mut TestAppContext,
+) {
     cx.executor().allow_parking();
     isolated_home();
     let h = harness();
@@ -1841,7 +2027,8 @@ fn a_remote_page_whose_forwards_all_fail_says_so_after_5_attempts_as_in_electron
     app.forwards_fail.store(true, Ordering::SeqCst);
     let remote = remote_host(cx, &app);
     let home = "http://localhost:3000/".to_owned();
-    let page = cx.new(|cx| BrowserPageModel::new(home, "tab-1".to_owned(), Some(23456), Some(remote), cx));
+    let page =
+        cx.new(|cx| BrowserPageModel::new(home, "tab-1".to_owned(), Some(23456), Some(remote), cx));
 
     assert_eq!(
         wait_for_page(cx, &page, |phase| matches!(phase, BrowserPhase::Error(_))),
@@ -1851,7 +2038,10 @@ fn a_remote_page_whose_forwards_all_fail_says_so_after_5_attempts_as_in_electron
     let tried = forward_local_ports(&app);
     assert_eq!(tried.len(), 5, "{tried:?}");
     assert_eq!(tried[0], 23456);
-    assert!(tried[1..].iter().all(|port| (20000..45000).contains(port)), "{tried:?}");
+    assert!(
+        tried[1..].iter().all(|port| (20000..45000).contains(port)),
+        "{tried:?}"
+    );
     assert_eq!(forwards(cx, &app), []);
     page.update(cx, |p, cx| p.close(cx));
 }
@@ -1866,25 +2056,45 @@ fn an_agent_on_an_ssh_host_asks_this_app_for_as_long_as_it_is_connected(cx: &mut
     let app = app(cx, &h, Some(local.daemon.socket_path()));
     app.connect(cx);
     let session = app.restored(cx);
-    let loaded = |session: &SessionStore| ["a", "b"].iter().all(|id| session.workspace_store(id).is_some());
+    let loaded = |session: &SessionStore| {
+        ["a", "b"]
+            .iter()
+            .all(|id| session.workspace_store(id).is_some())
+    };
     wait_until(cx, &session, loaded);
     wait_until_app(cx, &app.app, |a, cx| {
-        a.local_session().is_some_and(|s| s.read(cx).workspace_store("here").is_some())
+        a.local_session()
+            .is_some_and(|s| s.read(cx).workspace_store("here").is_some())
     });
 
     let list = |cx: &mut TestAppContext| {
-        let request = serde_json::json!({ "id": 1, "method": "tools/call", "params": { "name": "list" } });
-        call(cx, &h, ("a", ""), &request).map(|answer| answer["result"]["content"][0]["text"].as_str().unwrap().to_owned())
+        let request =
+            serde_json::json!({ "id": 1, "method": "tools/call", "params": { "name": "list" } });
+        call(cx, &h, ("a", ""), &request).map(|answer| {
+            answer["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
     };
     let listed = list(cx).unwrap();
-    assert!(listed.contains(r#""id": "a""#) && listed.contains(r#""id": "b""#), "{listed}");
-    assert!(!listed.contains("here"), "this machine's workspaces are not the host's: {listed}");
+    assert!(
+        listed.contains(r#""id": "a""#) && listed.contains(r#""id": "b""#),
+        "{listed}"
+    );
+    assert!(
+        !listed.contains("here"),
+        "this machine's workspaces are not the host's: {listed}"
+    );
 
     // The connection is lost: the agent is told at once.
     app.refuse.store(true, Ordering::SeqCst);
     app.tunnels.lock().unwrap().clear();
     wait_until(cx, &app.app, |a| {
-        matches!(remote(a).map(|slot| &slot.state), Some(ConnState::Reconnecting { .. }))
+        matches!(
+            remote(a).map(|slot| &slot.state),
+            Some(ConnState::Reconnecting { .. })
+        )
     });
     let mut told = list(cx);
     for _ in 0..100 {
@@ -1898,10 +2108,18 @@ fn an_agent_on_an_ssh_host_asks_this_app_for_as_long_as_it_is_connected(cx: &mut
     // It comes back, and is asked again.
     app.refuse.store(false, Ordering::SeqCst);
     app.app.read_with(cx, |a, _| a.reconnect_now(&remote_id()));
-    wait_until(cx, &app.app, |a| matches!(remote(a).map(|slot| &slot.state), Some(ConnState::Connected(_))));
+    wait_until(cx, &app.app, |a| {
+        matches!(
+            remote(a).map(|slot| &slot.state),
+            Some(ConnState::Connected(_))
+        )
+    });
     let mut listed = list(cx);
     for _ in 0..100 {
-        if listed.as_ref().is_ok_and(|text| text.contains(r#""id": "a""#) && text.contains(r#""id": "b""#)) {
+        if listed
+            .as_ref()
+            .is_ok_and(|text| text.contains(r#""id": "a""#) && text.contains(r#""id": "b""#))
+        {
             return;
         }
         settle(cx);

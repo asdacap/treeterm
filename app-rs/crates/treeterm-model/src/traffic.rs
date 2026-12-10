@@ -123,7 +123,8 @@ impl ConnectionTraffic {
     /// Nothing received yet: each connection generation attaches its counter.
     pub fn new(cx: &mut Context<Self>) -> Self {
         Self {
-            connection: cx.new(|cx| TrafficMeter::new(MeterKind::Connection, ByteCounter::default(), cx)),
+            connection: cx
+                .new(|cx| TrafficMeter::new(MeterKind::Connection, ByteCounter::default(), cx)),
             workspaces: HashMap::new(),
         }
     }
@@ -132,7 +133,8 @@ impl ConnectionTraffic {
     /// count on from the connection's total so far. What the last one still receives is not
     /// counted.
     pub fn attach_generation(&mut self, received: ByteCounter, cx: &mut Context<Self>) {
-        self.connection.update(cx, |meter, _| meter.attach(received));
+        self.connection
+            .update(cx, |meter, _| meter.attach(received));
     }
 
     /// The connection's meter (`ConnectionTrafficBadge`).
@@ -144,7 +146,9 @@ impl ConnectionTraffic {
     pub fn workspace(&mut self, id: &str, cx: &mut Context<Self>) -> Entity<TrafficMeter> {
         self.workspaces
             .entry(id.to_owned())
-            .or_insert_with(|| cx.new(|cx| TrafficMeter::new(MeterKind::Workspace, ByteCounter::default(), cx)))
+            .or_insert_with(|| {
+                cx.new(|cx| TrafficMeter::new(MeterKind::Workspace, ByteCounter::default(), cx))
+            })
             .clone()
     }
 
@@ -172,7 +176,8 @@ mod tests {
 
     #[gpui_kit::test]
     fn a_connection_meter_is_sampled_from_the_start(cx: &mut TestAppContext) {
-        let meter = cx.new(|cx| TrafficMeter::new(MeterKind::Connection, ByteCounter::default(), cx));
+        let meter =
+            cx.new(|cx| TrafficMeter::new(MeterKind::Connection, ByteCounter::default(), cx));
         assert!(!meter.read_with(cx, |m, _| m.is_sampled()));
         assert_eq!(meter.read_with(cx, |m, _| m.reading()), Reading::Loading);
 
@@ -180,11 +185,16 @@ mod tests {
 
         assert!(meter.read_with(cx, |m, _| m.is_sampled()));
         assert_eq!(rate(cx, &meter), TrafficRate::default());
-        assert_eq!(meter.read_with(cx, |m, _| m.reading()), Reading::Ready(TrafficRate::default()));
+        assert_eq!(
+            meter.read_with(cx, |m, _| m.reading()),
+            Reading::Ready(TrafficRate::default())
+        );
     }
 
     #[gpui_kit::test]
-    fn an_attached_counter_counts_on_from_the_total_and_keeps_the_rate_window(cx: &mut TestAppContext) {
+    fn an_attached_counter_counts_on_from_the_total_and_keeps_the_rate_window(
+        cx: &mut TestAppContext,
+    ) {
         let first = ByteCounter::default();
         let meter = cx.new(|cx| TrafficMeter::new(MeterKind::Connection, first.clone(), cx));
         first.add(100);
@@ -204,7 +214,9 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn a_workspace_meter_takes_no_sample_until_bytes_arrive_then_absorbs_the_first_burst(cx: &mut TestAppContext) {
+    fn a_workspace_meter_takes_no_sample_until_bytes_arrive_then_absorbs_the_first_burst(
+        cx: &mut TestAppContext,
+    ) {
         let counter = ByteCounter::default();
         let meter = cx.new(|cx| TrafficMeter::new(MeterKind::Workspace, counter.clone(), cx));
         for _ in 0..3 {
@@ -213,16 +225,34 @@ mod tests {
         assert!(!meter.read_with(cx, |m, _| m.is_sampled()));
         assert_eq!(rate(cx, &meter), TrafficRate::default());
         // Unlike a connection's, its badge reads "↓ 0 B/s" (`NO_TRAFFIC`) until then.
-        assert_eq!(meter.read_with(cx, |m, _| m.reading()), Reading::Ready(TrafficRate::default()));
+        assert_eq!(
+            meter.read_with(cx, |m, _| m.reading()),
+            Reading::Ready(TrafficRate::default())
+        );
 
         counter.add(4_000);
         tick(cx);
-        assert_eq!(rate(cx, &meter), TrafficRate { total_bytes: 4_000, bytes_per_sec: 0.0 });
-        assert_eq!(meter.read_with(cx, |m, _| m.reading()), Reading::Ready(rate(cx, &meter)));
+        assert_eq!(
+            rate(cx, &meter),
+            TrafficRate {
+                total_bytes: 4_000,
+                bytes_per_sec: 0.0
+            }
+        );
+        assert_eq!(
+            meter.read_with(cx, |m, _| m.reading()),
+            Reading::Ready(rate(cx, &meter))
+        );
 
         counter.add(1_000);
         tick(cx);
-        assert_eq!(rate(cx, &meter), TrafficRate { total_bytes: 5_000, bytes_per_sec: 1_000.0 });
+        assert_eq!(
+            rate(cx, &meter),
+            TrafficRate {
+                total_bytes: 5_000,
+                bytes_per_sec: 1_000.0
+            }
+        );
     }
 
     #[gpui_kit::test]

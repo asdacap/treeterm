@@ -90,7 +90,12 @@ impl Insert {
 /// offers none, and in other languages: Monaco's word suggestions are offered there
 /// ([`crate::words::suggestions`]). Where what was typed matches none of the worker's
 /// proposals the list is empty: Monaco asks no other provider then.
-pub fn completions(language: &str, text: &str, offset: usize, trigger: Trigger) -> Option<Vec<Completion>> {
+pub fn completions(
+    language: &str,
+    text: &str,
+    offset: usize,
+    trigger: Trigger,
+) -> Option<Vec<Completion>> {
     match language {
         "css" | "scss" | "less" => css::property_completions(language, text, offset, trigger),
         "html" => html::completions(text, offset, trigger),
@@ -141,7 +146,11 @@ pub struct TextEdit {
 
 /// `text` with `edits` made (in order, none overlapping), and where `selection` goes: its
 /// ends move with the text around them, and an end inside a replaced range stays within it.
-pub fn apply_edits(text: &str, edits: &[TextEdit], selection: Range<usize>) -> (String, Range<usize>) {
+pub fn apply_edits(
+    text: &str,
+    edits: &[TextEdit],
+    selection: Range<usize>,
+) -> (String, Range<usize>) {
     let mut out = String::with_capacity(text.len());
     let mut copied = 0;
     for edit in edits {
@@ -156,7 +165,8 @@ pub fn apply_edits(text: &str, edits: &[TextEdit], selection: Range<usize>) -> (
             if edit.range.end <= at {
                 moved = moved + edit.text.len() - edit.range.len();
             } else if edit.range.start < at {
-                moved = moved - (at - edit.range.start) + (at - edit.range.start).min(edit.text.len());
+                moved =
+                    moved - (at - edit.range.start) + (at - edit.range.start).min(edit.text.len());
             }
         }
         moved
@@ -180,7 +190,12 @@ pub fn formats(language: &str) -> bool {
 
 /// The edits that format `scope` of `text`, a file of Monaco's `language` the editor
 /// indents with `indentation`; none in a language without a formatter.
-pub fn format(language: &str, text: &str, scope: FormatScope, indentation: Indentation) -> Vec<TextEdit> {
+pub fn format(
+    language: &str,
+    text: &str,
+    scope: FormatScope,
+    indentation: Indentation,
+) -> Vec<TextEdit> {
     if !formats(language) {
         return Vec::new();
     }
@@ -189,7 +204,9 @@ pub fn format(language: &str, text: &str, scope: FormatScope, indentation: Inden
         FormatScope::Selection(range) if range.is_empty() => {
             let at = range.start.min(text.len());
             let start = text[..at].rfind(['\n', '\r']).map_or(0, |index| index + 1);
-            let end = text[at..].find(['\n', '\r']).map_or(text.len(), |index| at + index);
+            let end = text[at..]
+                .find(['\n', '\r'])
+                .map_or(text.len(), |index| at + index);
             Some(start..end)
         }
         FormatScope::Selection(range) => Some(range),
@@ -262,18 +279,36 @@ impl Session {
         let Some(typed) = line.chars().next_back() else {
             return (Asked::Typed, Session::Idle);
         };
-        let refined = self == Session::Active { at: offset.saturating_sub(typed.len_utf8()) };
+        let refined = self
+            == Session::Active {
+                at: offset.saturating_sub(typed.len_utf8()),
+            };
         let goes_on = trigger_characters(language).contains(&typed)
             || refined && crate::words::typing_word(line, line.len(), language);
-        let asked = if refined { Asked::Refined } else { Asked::Typed };
-        (asked, if goes_on { Session::Active { at: offset } } else { Session::Idle })
+        let asked = if refined {
+            Asked::Refined
+        } else {
+            Asked::Typed
+        };
+        (
+            asked,
+            if goes_on {
+                Session::Active { at: offset }
+            } else {
+                Session::Idle
+            },
+        )
     }
 
     /// The answer to the request made with the cursor at byte `offset` came back, `shown`
     /// whether it has suggestions to show: none end the session that request carried on, as
     /// Monaco's ends once nothing is left to show. Any other answer leaves the session as it is.
     pub fn answered(self, offset: usize, shown: bool) -> Session {
-        if !shown && self == (Session::Active { at: offset }) { Session::Idle } else { self }
+        if !shown && self == (Session::Active { at: offset }) {
+            Session::Idle
+        } else {
+            self
+        }
     }
 }
 
@@ -306,15 +341,20 @@ pub fn suggest(
         Asked::Refined | Asked::Typed => Trigger::Typing,
     };
     if asked == Asked::Typed && in_comment_or_string() {
-        let typed = text.get(..offset).and_then(|before| before.chars().next_back());
+        let typed = text
+            .get(..offset)
+            .and_then(|before| before.chars().next_back());
         if !typed.is_some_and(|typed| trigger_characters(language).contains(&typed)) {
             return Suggested::Nothing;
         }
-        return completions(language, text, offset, trigger).map_or(Suggested::Nothing, Suggested::Language);
+        return completions(language, text, offset, trigger)
+            .map_or(Suggested::Nothing, Suggested::Language);
     }
     match completions(language, text, offset, trigger) {
         Some(found) => Suggested::Language(found),
-        None => Suggested::Words(crate::words::suggestions(text, others, offset, trigger, language)),
+        None => Suggested::Words(crate::words::suggestions(
+            text, others, offset, trigger, language,
+        )),
     }
 }
 
@@ -328,18 +368,44 @@ fn widen(text: &str, range: Range<usize>) -> Range<usize> {
     let at = range.start;
     let line_start = text[..at].rfind('\n').map_or(0, |index| index + 1);
     let line_end = text[at..].find('\n').map_or(text.len(), |index| at + index);
-    let line_end = if text[..line_end].ends_with('\r') && line_end > at { line_end - 1 } else { line_end };
+    let line_end = if text[..line_end].ends_with('\r') && line_end > at {
+        line_end - 1
+    } else {
+        line_end
+    };
     let last_non_blank = line_start + text[line_start..line_end].trim_end().len();
-    let next = || text[at..line_end].chars().next().map(|next| at..at + next.len_utf8());
+    let next = || {
+        text[at..line_end]
+            .chars()
+            .next()
+            .map(|next| at..at + next.len_utf8())
+    };
     if at >= last_non_blank {
         return next()
-            .or_else(|| text[line_start..at].chars().next_back().map(|previous| at - previous.len_utf8()..at))
+            .or_else(|| {
+                text[line_start..at]
+                    .chars()
+                    .next_back()
+                    .map(|previous| at - previous.len_utf8()..at)
+            })
             .unwrap_or(range);
     }
     let is_word = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
-    let start = text[..at].char_indices().rev().take_while(|(_, c)| is_word(*c)).last().map_or(at, |(index, _)| index);
-    let end = text[at..].char_indices().find(|(_, c)| !is_word(*c)).map_or(text.len(), |(index, _)| at + index);
-    if start < end { start..end } else { next().unwrap_or(range) }
+    let start = text[..at]
+        .char_indices()
+        .rev()
+        .take_while(|(_, c)| is_word(*c))
+        .last()
+        .map_or(at, |(index, _)| index);
+    let end = text[at..]
+        .char_indices()
+        .find(|(_, c)| !is_word(*c))
+        .map_or(text.len(), |(index, _)| at + index);
+    if start < end {
+        start..end
+    } else {
+        next().unwrap_or(range)
+    }
 }
 
 /// The problems Monaco's workers mark in `text`, a file at `path` of Monaco's `language` (as
@@ -357,7 +423,10 @@ pub fn problems(language: &str, path: &str, text: &str) -> Vec<Problem> {
     };
     found
         .into_iter()
-        .map(|problem| Problem { range: widen(text, problem.range), ..problem })
+        .map(|problem| Problem {
+            range: widen(text, problem.range),
+            ..problem
+        })
         .collect()
 }
 
@@ -365,7 +434,10 @@ pub fn problems(language: &str, path: &str, text: &str) -> Vec<Problem> {
 /// 2 MiB), where the code editors find problems and colours.
 #[cfg(test)]
 fn on_background_stack<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
-    let thread = std::thread::Builder::new().stack_size(2 << 20).spawn(work).expect("a thread");
+    let thread = std::thread::Builder::new()
+        .stack_size(2 << 20)
+        .spawn(work)
+        .expect("a thread");
     thread.join().expect("the work to finish")
 }
 
@@ -403,29 +475,50 @@ mod tests {
     #[test]
     fn only_languages_with_a_worker_that_completes_have_completions() {
         let found = completions("css", "a { colo }", 8, Trigger::Typing).expect("properties");
-        assert_eq!((found[0].replace.clone(), found[0].label.as_str()), (4..8, "color"));
+        assert_eq!(
+            (found[0].replace.clone(), found[0].label.as_str()),
+            (4..8, "color")
+        );
         let found = completions("html", "<", 1, Trigger::Typing).expect("elements");
         assert_eq!(found[0].replace, 1..1);
         assert_eq!(completions("rust", "fn colo", 7, Trigger::Typing), None);
         // Where the worker has nothing, none: word suggestions take over.
-        assert_eq!(completions("css", "a { color: r }", 12, Trigger::Typing), None);
+        assert_eq!(
+            completions("css", "a { color: r }", 12, Trigger::Typing),
+            None
+        );
         // Where it has proposals but none matches what was typed, an empty list: no words.
-        assert_eq!(completions("css", "a { qqq }", 7, Trigger::Typing), Some(Vec::new()));
+        assert_eq!(
+            completions("css", "a { qqq }", 7, Trigger::Typing),
+            Some(Vec::new())
+        );
     }
 
     #[test]
     fn edits_are_made_and_the_selection_moves_with_the_text() {
         let edits = [
-            TextEdit { range: 1..1, text: "\n  ".to_owned() },
-            TextEdit { range: 5..8, text: " ".to_owned() },
+            TextEdit {
+                range: 1..1,
+                text: "\n  ".to_owned(),
+            },
+            TextEdit {
+                range: 5..8,
+                text: " ".to_owned(),
+            },
         ];
         let (text, selection) = apply_edits("{\"a\":   1}", &edits, 4..10);
         assert_eq!(text, "{\n  \"a\": 1}");
         // After an edit: moved by what it added or took; inside one: kept within it.
         assert_eq!(selection, 7..11);
         assert_eq!(apply_edits("abc", &[], 1..2), ("abc".to_owned(), 1..2));
-        let spaces = [TextEdit { range: 1..4, text: " ".to_owned() }];
-        assert_eq!(apply_edits("a   b", &spaces, 3..3), ("a b".to_owned(), 2..2));
+        let spaces = [TextEdit {
+            range: 1..4,
+            text: " ".to_owned(),
+        }];
+        assert_eq!(
+            apply_edits("a   b", &spaces, 3..3),
+            ("a b".to_owned(), 2..2)
+        );
     }
 
     #[test]
@@ -435,9 +528,15 @@ mod tests {
         assert_eq!(format("rust", "fn  x", FormatScope::Document, spaces), []);
         let text = "[1,\n[2,3]]";
         let applied = |scope| apply_edits(text, &format("json", text, scope, spaces), 0..0).0;
-        assert_eq!(applied(FormatScope::Document), "[\n    1,\n    [\n        2,\n        3\n    ]\n]");
+        assert_eq!(
+            applied(FormatScope::Document),
+            "[\n    1,\n    [\n        2,\n        3\n    ]\n]"
+        );
         // The cursor on the second line: only its edits, from its indent.
-        assert_eq!(applied(FormatScope::Selection(5..5)), "[1,\n[\n    2,\n    3\n]\n]");
+        assert_eq!(
+            applied(FormatScope::Selection(5..5)),
+            "[1,\n[\n    2,\n    3\n]\n]"
+        );
     }
 
     fn words_of(suggested: Suggested) -> Vec<String> {
@@ -451,9 +550,18 @@ mod tests {
     fn typing_suggests_the_languages_completions_or_else_words_of_every_open_file() {
         let code = || false;
         let others = ["forest".to_owned()];
-        assert_eq!(words_of(suggest("rust", "food fo", &others, 7, Asked::Typed, code)), ["food", "forest"]);
-        assert_eq!(words_of(suggest("rust", "food fo", &others, 7, Asked::Refined, code)), ["food", "forest"]);
-        assert_eq!(words_of(suggest("rust", "food ", &others, 5, Asked::Invoked, code)), ["food", "forest"]);
+        assert_eq!(
+            words_of(suggest("rust", "food fo", &others, 7, Asked::Typed, code)),
+            ["food", "forest"]
+        );
+        assert_eq!(
+            words_of(suggest("rust", "food fo", &others, 7, Asked::Refined, code)),
+            ["food", "forest"]
+        );
+        assert_eq!(
+            words_of(suggest("rust", "food ", &others, 5, Asked::Invoked, code)),
+            ["food", "forest"]
+        );
         match suggest("css", "a { colo }", &others, 8, Asked::Typed, code) {
             Suggested::Language(found) => assert_eq!(found[0].label, "color"),
             other => panic!("properties, not {other:?}"),
@@ -463,18 +571,47 @@ mod tests {
     #[test]
     fn typing_in_a_comment_or_string_suggests_only_where_a_trigger_character_asks_the_worker() {
         let quiet = || true;
-        assert_eq!(suggest("rust", "food // fo", &[], 10, Asked::Typed, quiet), Suggested::Nothing);
+        assert_eq!(
+            suggest("rust", "food // fo", &[], 10, Asked::Typed, quiet),
+            Suggested::Nothing
+        );
         // Once suggestions show, typing there goes on refining them, and asking is not quiet:
         // neither needs to know where the cursor is.
-        let unasked = || panic!("only quick suggestions ask whether the cursor is in a comment or a string");
-        assert_eq!(words_of(suggest("rust", "food // fo", &[], 10, Asked::Refined, unasked)), ["food"]);
-        assert_eq!(words_of(suggest("rust", "food // ", &[], 8, Asked::Invoked, unasked)), ["food"]);
+        let unasked =
+            || panic!("only quick suggestions ask whether the cursor is in a comment or a string");
+        assert_eq!(
+            words_of(suggest(
+                "rust",
+                "food // fo",
+                &[],
+                10,
+                Asked::Refined,
+                unasked
+            )),
+            ["food"]
+        );
+        assert_eq!(
+            words_of(suggest("rust", "food // ", &[], 8, Asked::Invoked, unasked)),
+            ["food"]
+        );
         // `<` asks the HTML worker there; a letter does not.
-        assert!(matches!(suggest("html", "<", &[], 1, Asked::Typed, quiet), Suggested::Language(_)));
-        assert_eq!(suggest("html", "<!-- <a t", &[], 9, Asked::Typed, quiet), Suggested::Nothing);
+        assert!(matches!(
+            suggest("html", "<", &[], 1, Asked::Typed, quiet),
+            Suggested::Language(_)
+        ));
+        assert_eq!(
+            suggest("html", "<!-- <a t", &[], 9, Asked::Typed, quiet),
+            Suggested::Nothing
+        );
         // A trigger character where the worker has nothing: nothing, not words.
-        assert_eq!(suggest("css", "/* a -", &[], 6, Asked::Typed, quiet), Suggested::Nothing);
-        assert_eq!(suggest("rust", "", &[], 0, Asked::Typed, quiet), Suggested::Nothing);
+        assert_eq!(
+            suggest("css", "/* a -", &[], 6, Asked::Typed, quiet),
+            Suggested::Nothing
+        );
+        assert_eq!(
+            suggest("rust", "", &[], 0, Asked::Typed, quiet),
+            Suggested::Nothing
+        );
     }
 
     /// A character typed with the cursor at the end of `line` (which starts the text).
@@ -485,20 +622,38 @@ mod tests {
     #[test]
     fn asking_or_a_trigger_character_starts_a_session_as_it_asks() {
         let idle = Session::Idle;
-        assert_eq!(idle.ask("rust", 8, Request::Invoked), (Asked::Invoked, Session::Active { at: 8 }));
+        assert_eq!(
+            idle.ask("rust", 8, Request::Invoked),
+            (Asked::Invoked, Session::Active { at: 8 })
+        );
         let active = Session::Active { at: 8 };
-        assert_eq!(active.ask("rust", 8, Request::Invoked), (Asked::Invoked, active));
+        assert_eq!(
+            active.ask("rust", 8, Request::Invoked),
+            (Asked::Invoked, active)
+        );
         // A JSON key's quote, HTML's `<`: their workers' trigger characters.
-        assert_eq!(typed(idle, "json", "{\""), (Asked::Typed, Session::Active { at: 2 }));
-        assert_eq!(typed(idle, "html", "<"), (Asked::Typed, Session::Active { at: 1 }));
+        assert_eq!(
+            typed(idle, "json", "{\""),
+            (Asked::Typed, Session::Active { at: 2 })
+        );
+        assert_eq!(
+            typed(idle, "html", "<"),
+            (Asked::Typed, Session::Active { at: 1 })
+        );
         // Another character with none showing: quick suggestions, and no session (in code the
         // next character asks the same again; in a comment or a string, nothing is suggested).
         assert_eq!(typed(idle, "rust", "// f"), (Asked::Typed, Session::Idle));
         assert_eq!(typed(idle, "json", "{\"a"), (Asked::Typed, Session::Idle));
         // Typed elsewhere than the last request: the cursor moved, the session does not go on.
-        assert_eq!(typed(Session::Active { at: 1 }, "rust", "// f"), (Asked::Typed, Session::Idle));
+        assert_eq!(
+            typed(Session::Active { at: 1 }, "rust", "// f"),
+            (Asked::Typed, Session::Idle)
+        );
         // Nothing typed (the Kit never asks so).
-        assert_eq!(typed(Session::Active { at: 0 }, "rust", ""), (Asked::Typed, Session::Idle));
+        assert_eq!(
+            typed(Session::Active { at: 0 }, "rust", ""),
+            (Asked::Typed, Session::Idle)
+        );
     }
 
     #[test]
@@ -506,29 +661,65 @@ mod tests {
         // Ctrl+Space in a comment, then two letters before either answer comes back.
         let (_, session) = Session::Idle.ask("rust", 3, Request::Invoked);
         let (asked, session) = typed(session, "rust", "// f");
-        assert_eq!((asked, session), (Asked::Refined, Session::Active { at: 4 }));
-        assert_eq!(typed(session, "rust", "// fo"), (Asked::Refined, Session::Active { at: 5 }));
+        assert_eq!(
+            (asked, session),
+            (Asked::Refined, Session::Active { at: 4 })
+        );
+        assert_eq!(
+            typed(session, "rust", "// fo"),
+            (Asked::Refined, Session::Active { at: 5 })
+        );
         // A JSON key, after the quote that asked for the keys.
         let (_, session) = typed(Session::Idle, "json", "{\"");
         let (asked, session) = typed(session, "json", "{\"b");
-        assert_eq!((asked, session), (Asked::Refined, Session::Active { at: 3 }));
-        assert_eq!(typed(session, "json", "{\"br"), (Asked::Refined, Session::Active { at: 4 }));
+        assert_eq!(
+            (asked, session),
+            (Asked::Refined, Session::Active { at: 3 })
+        );
+        assert_eq!(
+            typed(session, "json", "{\"br"),
+            (Asked::Refined, Session::Active { at: 4 })
+        );
         // `-` is part of a word in HTML and JSON (their word patterns), not in Rust.
-        assert_eq!(typed(Session::Active { at: 3 }, "html", "<my-"), (Asked::Refined, Session::Active { at: 4 }));
-        assert_eq!(typed(Session::Active { at: 3 }, "json", "{\"a-"), (Asked::Refined, Session::Active { at: 4 }));
-        assert_eq!(typed(Session::Active { at: 4 }, "rust", "// a-"), (Asked::Refined, Session::Idle));
+        assert_eq!(
+            typed(Session::Active { at: 3 }, "html", "<my-"),
+            (Asked::Refined, Session::Active { at: 4 })
+        );
+        assert_eq!(
+            typed(Session::Active { at: 3 }, "json", "{\"a-"),
+            (Asked::Refined, Session::Active { at: 4 })
+        );
+        assert_eq!(
+            typed(Session::Active { at: 4 }, "rust", "// a-"),
+            (Asked::Refined, Session::Idle)
+        );
     }
 
     #[test]
     fn a_character_that_leaves_no_word_ends_the_session_unless_it_asks_the_worker() {
         // A space or a dot after a word: what shows is refined by it once more, and then ends.
-        assert_eq!(typed(Session::Active { at: 5 }, "rust", "// fo "), (Asked::Refined, Session::Idle));
-        assert_eq!(typed(Session::Active { at: 2 }, "rust", "fo."), (Asked::Refined, Session::Idle));
+        assert_eq!(
+            typed(Session::Active { at: 5 }, "rust", "// fo "),
+            (Asked::Refined, Session::Idle)
+        );
+        assert_eq!(
+            typed(Session::Active { at: 2 }, "rust", "fo."),
+            (Asked::Refined, Session::Idle)
+        );
         // A line break: no word on the new line.
-        assert_eq!(typed(Session::Active { at: 2 }, "rust", "fo\n"), (Asked::Refined, Session::Idle));
+        assert_eq!(
+            typed(Session::Active { at: 2 }, "rust", "fo\n"),
+            (Asked::Refined, Session::Idle)
+        );
         // The JSON worker's space, HTML's `/`: it goes on, asking the worker.
-        assert_eq!(typed(Session::Active { at: 5 }, "json", "{\"a\": "), (Asked::Refined, Session::Active { at: 6 }));
-        assert_eq!(typed(Session::Active { at: 1 }, "html", "</"), (Asked::Refined, Session::Active { at: 2 }));
+        assert_eq!(
+            typed(Session::Active { at: 5 }, "json", "{\"a\": "),
+            (Asked::Refined, Session::Active { at: 6 })
+        );
+        assert_eq!(
+            typed(Session::Active { at: 1 }, "html", "</"),
+            (Asked::Refined, Session::Active { at: 2 })
+        );
     }
 
     #[test]

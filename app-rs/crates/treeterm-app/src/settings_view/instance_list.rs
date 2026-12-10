@@ -6,7 +6,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, BorderStyle, Context, Entity, SharedString, Subscription, Window, div, px, rgb, rgba};
+use gpui_kit::{
+    AnyElement, App, BorderStyle, Context, Entity, SharedString, Subscription, Window, div, px,
+    rgb, rgba,
+};
 
 use super::form::{SandboxSupport, new_id};
 use super::instance::{AGENTS, InstanceForm, fit_icon};
@@ -31,7 +34,11 @@ impl<T: InstanceForm> Row<T> {
             .iter()
             .map(|&field| {
                 let text = instance.text(field).to_owned();
-                let state = cx.new(|cx| InputState::new(window, cx).placeholder(T::placeholder(field)).default_value(text));
+                let state = cx.new(|cx| {
+                    InputState::new(window, cx)
+                        .placeholder(T::placeholder(field))
+                        .default_value(text)
+                });
                 (field, state)
             })
             .collect();
@@ -42,7 +49,12 @@ impl<T: InstanceForm> Row<T> {
                 InputEvent::PressEnter { .. } | InputEvent::Focus | InputEvent::Blur => {}
             })
         }));
-        Self { instance, icon, fields, _changes: changes }
+        Self {
+            instance,
+            icon,
+            fields,
+            _changes: changes,
+        }
     }
 
     /// The instance with what is typed now.
@@ -58,27 +70,35 @@ impl<T: InstanceForm> Row<T> {
 
 /// Holds `icon` to Electron's `maxLength={2}`: each edit is cut to fit (`fit_icon`), where the
 /// Kit's `validate` would reject a long paste whole. Re-renders the view on each change.
-fn limit_icon<V: 'static>(icon: &Entity<InputState>, window: &mut Window, cx: &mut Context<V>) -> Subscription {
+fn limit_icon<V: 'static>(
+    icon: &Entity<InputState>,
+    window: &mut Window,
+    cx: &mut Context<V>,
+) -> Subscription {
     let mut accepted = icon.read(cx).value().to_string();
-    cx.subscribe_in(icon, window, move |_, icon, event: &InputEvent, window, cx| match event {
-        InputEvent::Change => {
-            let (value, caret) = {
-                let state = icon.read(cx);
-                (state.value(), state.cursor())
-            };
-            let (fitted, caret) = fit_icon(&accepted, &value, caret);
-            if fitted != value.as_ref() {
-                // `set_value` emits no `Change`, so this handler does not run again.
-                icon.update(cx, |state, cx| {
-                    state.set_value(fitted.clone(), window, cx);
-                    state.set_selected_range(caret..caret, cx);
-                });
+    cx.subscribe_in(
+        icon,
+        window,
+        move |_, icon, event: &InputEvent, window, cx| match event {
+            InputEvent::Change => {
+                let (value, caret) = {
+                    let state = icon.read(cx);
+                    (state.value(), state.cursor())
+                };
+                let (fitted, caret) = fit_icon(&accepted, &value, caret);
+                if fitted != value.as_ref() {
+                    // `set_value` emits no `Change`, so this handler does not run again.
+                    icon.update(cx, |state, cx| {
+                        state.set_value(fitted.clone(), window, cx);
+                        state.set_selected_range(caret..caret, cx);
+                    });
+                }
+                accepted = fitted;
+                cx.notify();
             }
-            accepted = fitted;
-            cx.notify();
-        }
-        InputEvent::PressEnter { .. } | InputEvent::Focus | InputEvent::Blur => {}
-    })
+            InputEvent::PressEnter { .. } | InputEvent::Focus | InputEvent::Blur => {}
+        },
+    )
 }
 
 pub struct InstanceList<T: InstanceForm> {
@@ -87,7 +107,12 @@ pub struct InstanceList<T: InstanceForm> {
 
 impl<T: InstanceForm> InstanceList<T> {
     pub fn new(instances: Vec<T>, window: &mut Window, cx: &mut Context<SettingsView>) -> Self {
-        Self { rows: instances.into_iter().map(|instance| Row::new(instance, window, cx)).collect() }
+        Self {
+            rows: instances
+                .into_iter()
+                .map(|instance| Row::new(instance, window, cx))
+                .collect(),
+        }
     }
 
     /// The instances with what is typed now, in display order.
@@ -96,8 +121,13 @@ impl<T: InstanceForm> InstanceList<T> {
     }
 
     fn add(&mut self, window: &mut Window, cx: &mut Context<SettingsView>) {
-        let now_ms = SystemTime::now().duration_since(UNIX_EPOCH).expect("the clock is after 1970").as_millis();
-        let id = new_id(T::ID_PREFIX, now_ms, |id| self.rows.iter().any(|row| row.instance.id() == id));
+        let now_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("the clock is after 1970")
+            .as_millis();
+        let id = new_id(T::ID_PREFIX, now_ms, |id| {
+            self.rows.iter().any(|row| row.instance.id() == id)
+        });
         self.rows.push(Row::new(T::added(id), window, cx));
     }
 }
@@ -169,24 +199,39 @@ pub fn render<T: InstanceForm>(
             let select = widgets::select_menu(boxed, move |mut menu| {
                 for (agent, label) in AGENTS.iter().copied() {
                     let view = view.clone();
-                    menu = menu.item(ui::menu_item(label).checked(agent == chosen).on_click(move |_, _, cx| {
-                        if let Err(error) = view.update(cx, |view, cx| {
-                            // As above: the row may be gone.
-                            if let Some(picked) = pick(view).rows.get_mut(index).and_then(|row| row.instance.agent_mut()) {
-                                *picked = agent;
-                                cx.notify();
+                    menu = menu.item(ui::menu_item(label).checked(agent == chosen).on_click(
+                        move |_, _, cx| {
+                            if let Err(error) = view.update(cx, |view, cx| {
+                                // As above: the row may be gone.
+                                if let Some(picked) = pick(view)
+                                    .rows
+                                    .get_mut(index)
+                                    .and_then(|row| row.instance.agent_mut())
+                                {
+                                    *picked = agent;
+                                    cx.notify();
+                                }
+                            }) {
+                                tracing::debug!(%error, "settings closed");
                             }
-                        }) {
-                            tracing::debug!(%error, "settings closed");
-                        }
-                    }));
+                        },
+                    ));
                 }
                 menu
             });
             let label = div().flex_shrink_0().text_size(px(ui::BODY)).child("Agent");
-            fields = fields.child(div().flex().items_center().gap(px(8.)).child(label).child(div().w(px(200.)).child(select)));
+            fields = fields.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(label)
+                    .child(div().w(px(200.)).child(select)),
+            );
         }
-        let has_stacked = T::TOGGLES.iter().any(|toggle| !beside_fields(T::toggle_label(*toggle)));
+        let has_stacked = T::TOGGLES
+            .iter()
+            .any(|toggle| !beside_fields(T::toggle_label(*toggle)));
         let delete_id = SharedString::from(format!("{}-{index}-delete", T::ID_PREFIX));
         // `.application-delete`: transparent, a border, #f14c4c 12px text, 4px 8px padding.
         let delete = ui::key_button(delete_id, 4., window, cx)
@@ -220,7 +265,10 @@ pub fn render<T: InstanceForm>(
                 // `.icon-input`: 40px wide, 16px centred text.
                 .child(
                     div().w(px(40.)).flex_shrink_0().child(
-                        Styled::h(ui::text_input(&row.icon, cx), px(36.5)).px(px(12.)).text_size(px(16.)).text_center(),
+                        Styled::h(ui::text_input(&row.icon, cx), px(36.5))
+                            .px(px(12.))
+                            .text_size(px(16.))
+                            .text_center(),
                     ),
                 )
                 .child(fields.when(has_stacked, |fields| fields.child(stacked)))
@@ -279,7 +327,11 @@ mod tests {
 
     fn paste(text: &str, cx: &mut VisualTestContext) {
         cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
-        cx.simulate_keystrokes(if cfg!(target_os = "macos") { "cmd-v" } else { "ctrl-v" });
+        cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+            "cmd-v"
+        } else {
+            "ctrl-v"
+        });
     }
 
     /// The text with `|` at the caret.
@@ -296,7 +348,10 @@ mod tests {
         let (field, cx) = cx.add_window_view(|window, cx| {
             let icon = cx.new(|cx| InputState::new(window, cx).default_value("a"));
             let limit = limit_icon(&icon, window, cx);
-            IconField { icon, _limit: limit }
+            IconField {
+                icon,
+                _limit: limit,
+            }
         });
         let icon = cx.update(|_, cx| field.read(cx).icon.clone());
         cx.update(|window, cx| {

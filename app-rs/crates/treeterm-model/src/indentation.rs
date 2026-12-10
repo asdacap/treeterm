@@ -23,7 +23,10 @@ pub struct Indentation {
 
 impl Indentation {
     /// Monaco's model defaults (`EDITOR_MODEL_DEFAULTS`): 4-space soft tabs.
-    pub const MONACO_DEFAULT: Self = Self { unit: IndentUnit::Spaces, tab_size: 4 };
+    pub const MONACO_DEFAULT: Self = Self {
+        unit: IndentUnit::Spaces,
+        tab_size: 4,
+    };
 }
 
 /// Lines Monaco reads.
@@ -49,7 +52,11 @@ struct Step {
 fn step(a: &str, a_indent: usize, b: &str, b_indent: usize) -> Step {
     let (a_bytes, b_bytes) = (a.as_bytes(), b.as_bytes());
     // The indentation the two lines share.
-    let common = a_bytes[..a_indent].iter().zip(&b_bytes[..b_indent]).take_while(|(x, y)| x == y).count();
+    let common = a_bytes[..a_indent]
+        .iter()
+        .zip(&b_bytes[..b_indent])
+        .take_while(|(x, y)| x == y)
+        .count();
     let count = |rest: &[u8]| {
         let spaces = rest.iter().filter(|&&byte| byte == b' ').count();
         (spaces, rest.len() - spaces)
@@ -71,17 +78,24 @@ fn step(a: &str, a_indent: usize, b: &str, b_indent: usize) -> Step {
             // Past the previous line's indentation the offset is in UTF-16 units.
             && a.encode_utf16().nth(b_spaces - 1) == Some(u16::from(b' '))
             && a.ends_with(',');
-        return Step { spaces, looks_like_alignment };
+        return Step {
+            spaces,
+            looks_like_alignment,
+        };
     }
     if spaces % tabs == 0 {
-        return Step { spaces: spaces / tabs, looks_like_alignment: false };
+        return Step {
+            spaces: spaces / tabs,
+            looks_like_alignment: false,
+        };
     }
     Step::default()
 }
 
 /// Monaco's lines: split at `\r\n`, `\r` or `\n`.
 fn lines(text: &str) -> impl Iterator<Item = &str> {
-    text.split('\n').flat_map(|line| line.strip_suffix('\r').unwrap_or(line).split('\r'))
+    text.split('\n')
+        .flat_map(|line| line.strip_suffix('\r').unwrap_or(line).split('\r'))
 }
 
 /// `guessIndentation`: the indentation `text` uses, or `default` where it does not tell.
@@ -98,7 +112,10 @@ pub fn guess_indentation(text: &str, default: Indentation) -> Indentation {
         let Some(indent) = line.bytes().position(|byte| byte != b'\t' && byte != b' ') else {
             continue;
         };
-        let tabs = line.as_bytes()[..indent].iter().filter(|&&byte| byte == b'\t').count();
+        let tabs = line.as_bytes()[..indent]
+            .iter()
+            .filter(|&&byte| byte == b'\t')
+            .count();
         if tabs > 0 {
             tab_indented += 1;
         } else if indent > 1 {
@@ -114,9 +131,16 @@ pub fn guess_indentation(text: &str, default: Indentation) -> Indentation {
         }
         previous = (line, indent);
     }
-    let spaces = if tab_indented == space_indented { default_spaces } else { tab_indented < space_indented };
+    let spaces = if tab_indented == space_indented {
+        default_spaces
+    } else {
+        tab_indented < space_indented
+    };
     if !spaces {
-        return Indentation { unit: IndentUnit::Tab, tab_size: default.tab_size };
+        return Indentation {
+            unit: IndentUnit::Tab,
+            tab_size: default.tab_size,
+        };
     }
     let mut tab_size = default.tab_size;
     let mut score = 0;
@@ -130,7 +154,10 @@ pub fn guess_indentation(text: &str, default: Indentation) -> Indentation {
     if tab_size == 4 && steps[4] > 0 && steps[2] > 0 && 2 * steps[2] >= steps[4] {
         tab_size = 2;
     }
-    Indentation { unit: IndentUnit::Spaces, tab_size }
+    Indentation {
+        unit: IndentUnit::Spaces,
+        tab_size,
+    }
 }
 
 #[cfg(test)]
@@ -142,21 +169,33 @@ mod tests {
     }
 
     fn spaces(tab_size: usize) -> Indentation {
-        Indentation { unit: IndentUnit::Spaces, tab_size }
+        Indentation {
+            unit: IndentUnit::Spaces,
+            tab_size,
+        }
     }
 
-    const TABS: Indentation = Indentation { unit: IndentUnit::Tab, tab_size: 4 };
+    const TABS: Indentation = Indentation {
+        unit: IndentUnit::Tab,
+        tab_size: 4,
+    };
 
     #[test]
     fn tab_indented_text_indents_with_tabs_drawn_four_wide() {
-        assert_eq!(guess("all: build\n\tcargo build\n\ttouch done\n\nclean:\n\trm -f done\n"), TABS);
+        assert_eq!(
+            guess("all: build\n\tcargo build\n\ttouch done\n\nclean:\n\trm -f done\n"),
+            TABS
+        );
         assert_eq!(guess("func main() {\n\tif x {\n\t\treturn\n\t}\n}\n"), TABS);
     }
 
     #[test]
     fn space_indented_text_indents_by_its_step() {
         assert_eq!(guess("fn f() {\n  if x {\n    y();\n  }\n}\n"), spaces(2));
-        assert_eq!(guess("def f():\n    if x:\n        return 1\n    return 2\n"), spaces(4));
+        assert_eq!(
+            guess("def f():\n    if x:\n        return 1\n    return 2\n"),
+            spaces(4)
+        );
         assert_eq!(guess("a:\n        b\nc:\n        d\n"), spaces(8));
         assert_eq!(guess("a\n   b\n      c\n   d\n"), spaces(3));
     }
@@ -164,9 +203,15 @@ mod tests {
     #[test]
     fn two_wins_over_four_when_half_as_common() {
         // Steps of 4 three times, of 2 twice: 2 >= 3 / 2.
-        assert_eq!(guess("a\n    b\nc\n    d\ne\n    f\n  g\nh\n  i\n"), spaces(2));
+        assert_eq!(
+            guess("a\n    b\nc\n    d\ne\n    f\n  g\nh\n  i\n"),
+            spaces(2)
+        );
         // Steps of 4 five times, of 2 twice: 4 < 5.
-        assert_eq!(guess("a\n    b\nc\n    d\ne\n    f\n  g\nh\n    i\nj\n    k\nl\n  m\n"), spaces(4));
+        assert_eq!(
+            guess("a\n    b\nc\n    d\ne\n    f\n  g\nh\n    i\nj\n    k\nl\n  m\n"),
+            spaces(4)
+        );
     }
 
     #[test]
@@ -176,8 +221,14 @@ mod tests {
         assert_eq!(guess("\n   \n\t\n"), spaces(4));
         // As many tab- as space-indented lines: the default unit, and a guessed width.
         assert_eq!(guess("a\n\tb\nc\n  d\n"), spaces(2));
-        let tabs_default = Indentation { unit: IndentUnit::Tab, tab_size: 8 };
-        assert_eq!(guess_indentation("a\n\tb\nc\n  d\n", tabs_default), tabs_default);
+        let tabs_default = Indentation {
+            unit: IndentUnit::Tab,
+            tab_size: 8,
+        };
+        assert_eq!(
+            guess_indentation("a\n\tb\nc\n  d\n", tabs_default),
+            tabs_default
+        );
         // One space is not an indent.
         assert_eq!(guess("a\n b\nc\n d\n\te\n"), TABS);
     }

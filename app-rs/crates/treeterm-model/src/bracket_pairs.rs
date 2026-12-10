@@ -29,7 +29,11 @@ pub enum Depth {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Syntax {
     /// `//` and `/* */`; `"`, `'` and (with `backtick`) template strings with `${}`.
-    CLike { line_comments: bool, backtick: bool, rust_chars: bool },
+    CLike {
+        line_comments: bool,
+        backtick: bool,
+        rust_chars: bool,
+    },
     /// `#` comments; `"`/`'` strings, tripled for Python.
     Hash,
     /// `--` comments; `"`/`'` strings (Lua, SQL).
@@ -38,13 +42,25 @@ enum Syntax {
 
 /// The scanning syntax for a Monaco language id, or `None` for one without bracket pairs.
 fn syntax_of(language: &str) -> Option<Syntax> {
-    let c_like = |backtick| Syntax::CLike { line_comments: true, backtick, rust_chars: false };
+    let c_like = |backtick| Syntax::CLike {
+        line_comments: true,
+        backtick,
+        rust_chars: false,
+    };
     Some(match language {
         "typescript" | "javascript" | "go" => c_like(true),
-        "rust" => Syntax::CLike { line_comments: true, backtick: false, rust_chars: true },
-        "json" | "java" | "kotlin" | "swift" | "c" | "cpp" | "csharp" | "php" | "scala" | "scss" | "less"
-        | "graphql" | "dockerfile" => c_like(false),
-        "css" => Syntax::CLike { line_comments: false, backtick: false, rust_chars: false },
+        "rust" => Syntax::CLike {
+            line_comments: true,
+            backtick: false,
+            rust_chars: true,
+        },
+        "json" | "java" | "kotlin" | "swift" | "c" | "cpp" | "csharp" | "php" | "scala"
+        | "scss" | "less" | "graphql" | "dockerfile" => c_like(false),
+        "css" => Syntax::CLike {
+            line_comments: false,
+            backtick: false,
+            rust_chars: false,
+        },
         "python" | "shell" | "ruby" | "yaml" | "toml" | "r" => Syntax::Hash,
         "lua" | "sql" => Syntax::DoubleDash,
         _ => return None,
@@ -56,7 +72,14 @@ pub fn bracket_pairs(text: &str, language: &str) -> Vec<Bracket> {
     let Some(syntax) = syntax_of(language) else {
         return Vec::new();
     };
-    Scanner { bytes: text.as_bytes(), at: 0, syntax, out: Vec::new(), open: Vec::new() }.run()
+    Scanner {
+        bytes: text.as_bytes(),
+        at: 0,
+        syntax,
+        out: Vec::new(),
+        open: Vec::new(),
+    }
+    .run()
 }
 
 /// What an open `{` belongs to: code, or a template string's `${`.
@@ -96,7 +119,10 @@ impl Scanner<'_> {
     }
 
     fn push(&mut self, depth: Depth) {
-        self.out.push(Bracket { range: self.at..self.at + 1, depth });
+        self.out.push(Bracket {
+            range: self.at..self.at + 1,
+            depth,
+        });
     }
 
     fn skip_line(&mut self) {
@@ -155,7 +181,13 @@ impl Scanner<'_> {
     fn step(&mut self) {
         let byte = self.bytes[self.at];
         match (self.syntax, byte) {
-            (Syntax::CLike { line_comments: true, .. }, b'/') if self.peek(1) == Some(b'/') => return self.skip_line(),
+            (
+                Syntax::CLike {
+                    line_comments: true,
+                    ..
+                },
+                b'/',
+            ) if self.peek(1) == Some(b'/') => return self.skip_line(),
             (Syntax::CLike { .. }, b'/') if self.peek(1) == Some(b'*') => {
                 self.at += 2;
                 return self.skip_until(b"*/");
@@ -164,7 +196,12 @@ impl Scanner<'_> {
                 self.at += 1;
                 return self.skip_template();
             }
-            (Syntax::CLike { rust_chars: true, .. }, b'\'') => return self.skip_rust_quote(),
+            (
+                Syntax::CLike {
+                    rust_chars: true, ..
+                },
+                b'\'',
+            ) => return self.skip_rust_quote(),
             (Syntax::CLike { .. }, b'"' | b'\'') => return self.skip_string(byte, false),
             (Syntax::Hash, b'#') => return self.skip_line(),
             (Syntax::Hash, b'"' | b'\'') => {
@@ -204,7 +241,9 @@ impl Scanner<'_> {
                         self.at += 1;
                         return self.skip_template();
                     }
-                    Some(Open::Bracket(_) | Open::Interpolation) | None => self.push(Depth::Unexpected),
+                    Some(Open::Bracket(_) | Open::Interpolation) | None => {
+                        self.push(Depth::Unexpected)
+                    }
                 }
             }
             _ => {}
@@ -215,7 +254,11 @@ impl Scanner<'_> {
     /// Rust: `'x'` / `'\n'` is a char; `'a` (a lifetime or label) is not a quote.
     fn skip_rust_quote(&mut self) {
         let char_end = match (self.peek(1), self.peek(2)) {
-            (Some(b'\\'), _) => self.bytes[self.at + 2..].iter().take(10).position(|&b| b == b'\'').map(|end| end + 3),
+            (Some(b'\\'), _) => self.bytes[self.at + 2..]
+                .iter()
+                .take(10)
+                .position(|&b| b == b'\'')
+                .map(|end| end + 3),
             (Some(_), _) => {
                 // One (possibly multi-byte) character, then the closing quote.
                 let rest = &self.bytes[self.at + 1..];
@@ -253,22 +296,49 @@ mod tests {
     fn brackets_nest_with_one_depth_for_every_kind() {
         assert_eq!(
             depths("f(a[1], { b: (2) })", "typescript"),
-            vec![('(', Some(0)), ('[', Some(1)), (']', Some(1)), ('{', Some(1)), ('(', Some(2)), (')', Some(2)), ('}', Some(1)), (')', Some(0))]
+            vec![
+                ('(', Some(0)),
+                ('[', Some(1)),
+                (']', Some(1)),
+                ('{', Some(1)),
+                ('(', Some(2)),
+                (')', Some(2)),
+                ('}', Some(1)),
+                (')', Some(0))
+            ]
         );
     }
 
     #[test]
     fn strings_and_comments_hide_their_brackets() {
-        assert_eq!(depths("a(\"(\", '[') // )\n/* { */ }", "javascript"), vec![('(', Some(0)), (')', Some(0)), ('}', None)]);
-        assert_eq!(depths("x = '(' # (\ny = \"\"\"\n[\n\"\"\" + [1]", "python"), vec![('[', Some(0)), (']', Some(0))]);
-        assert_eq!(depths("select ('(') -- )", "sql"), vec![('(', Some(0)), (')', Some(0))]);
+        assert_eq!(
+            depths("a(\"(\", '[') // )\n/* { */ }", "javascript"),
+            vec![('(', Some(0)), (')', Some(0)), ('}', None)]
+        );
+        assert_eq!(
+            depths("x = '(' # (\ny = \"\"\"\n[\n\"\"\" + [1]", "python"),
+            vec![('[', Some(0)), (']', Some(0))]
+        );
+        assert_eq!(
+            depths("select ('(') -- )", "sql"),
+            vec![('(', Some(0)), (')', Some(0))]
+        );
     }
 
     #[test]
     fn template_interpolations_are_code() {
         assert_eq!(
             depths("f(`a ${g(1)} (b) ${x}`)", "typescript"),
-            vec![('(', Some(0)), ('{', Some(1)), ('(', Some(2)), (')', Some(2)), ('}', Some(1)), ('{', Some(1)), ('}', Some(1)), (')', Some(0))]
+            vec![
+                ('(', Some(0)),
+                ('{', Some(1)),
+                ('(', Some(2)),
+                (')', Some(2)),
+                ('}', Some(1)),
+                ('{', Some(1)),
+                ('}', Some(1)),
+                (')', Some(0))
+            ]
         );
     }
 
@@ -276,9 +346,17 @@ mod tests {
     fn rust_lifetimes_are_not_quotes() {
         assert_eq!(
             depths("fn f<'a>(x: &'a str) -> char { '(' }", "rust"),
-            vec![('(', Some(0)), (')', Some(0)), ('{', Some(0)), ('}', Some(0))]
+            vec![
+                ('(', Some(0)),
+                (')', Some(0)),
+                ('{', Some(0)),
+                ('}', Some(0))
+            ]
         );
-        assert_eq!(depths("['\\'', 'é']", "rust"), vec![('[', Some(0)), (']', Some(0))]);
+        assert_eq!(
+            depths("['\\'', 'é']", "rust"),
+            vec![('[', Some(0)), (']', Some(0))]
+        );
     }
 
     #[test]

@@ -43,10 +43,15 @@ pub fn build_tree(files: &[(&str, FileChangeStats)]) -> Vec<TreeNode> {
         let mut level = &mut root;
         for (depth, part) in parts.iter().enumerate() {
             if depth == parts.len() - 1 {
-                level.push(TreeNode::File { name: (*part).to_owned(), index });
+                level.push(TreeNode::File {
+                    name: (*part).to_owned(),
+                    index,
+                });
                 break;
             }
-            let at = level.iter().position(|node| matches!(node, TreeNode::Dir { name, .. } if name == part));
+            let at = level
+                .iter()
+                .position(|node| matches!(node, TreeNode::Dir { name, .. } if name == part));
             let at = match at {
                 Some(at) => at,
                 None => {
@@ -77,15 +82,39 @@ pub fn build_tree(files: &[(&str, FileChangeStats)]) -> Vec<TreeNode> {
 /// `src/` holding only `renderer/` becomes `src/renderer`.
 fn collapse(node: TreeNode) -> TreeNode {
     match node {
-        TreeNode::Dir { name, path, children, additions, deletions } => {
+        TreeNode::Dir {
+            name,
+            path,
+            children,
+            additions,
+            deletions,
+        } => {
             let mut children: Vec<TreeNode> = children.into_iter().map(collapse).collect();
             if children.len() == 1 && matches!(children[0], TreeNode::Dir { .. }) {
-                let Some(TreeNode::Dir { name: child, path, children, .. }) = children.pop() else {
+                let Some(TreeNode::Dir {
+                    name: child,
+                    path,
+                    children,
+                    ..
+                }) = children.pop()
+                else {
                     unreachable!("checked above")
                 };
-                return TreeNode::Dir { name: format!("{name}/{child}"), path, children, additions, deletions };
+                return TreeNode::Dir {
+                    name: format!("{name}/{child}"),
+                    path,
+                    children,
+                    additions,
+                    deletions,
+                };
             }
-            TreeNode::Dir { name, path, children, additions, deletions }
+            TreeNode::Dir {
+                name,
+                path,
+                children,
+                additions,
+                deletions,
+            }
         }
         file @ TreeNode::File { .. } => file,
     }
@@ -109,10 +138,18 @@ fn sort(nodes: &mut [TreeNode]) {
 fn count(node: &mut TreeNode, files: &[(&str, FileChangeStats)]) -> (u64, u64) {
     match node {
         TreeNode::File { index, .. } => match files[*index].1 {
-            FileChangeStats::Text { additions, deletions } => (additions, deletions),
+            FileChangeStats::Text {
+                additions,
+                deletions,
+            } => (additions, deletions),
             FileChangeStats::Binary { .. } | FileChangeStats::Unknown => (0, 0),
         },
-        TreeNode::Dir { children, additions, deletions, .. } => {
+        TreeNode::Dir {
+            children,
+            additions,
+            deletions,
+            ..
+        } => {
             let (mut added, mut deleted) = (0, 0);
             for child in children {
                 let (a, d) = count(child, files);
@@ -171,7 +208,10 @@ pub struct DirFolds<K> {
 
 impl<K> Default for DirFolds<K> {
     fn default() -> Self {
-        Self { open: HashMap::new(), shown: HashSet::new() }
+        Self {
+            open: HashMap::new(),
+            shown: HashSet::new(),
+        }
     }
 }
 
@@ -218,7 +258,12 @@ impl<K: Copy + Eq + Hash> DirFolds<K> {
 /// containing `query`, case-insensitively.
 pub fn file_matches(path: &str, dir: Option<&str>, query: &str) -> bool {
     let in_dir = match dir {
-        Some(dir) => path == dir || path.strip_prefix(dir).is_some_and(|rest| rest.starts_with('/')),
+        Some(dir) => {
+            path == dir
+                || path
+                    .strip_prefix(dir)
+                    .is_some_and(|rest| rest.starts_with('/'))
+        }
         None => true,
     };
     let needle = query.trim().to_lowercase();
@@ -246,7 +291,8 @@ pub fn changed_lines(patch: &str) -> std::collections::HashMap<String, ChangedLi
             Some(_) | None => runs.push(line..=line),
         }
     }
-    let mut files: std::collections::HashMap<String, ChangedLines> = std::collections::HashMap::new();
+    let mut files: std::collections::HashMap<String, ChangedLines> =
+        std::collections::HashMap::new();
     let (mut old_path, mut path): (Option<String>, Option<String>) = (None, None);
     let (mut old, mut new, mut in_hunk) = (0u32, 0u32, false);
     for line in patch.lines() {
@@ -255,12 +301,26 @@ pub fn changed_lines(patch: &str) -> std::collections::HashMap<String, ChangedLi
         } else if !in_hunk && let Some(rest) = line.strip_prefix("--- ") {
             old_path = rest.strip_prefix("a/").map(str::to_owned);
         } else if !in_hunk && let Some(rest) = line.strip_prefix("+++ ") {
-            path = rest.strip_prefix("b/").map(str::to_owned).or_else(|| old_path.clone());
+            path = rest
+                .strip_prefix("b/")
+                .map(str::to_owned)
+                .or_else(|| old_path.clone());
         } else if let Some(rest) = line.strip_prefix("@@ -") {
             // `@@ -a[,b] +c[,d] @@`
             let mut parts = rest.split(' ');
-            let start = |part: Option<&str>| part.and_then(|p| p.trim_start_matches('+').split(',').next()?.parse::<u32>().ok());
-            (old, new) = (start(parts.next()).unwrap_or(0), start(parts.next()).unwrap_or(0));
+            let start = |part: Option<&str>| {
+                part.and_then(|p| {
+                    p.trim_start_matches('+')
+                        .split(',')
+                        .next()?
+                        .parse::<u32>()
+                        .ok()
+                })
+            };
+            (old, new) = (
+                start(parts.next()).unwrap_or(0),
+                start(parts.next()).unwrap_or(0),
+            );
             in_hunk = path.is_some();
         } else if in_hunk && let Some(file) = path.as_ref() {
             let entry = files.entry(file.clone()).or_default();
@@ -297,12 +357,26 @@ mod tests {
         let lines = changed_lines(patch);
         assert_eq!(lines["a.txt"].deleted, vec![2..=3, 11..=11]);
         assert_eq!(lines["a.txt"].added, vec![2..=4, 12..=12]);
-        assert_eq!((lines["a.txt"].original_lines, lines["a.txt"].modified_lines), (11, 12));
-        assert_eq!(lines["gone.txt"], ChangedLines { deleted: std::iter::once(1..=2).collect(), added: vec![], original_lines: 2, modified_lines: 0 });
+        assert_eq!(
+            (lines["a.txt"].original_lines, lines["a.txt"].modified_lines),
+            (11, 12)
+        );
+        assert_eq!(
+            lines["gone.txt"],
+            ChangedLines {
+                deleted: std::iter::once(1..=2).collect(),
+                added: vec![],
+                original_lines: 2,
+                modified_lines: 0
+            }
+        );
     }
 
     fn text(additions: u64, deletions: u64) -> FileChangeStats {
-        FileChangeStats::Text { additions, deletions }
+        FileChangeStats::Text {
+            additions,
+            deletions,
+        }
     }
 
     fn names(nodes: &[TreeNode]) -> Vec<String> {
@@ -320,12 +394,29 @@ mod tests {
         ];
         let tree = build_tree(&files);
         assert_eq!(names(&tree), ["docs", "src/renderer", "z.txt"]);
-        let TreeNode::Dir { path, children, additions, deletions, .. } = &tree[1] else { panic!() };
+        let TreeNode::Dir {
+            path,
+            children,
+            additions,
+            deletions,
+            ..
+        } = &tree[1]
+        else {
+            panic!()
+        };
         assert_eq!(path, "src/renderer");
         assert_eq!(names(children), ["A.ts", "b.ts"]);
         assert_eq!((*additions, *deletions), (5, 1));
         // `docs` has a file beside `y`, so it does not collapse; binary files count nothing.
-        let TreeNode::Dir { children, additions, deletions, .. } = &tree[0] else { panic!() };
+        let TreeNode::Dir {
+            children,
+            additions,
+            deletions,
+            ..
+        } = &tree[0]
+        else {
+            panic!()
+        };
         assert_eq!(names(children), ["y", "x.md"]);
         assert_eq!((*additions, *deletions), (0, 5));
         assert_eq!(tree_order(&tree), [4, 3, 2, 1, 0]);
@@ -335,16 +426,34 @@ mod tests {
     fn names_sort_as_locale_compare_does() {
         // ICU collation: an accented letter sorts beside its base letter, not after `z` as
         // its code point would (in every locale Electron ships).
-        let tree = build_tree(&[("zed.rs", text(1, 0)), ("éa.rs", text(1, 0)), ("fa.rs", text(1, 0))]);
+        let tree = build_tree(&[
+            ("zed.rs", text(1, 0)),
+            ("éa.rs", text(1, 0)),
+            ("fa.rs", text(1, 0)),
+        ]);
         assert_eq!(names(&tree), ["éa.rs", "fa.rs", "zed.rs"]);
     }
 
     #[test]
     fn a_top_level_chain_collapses_to_its_deepest_directory() {
         let tree = build_tree(&[("a/b/c/d.rs", text(1, 1))]);
-        let TreeNode::Dir { name, path, children, .. } = &tree[0] else { panic!() };
+        let TreeNode::Dir {
+            name,
+            path,
+            children,
+            ..
+        } = &tree[0]
+        else {
+            panic!()
+        };
         assert_eq!((name.as_str(), path.as_str()), ("a/b/c", "a/b/c"));
-        assert_eq!(children, &[TreeNode::File { name: "d.rs".into(), index: 0 }]);
+        assert_eq!(
+            children,
+            &[TreeNode::File {
+                name: "d.rs".into(),
+                index: 0
+            }]
+        );
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -355,10 +464,17 @@ mod tests {
 
     #[test]
     fn a_tree_shown_first_opens_every_directory_nested_and_collapsed() {
-        let tree = build_tree(&[("a/b/c/d.rs", text(1, 0)), ("src/x/y.rs", text(1, 0)), ("src/z.rs", text(1, 0))]);
+        let tree = build_tree(&[
+            ("a/b/c/d.rs", text(1, 0)),
+            ("src/x/y.rs", text(1, 0)),
+            ("src/z.rs", text(1, 0)),
+        ]);
         let mut folds = DirFolds::default();
         folds.show(Tree::Staged, &tree);
-        assert_eq!(dir_paths(&tree), HashSet::from(["a/b/c".to_owned(), "src".to_owned(), "src/x".to_owned()]));
+        assert_eq!(
+            dir_paths(&tree),
+            HashSet::from(["a/b/c".to_owned(), "src".to_owned(), "src/x".to_owned()])
+        );
         for dir in ["a/b/c", "src", "src/x"] {
             assert!(folds.is_open(Tree::Staged, dir), "{dir}");
         }
@@ -388,7 +504,10 @@ mod tests {
         folds.end_frame();
         folds.toggle(Tree::Staged, "src");
         // A refresh brings `lib` and keeps the tree mounted: `src` stays folded, `lib` starts so.
-        folds.show(Tree::Staged, &build_tree(&[("src/a.rs", text(1, 0)), ("lib/b.rs", text(1, 0))]));
+        folds.show(
+            Tree::Staged,
+            &build_tree(&[("src/a.rs", text(1, 0)), ("lib/b.rs", text(1, 0))]),
+        );
         folds.end_frame();
         assert!(!folds.is_open(Tree::Staged, "src"));
         assert!(!folds.is_open(Tree::Staged, "lib"));
@@ -440,7 +559,10 @@ mod tests {
         let grown = build_tree(&[("src/a.rs", text(1, 0)), ("lib/b.rs", text(1, 0))]);
         for kind in [Tree::Staged, Tree::Unstaged] {
             folds.show(kind, &grown);
-            assert!(folds.is_open(kind, "src") && folds.is_open(kind, "lib"), "{kind:?}");
+            assert!(
+                folds.is_open(kind, "src") && folds.is_open(kind, "lib"),
+                "{kind:?}"
+            );
         }
     }
 

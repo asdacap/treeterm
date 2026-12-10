@@ -163,9 +163,15 @@ fn bind_keys(mac: bool, terminal: KeyOptions, cx: &mut App) {
 /// sends those to a focused web view itself; Undo and Redo go there through [`route_edit`].
 fn edit_menu(mac: bool) -> Menu {
     let (undo, redo) = if mac {
-        (MenuItem::action("Undo", Undo), MenuItem::action("Redo", Redo))
+        (
+            MenuItem::action("Undo", Undo),
+            MenuItem::action("Redo", Redo),
+        )
     } else {
-        (MenuItem::action("Undo", input::Undo), MenuItem::action("Redo", input::Redo))
+        (
+            MenuItem::action("Undo", input::Undo),
+            MenuItem::action("Redo", input::Redo),
+        )
     };
     let mut items = vec![
         undo,
@@ -176,13 +182,20 @@ fn edit_menu(mac: bool) -> Menu {
         MenuItem::os_action("Paste", input::Paste, OsAction::Paste),
     ];
     if mac {
-        items.push(MenuItem::action("Paste and Match Style", PasteAndMatchStyle));
+        items.push(MenuItem::action(
+            "Paste and Match Style",
+            PasteAndMatchStyle,
+        ));
         items.push(MenuItem::action("Delete", DeleteSelection));
     } else {
         items.push(MenuItem::action("Delete", DeleteSelection));
         items.push(MenuItem::separator());
     }
-    items.push(MenuItem::os_action("Select All", input::SelectAll, OsAction::SelectAll));
+    items.push(MenuItem::os_action(
+        "Select All",
+        input::SelectAll,
+        OsAction::SelectAll,
+    ));
     Menu::new("Edit").items(items)
 }
 
@@ -311,18 +324,36 @@ fn zoom_window(window: AnyWindowHandle, cx: &mut App) {
 /// the selected text, as Chromium's does: with nothing selected it leaves the text as it is.
 /// Global listeners keep all four enabled, as Electron's are.
 fn route_edit(window: AnyWindowHandle, page: FocusedPage, cx: &mut App) {
-    fn to_focus(window: AnyWindowHandle, page: &FocusedPage, command: EditCommand, action: impl Action, cx: &mut App) {
+    fn to_focus(
+        window: AnyWindowHandle,
+        page: &FocusedPage,
+        command: EditCommand,
+        action: impl Action,
+        cx: &mut App,
+    ) {
         if !page(command) {
-            in_window(window, cx, move |window, cx| window.dispatch_action(action.boxed_clone(), cx));
+            in_window(window, cx, move |window, cx| {
+                window.dispatch_action(action.boxed_clone(), cx)
+            });
         }
     }
     let on_undo = page.clone();
-    cx.on_action(move |_: &Undo, cx| to_focus(window, &on_undo, EditCommand::Undo, input::Undo, cx));
+    cx.on_action(move |_: &Undo, cx| {
+        to_focus(window, &on_undo, EditCommand::Undo, input::Undo, cx)
+    });
     let on_redo = page.clone();
-    cx.on_action(move |_: &Redo, cx| to_focus(window, &on_redo, EditCommand::Redo, input::Redo, cx));
+    cx.on_action(move |_: &Redo, cx| {
+        to_focus(window, &on_redo, EditCommand::Redo, input::Redo, cx)
+    });
     let on_paste = page.clone();
     cx.on_action(move |_: &PasteAndMatchStyle, cx| {
-        to_focus(window, &on_paste, EditCommand::PasteAsPlainText, input::Paste, cx);
+        to_focus(
+            window,
+            &on_paste,
+            EditCommand::PasteAsPlainText,
+            input::Paste,
+            cx,
+        );
     });
     cx.on_action(move |_: &DeleteSelection, cx| {
         if page(EditCommand::Delete) {
@@ -347,10 +378,16 @@ fn route_edit(window: AnyWindowHandle, page: FocusedPage, cx: &mut App) {
 
 /// Run `act` on `window` once GPUI, which holds the window while it dispatches an action to
 /// it, lets go. Once the window has closed nothing has focus to act on.
-fn in_window(window: AnyWindowHandle, cx: &mut App, act: impl FnOnce(&mut Window, &mut App) + 'static) {
-    cx.defer(move |cx| match window.update(cx, |_, window, cx| act(window, cx)) {
-        Ok(()) | Err(_) => {}
-    });
+fn in_window(
+    window: AnyWindowHandle,
+    cx: &mut App,
+    act: impl FnOnce(&mut Window, &mut App) + 'static,
+) {
+    cx.defer(
+        move |cx| match window.update(cx, |_, window, cx| act(window, cx)) {
+            Ok(()) | Err(_) => {}
+        },
+    );
 }
 
 /// Whether the focused input, text area or editor has text selected. GPUI Kit records which
@@ -400,18 +437,53 @@ pub fn in_window_bar(bar: &Entity<AppMenuBar>, window: &Window, cx: &App) -> Any
 /// The commands that act on the window, sent to its view (Electron's
 /// `BrowserWindow.getFocusedWindow()`). Once the window has closed only Quit, and Exit and
 /// Kill Daemon on `store`'s local daemon, do anything (with no window, nothing asks first).
-pub fn route_to_window(window: AnyWindowHandle, view: WeakEntity<AppView>, store: Entity<AppStore>, cx: &mut App) {
+pub fn route_to_window(
+    window: AnyWindowHandle,
+    view: WeakEntity<AppView>,
+    store: Entity<AppStore>,
+    cx: &mut App,
+) {
     zoom_window(window, cx);
     route::<Quit, _>(window, view.clone(), AppView::quit, |cx| cx.quit(), cx);
     let kill = CloseAnyway::KillDaemonAndQuit(store);
-    route::<QuitAndKillDaemon, _>(window, view.clone(), AppView::quit_and_kill_daemon, move |cx| kill.run(cx), cx);
+    route::<QuitAndKillDaemon, _>(
+        window,
+        view.clone(),
+        AppView::quit_and_kill_daemon,
+        move |cx| kill.run(cx),
+        cx,
+    );
     route::<CloseWindow, _>(window, view.clone(), AppView::close_window, |_| {}, cx);
     route::<OpenSettings, _>(window, view.clone(), AppView::open_settings, |_| {}, cx);
-    route::<ActiveProcesses, _>(window, view.clone(), AppView::open_active_processes, |_| {}, cx);
+    route::<ActiveProcesses, _>(
+        window,
+        view.clone(),
+        AppView::open_active_processes,
+        |_| {},
+        cx,
+    );
     route::<ResetInput, _>(window, view.clone(), AppView::reset_input, |_| {}, cx);
-    route::<Minimize, _>(window, view.clone(), |_, window, _| window.minimize_window(), |_| {}, cx);
-    route::<ZoomWindow, _>(window, view.clone(), |_, window, _| window.zoom_window(), |_| {}, cx);
-    route::<ToggleFullScreen, _>(window, view, |_, window, _| window.toggle_fullscreen(), |_| {}, cx);
+    route::<Minimize, _>(
+        window,
+        view.clone(),
+        |_, window, _| window.minimize_window(),
+        |_| {},
+        cx,
+    );
+    route::<ZoomWindow, _>(
+        window,
+        view.clone(),
+        |_, window, _| window.zoom_window(),
+        |_| {},
+        cx,
+    );
+    route::<ToggleFullScreen, _>(
+        window,
+        view,
+        |_, window, _| window.toggle_fullscreen(),
+        |_| {},
+        cx,
+    );
     route_edit(window, focused_page(), cx);
 }
 
@@ -425,7 +497,13 @@ pub fn route_page_keys(page: FocusedPage, cx: &mut App) {
     cx.intercept_keystrokes(move |event, _, cx| {
         let keystroke = &event.keystroke;
         let m = keystroke.modifiers;
-        let command = match (keystroke.key.as_str(), m.platform, m.control, m.alt, m.shift) {
+        let command = match (
+            keystroke.key.as_str(),
+            m.platform,
+            m.control,
+            m.alt,
+            m.shift,
+        ) {
             ("z", true, false, false, false) => EditCommand::Undo,
             ("z", true, false, false, true) => EditCommand::Redo,
             ("x", true, false, false, false) => EditCommand::Cut,
@@ -456,7 +534,9 @@ fn route<A: Action, V: 'static>(
         let (view, run, no_window) = (view.clone(), run.clone(), no_window.clone());
         // GPUI holds the window while it dispatches an action to it: act once it lets go.
         cx.defer(move |cx| {
-            let ran = window.update(cx, |_, window, cx| view.update(cx, |view, cx| run(view, window, cx)));
+            let ran = window.update(cx, |_, window, cx| {
+                view.update(cx, |view, cx| run(view, window, cx))
+            });
             match ran {
                 Ok(Ok(())) => {}
                 Ok(Err(_)) | Err(_) => no_window(cx),
@@ -468,8 +548,8 @@ fn route<A: Action, V: 'static>(
 #[cfg(test)]
 mod tests {
     use gpui_kit::{
-        IntoElement, OperatingSystem, OwnedMenu, OwnedMenuItem, Render,
-        TestAppContext, VisualTestContext, WindowOptions, div,
+        IntoElement, OperatingSystem, OwnedMenu, OwnedMenuItem, Render, TestAppContext,
+        VisualTestContext, WindowOptions, div,
     };
     use treeterm_model::zoom::Zoom;
 
@@ -491,11 +571,18 @@ mod tests {
     }
 
     fn described(mac: bool) -> Vec<(String, Vec<String>)> {
-        menus(mac).into_iter().map(Menu::owned).map(|menu| describe(&menu)).collect()
+        menus(mac)
+            .into_iter()
+            .map(Menu::owned)
+            .map(|menu| describe(&menu))
+            .collect()
     }
 
     fn menu(name: &str, items: &[&str]) -> (String, Vec<String>) {
-        (name.to_owned(), items.iter().map(|item| (*item).to_owned()).collect())
+        (
+            name.to_owned(),
+            items.iter().map(|item| (*item).to_owned()).collect(),
+        )
     }
 
     const MAC_EDIT: [&str; 9] = [
@@ -552,7 +639,11 @@ mod tests {
             ),
             menu(
                 "File",
-                &["Close Window = treeterm::CloseWindow", "-", "Exit and Kill Daemon = treeterm::QuitAndKillDaemon"],
+                &[
+                    "Close Window = treeterm::CloseWindow",
+                    "-",
+                    "Exit and Kill Daemon = treeterm::QuitAndKillDaemon",
+                ],
             ),
             menu("Edit", &MAC_EDIT),
             menu("View", &VIEW),
@@ -602,11 +693,16 @@ mod tests {
     }
 
     fn shortcuts(mac: bool) -> Vec<(String, String)> {
-        let os = if mac { OperatingSystem::Mac } else { OperatingSystem::Linux };
+        let os = if mac {
+            OperatingSystem::Mac
+        } else {
+            OperatingSystem::Linux
+        };
         key_bindings(mac)
             .iter()
             .map(|binding| {
-                let keys: Vec<String> = binding.keystrokes().iter().map(|k| k.unparse(os)).collect();
+                let keys: Vec<String> =
+                    binding.keystrokes().iter().map(|k| k.unparse(os)).collect();
                 (keys.join(" "), binding.action().name().to_owned())
             })
             .collect()
@@ -615,7 +711,9 @@ mod tests {
     #[test]
     fn shortcuts_are_electrons_accelerators() {
         let pairs = |list: &[(&str, &str)]| -> Vec<(String, String)> {
-            list.iter().map(|(k, a)| ((*k).to_owned(), (*a).to_owned())).collect()
+            list.iter()
+                .map(|(k, a)| ((*k).to_owned(), (*a).to_owned()))
+                .collect()
         };
         assert_eq!(
             shortcuts(true),
@@ -654,7 +752,10 @@ mod tests {
             ])
         );
         let keys: Vec<String> = shortcuts(false).into_iter().map(|(keys, _)| keys).collect();
-        assert_eq!(keys, ACCELERATORS, "ACCELERATORS lists every shortcut off macOS");
+        assert_eq!(
+            keys, ACCELERATORS,
+            "ACCELERATORS lists every shortcut off macOS"
+        );
     }
 
     /// Counts the commands it receives.
@@ -673,8 +774,10 @@ mod tests {
         cx.update(|cx| {
             gpui_kit::init(cx);
             cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
-            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Probe::default()))
-                .expect("open a window")
+            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+                cx.new(|_| Probe::default())
+            })
+            .expect("open a window")
         })
     }
 
@@ -682,7 +785,15 @@ mod tests {
     fn a_window_command_reaches_the_view_while_a_dialog_has_focus(cx: &mut TestAppContext) {
         let (window, probe) = probe_window(cx);
         let target = probe.downgrade();
-        cx.update(|cx| route::<Quit, _>(window, target, |probe, _, _| probe.quits += 1, |_| panic!("the window is open"), cx));
+        cx.update(|cx| {
+            route::<Quit, _>(
+                window,
+                target,
+                |probe, _, _| probe.quits += 1,
+                |_| panic!("the window is open"),
+                cx,
+            )
+        });
         let cx = VisualTestContext::from_window(window, cx).into_mut();
         cx.update(|window, cx| window.open_dialog(cx, |dialog, _, _| dialog));
         cx.run_until_parked();
@@ -691,7 +802,10 @@ mod tests {
         cx.simulate_keystrokes("cmd-q");
         cx.run_until_parked();
         assert_eq!(probe.read_with(cx, |probe, _| probe.quits), 1);
-        assert!(cx.update(|_, cx| cx.is_action_available(&Quit)), "the menu item stays enabled");
+        assert!(
+            cx.update(|_, cx| cx.is_action_available(&Quit)),
+            "the menu item stays enabled"
+        );
     }
 
     #[gpui_kit::test]
@@ -700,9 +814,17 @@ mod tests {
         let fallbacks = Rc::new(std::cell::Cell::new(0));
         cx.update(|cx| {
             let fallbacks = fallbacks.clone();
-            route::<Quit, _>(window, probe.downgrade(), |_, _, _| panic!("the window is closed"), move |_| fallbacks.set(fallbacks.get() + 1), cx);
+            route::<Quit, _>(
+                window,
+                probe.downgrade(),
+                |_, _, _| panic!("the window is closed"),
+                move |_| fallbacks.set(fallbacks.get() + 1),
+                cx,
+            );
         });
-        window.update(cx, |_, window, _| window.remove_window()).expect("the window is open");
+        window
+            .update(cx, |_, window, _| window.remove_window())
+            .expect("the window is open");
         cx.run_until_parked();
 
         cx.update(|cx| cx.dispatch_action(&Quit));
@@ -715,7 +837,12 @@ mod tests {
 
     impl Render for WithMenuBar {
         fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            div().size_full().flex().flex_col().child(in_window_bar(&self.0, window, cx)).child(div().flex_1())
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(in_window_bar(&self.0, window, cx))
+                .child(div().flex_1())
         }
     }
 
@@ -730,9 +857,11 @@ mod tests {
             set_menus(false, cx);
             let opened = settings.clone();
             cx.on_action(move |_: &OpenSettings, _| opened.set(opened.get() + 1));
-            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|cx| WithMenuBar(AppMenuBar::new(cx))))
-                .expect("open a window")
-                .0
+            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+                cx.new(|cx| WithMenuBar(AppMenuBar::new(cx)))
+            })
+            .expect("open a window")
+            .0
         });
         let cx = VisualTestContext::from_window(window, cx).into_mut();
         // A Kit dialog covers the whole window with its backdrop.
@@ -740,12 +869,20 @@ mod tests {
         cx.run_until_parked();
 
         // File, then Settings, with the pointer.
-        cx.update(|window, cx| window.within("app-menu-bar").within(0usize).click("menu", cx));
+        cx.update(|window, cx| {
+            window
+                .within("app-menu-bar")
+                .within(0usize)
+                .click("menu", cx)
+        });
         cx.run_until_parked();
         cx.update(|window, cx| window.within("popup-menu").click(0usize, cx));
         cx.run_until_parked();
         assert_eq!(settings.get(), 1, "File > Settings ran");
-        assert!(cx.update(|window, cx| window.has_active_dialog(cx)), "the dialog stays open");
+        assert!(
+            cx.update(|window, cx| window.has_active_dialog(cx)),
+            "the dialog stays open"
+        );
     }
 
     /// GTK draws Electron's Linux menu bar outside the page, so the page's zoom leaves it and
@@ -759,12 +896,19 @@ mod tests {
             gpui_kit::init(cx);
             crate::theme::install(cx);
             set_menus(false, cx);
-            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|cx| WithMenuBar(AppMenuBar::new(cx))))
-                .expect("open a window")
-                .0
+            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+                cx.new(|cx| WithMenuBar(AppMenuBar::new(cx)))
+            })
+            .expect("open a window")
+            .0
         });
         let cx = VisualTestContext::from_window(window, cx).into_mut();
-        cx.update(|window, cx| window.within("app-menu-bar").within(0usize).click("menu", cx));
+        cx.update(|window, cx| {
+            window
+                .within("app-menu-bar")
+                .within(0usize)
+                .click("menu", cx)
+        });
         cx.run_until_parked();
         // The bar's row, the File button and the File menu, in the screen's pixels: the
         // window's times its zoom.
@@ -772,9 +916,15 @@ mod tests {
             let (zoom, file, menu) = cx.update(|window, cx| {
                 window.render_frame(cx);
                 // The bar's buttons, from the left (the open menu's items take index 0 too).
-                (window.zoom(), window.find_all("menu")[0].bounds(), window.find("popup-menu").bounds())
+                (
+                    window.zoom(),
+                    window.find_all("menu")[0].bounds(),
+                    window.find("popup-menu").bounds(),
+                )
             });
-            let row = cx.debug_bounds("in-window-menu-bar").expect("the bar is drawn");
+            let row = cx
+                .debug_bounds("in-window-menu-bar")
+                .expect("the bar is drawn");
             [row, file, menu].map(|bounds| bounds.size.map(|length| length * zoom))
         };
         let unzoomed = on_screen(cx);
@@ -785,10 +935,17 @@ mod tests {
         let leeway = [px(1.), px(1.), px(4.)];
         for zoom in [2., 0.5] {
             cx.update(|window, cx| window.set_zoom(zoom, cx));
-            let parts = ["bar", "File", "menu"].into_iter().zip(on_screen(cx).into_iter().zip(unzoomed).zip(leeway));
+            let parts = ["bar", "File", "menu"]
+                .into_iter()
+                .zip(on_screen(cx).into_iter().zip(unzoomed).zip(leeway));
             for (part, ((zoomed, unzoomed), leeway)) in parts {
-                let off = (zoomed.width - unzoomed.width).abs().max((zoomed.height - unzoomed.height).abs());
-                assert!(off <= leeway, "the {part}, zoomed {zoom} times: {zoomed:?}, unzoomed {unzoomed:?}");
+                let off = (zoomed.width - unzoomed.width)
+                    .abs()
+                    .max((zoomed.height - unzoomed.height).abs());
+                assert!(
+                    off <= leeway,
+                    "the {part}, zoomed {zoom} times: {zoomed:?}, unzoomed {unzoomed:?}"
+                );
             }
         }
     }
@@ -806,18 +963,32 @@ mod tests {
                 .size_full()
                 .key_context(terminal_view::CONTEXT)
                 .track_focus(&self.focus)
-                .on_key_down(cx.listener(|terminal, event: &gpui_kit::KeyDownEvent, _, _| {
-                    terminal.keys.push(event.keystroke.unparse(OperatingSystem::Linux));
+                .on_key_down(
+                    cx.listener(|terminal, event: &gpui_kit::KeyDownEvent, _, _| {
+                        terminal
+                            .keys
+                            .push(event.keystroke.unparse(OperatingSystem::Linux));
+                    }),
+                )
+                .on_action(
+                    cx.listener(|terminal, _: &input::Copy, _, _| terminal.commands.push("Copy")),
+                )
+                .on_action(
+                    cx.listener(|terminal, _: &input::Paste, _, _| terminal.commands.push("Paste")),
+                )
+                .on_action(cx.listener(|terminal, _: &input::SelectAll, _, _| {
+                    terminal.commands.push("SelectAll")
                 }))
-                .on_action(cx.listener(|terminal, _: &input::Copy, _, _| terminal.commands.push("Copy")))
-                .on_action(cx.listener(|terminal, _: &input::Paste, _, _| terminal.commands.push("Paste")))
-                .on_action(cx.listener(|terminal, _: &input::SelectAll, _, _| terminal.commands.push("SelectAll")))
         }
     }
 
     fn terminal_window(cx: &mut App) -> (AnyWindowHandle, Entity<Terminal>) {
         gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
-            cx.new(|cx| Terminal { focus: cx.focus_handle(), keys: Vec::new(), commands: Vec::new() })
+            cx.new(|cx| Terminal {
+                focus: cx.focus_handle(),
+                keys: Vec::new(),
+                commands: Vec::new(),
+            })
         })
         .expect("open a window")
     }
@@ -838,8 +1009,19 @@ mod tests {
             terminal_window(cx)
         });
         cx.update(|cx| {
-            fn record<A: Action>(name: &'static str, window: AnyWindowHandle, terminal: &Entity<Terminal>, cx: &mut App) {
-                route::<A, _>(window, terminal.downgrade(), move |t, _, _| t.commands.push(name), |_| panic!("the window is open"), cx);
+            fn record<A: Action>(
+                name: &'static str,
+                window: AnyWindowHandle,
+                terminal: &Entity<Terminal>,
+                cx: &mut App,
+            ) {
+                route::<A, _>(
+                    window,
+                    terminal.downgrade(),
+                    move |t, _, _| t.commands.push(name),
+                    |_| panic!("the window is open"),
+                    cx,
+                );
             }
             record::<Quit>("Quit", window, &terminal, cx);
             record::<CloseWindow>("CloseWindow", window, &terminal, cx);
@@ -862,7 +1044,10 @@ mod tests {
         cx.run_until_parked();
         let (keys, commands) = terminal.read_with(cx, |t, _| (t.keys.clone(), t.commands.clone()));
         assert_eq!(keys, ["ctrl-w", "ctrl-q", "ctrl-m", "f11", "ctrl-c"]);
-        assert!(commands.is_empty(), "the menu took {commands:?} from the terminal");
+        assert!(
+            commands.is_empty(),
+            "the menu took {commands:?} from the terminal"
+        );
 
         // The terminal encodes neither: the menu keeps them.
         cx.simulate_keystrokes("ctrl-shift-q");
@@ -874,7 +1059,11 @@ mod tests {
         // Nor the zoom keys (xterm.js leaves Ctrl+- to the app too): the menu zooms.
         assert_zoom_keys(cx, ["ctrl-+", "ctrl-=", "ctrl--", "ctrl-0"]);
         let keys = terminal.read_with(cx, |t, _| t.keys.clone());
-        assert_eq!(keys, ["ctrl-w", "ctrl-q", "ctrl-m", "f11", "ctrl-c"], "a zoom key reached the terminal");
+        assert_eq!(
+            keys,
+            ["ctrl-w", "ctrl-q", "ctrl-m", "f11", "ctrl-c"],
+            "a zoom key reached the terminal"
+        );
 
         // Copy, Paste and Select All take Shift.
         for keys in ["ctrl-shift-c", "ctrl-shift-v", "ctrl-shift-a"] {
@@ -882,7 +1071,16 @@ mod tests {
         }
         cx.run_until_parked();
         let (keys, commands) = terminal.read_with(cx, |t, _| (t.keys.clone(), t.commands.clone()));
-        assert_eq!(commands, ["QuitAndKillDaemon", "OpenSettings", "Copy", "Paste", "SelectAll"]);
+        assert_eq!(
+            commands,
+            [
+                "QuitAndKillDaemon",
+                "OpenSettings",
+                "Copy",
+                "Paste",
+                "SelectAll"
+            ]
+        );
         assert_eq!(keys, ["ctrl-w", "ctrl-q", "ctrl-m", "f11", "ctrl-c"]);
     }
 
@@ -934,12 +1132,34 @@ mod tests {
             next_frames(cx);
         }
         let (keys, commands) = terminal.read_with(cx, |t, _| (t.keys.clone(), t.commands.clone()));
-        assert_eq!(commands, ["Copy", "Paste", "SelectAll", "Paste", "Copy", "Paste", "SelectAll", "Paste"]);
+        assert_eq!(
+            commands,
+            [
+                "Copy",
+                "Paste",
+                "SelectAll",
+                "Paste",
+                "Copy",
+                "Paste",
+                "SelectAll",
+                "Paste"
+            ]
+        );
         assert!(keys.is_empty(), "{keys:?} reached the terminal");
 
-        let available = |cx: &mut VisualTestContext, action: &dyn Action| cx.cx.update(|cx| cx.is_action_available(action));
-        assert!(!available(cx, &input::Undo) && !available(cx, &input::Redo) && !available(cx, &input::Cut));
-        assert!(available(cx, &input::Copy) && available(cx, &input::Paste) && available(cx, &input::SelectAll));
+        let available = |cx: &mut VisualTestContext, action: &dyn Action| {
+            cx.cx.update(|cx| cx.is_action_available(action))
+        };
+        assert!(
+            !available(cx, &input::Undo)
+                && !available(cx, &input::Redo)
+                && !available(cx, &input::Cut)
+        );
+        assert!(
+            available(cx, &input::Copy)
+                && available(cx, &input::Paste)
+                && available(cx, &input::SelectAll)
+        );
         assert!(available(cx, &DeleteSelection) && available(cx, &PasteAndMatchStyle));
         assert!(available(cx, &Undo) && available(cx, &Redo));
     }
@@ -959,11 +1179,13 @@ mod tests {
     fn the_edit_menu_acts_on_a_focused_input(cx: &mut TestAppContext) {
         let (window, field) = cx.update(|cx| {
             gpui_kit::init(cx);
-            let (window, field) = gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
-                let state = cx.new(|cx| input::InputState::new(window, cx).default_value("hello"));
-                cx.new(|_| Field(state))
-            })
-            .expect("open a window");
+            let (window, field) =
+                gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                    let state =
+                        cx.new(|cx| input::InputState::new(window, cx).default_value("hello"));
+                    cx.new(|_| Field(state))
+                })
+                .expect("open a window");
             route_edit(window, no_page(), cx);
             (window, field)
         });
@@ -986,7 +1208,12 @@ mod tests {
         assert_eq!(menu(cx, &DeleteSelection), "hello", "nothing selected");
         assert_eq!(menu(cx, &input::SelectAll), "hello");
         assert_eq!(menu(cx, &input::Copy), "hello");
-        assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("hello"));
+        assert_eq!(
+            cx.read_from_clipboard()
+                .and_then(|item| item.text())
+                .as_deref(),
+            Some("hello")
+        );
         assert_eq!(menu(cx, &DeleteSelection), "");
         assert_eq!(menu(cx, &input::Undo), "hello");
         assert_eq!(menu(cx, &input::Redo), "");
@@ -996,7 +1223,12 @@ mod tests {
         assert_eq!(menu(cx, &PasteAndMatchStyle), "hellohello");
         menu(cx, &input::SelectAll);
         assert_eq!(menu(cx, &input::Cut), "");
-        assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("hellohello"));
+        assert_eq!(
+            cx.read_from_clipboard()
+                .and_then(|item| item.text())
+                .as_deref(),
+            Some("hellohello")
+        );
     }
 
     /// A text input under the menu bar drawn in the window.
@@ -1021,18 +1253,25 @@ mod tests {
     /// it is. The menu's popup had focus, so the Kit's focused-input registry named no input when
     /// Delete ran.
     #[gpui_kit::test]
-    fn delete_in_the_in_window_menu_bar_removes_the_focused_inputs_selection(cx: &mut TestAppContext) {
+    fn delete_in_the_in_window_menu_bar_removes_the_focused_inputs_selection(
+        cx: &mut TestAppContext,
+    ) {
         use gpui_kit::test::TestWindowExt as _;
 
         let (window, view) = cx.update(|cx| {
             gpui_kit::init(cx);
             crate::theme::install(cx);
             set_menus(false, cx);
-            let (window, view) = gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
-                let field = cx.new(|cx| input::InputState::new(window, cx).default_value("hello world"));
-                cx.new(|cx| FieldWithMenuBar { bar: AppMenuBar::new(cx), field })
-            })
-            .expect("open a window");
+            let (window, view) =
+                gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                    let field = cx
+                        .new(|cx| input::InputState::new(window, cx).default_value("hello world"));
+                    cx.new(|cx| FieldWithMenuBar {
+                        bar: AppMenuBar::new(cx),
+                        field,
+                    })
+                })
+                .expect("open a window");
             route_edit(window, no_page(), cx);
             (window, view)
         });
@@ -1047,13 +1286,25 @@ mod tests {
             });
             cx.run_until_parked();
             // Edit, then Delete, with the pointer.
-            cx.update(|window, cx| window.within("app-menu-bar").within(1usize).click("menu", cx));
+            cx.update(|window, cx| {
+                window
+                    .within("app-menu-bar")
+                    .within(1usize)
+                    .click("menu", cx)
+            });
             cx.run_until_parked();
-            assert_eq!(cx.update(|window, cx| window.focused_input(cx)), None, "the menu has focus");
+            assert_eq!(
+                cx.update(|window, cx| window.focused_input(cx)),
+                None,
+                "the menu has focus"
+            );
             cx.update(|window, cx| window.within("popup-menu").click(6usize, cx));
             cx.run_until_parked();
             let focus = state.read_with(cx, gpui_kit::Focusable::focus_handle);
-            assert!(cx.update(|window, _| focus.is_focused(window)), "the menu gave focus back");
+            assert!(
+                cx.update(|window, _| focus.is_focused(window)),
+                "the menu gave focus back"
+            );
             next_frames(cx);
             state.read_with(cx, |state, _| state.value().to_string())
         };
@@ -1077,7 +1328,10 @@ mod tests {
 
     /// A window whose focused input holds "hello world" with "hello" selected, beside `page`,
     /// with macOS's Edit keys: the menu's and GPUI Kit's input ones, whatever the host.
-    fn field_beside_page(cx: &mut TestAppContext, page: FocusedPage) -> (&mut VisualTestContext, Entity<input::InputState>) {
+    fn field_beside_page(
+        cx: &mut TestAppContext,
+        page: FocusedPage,
+    ) -> (&mut VisualTestContext, Entity<input::InputState>) {
         let (window, field) = cx.update(|cx| {
             gpui_kit::init(cx);
             bind_keys(true, KeyOptions::for_host(), cx);
@@ -1088,11 +1342,13 @@ mod tests {
                 KeyBinding::new("cmd-a", input::SelectAll, Some(INPUT_CONTEXT)),
             ]);
             route_page_keys(page.clone(), cx);
-            let (window, field) = gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
-                let state = cx.new(|cx| input::InputState::new(window, cx).default_value("hello world"));
-                cx.new(|_| Field(state))
-            })
-            .expect("open a window");
+            let (window, field) =
+                gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                    let state = cx
+                        .new(|cx| input::InputState::new(window, cx).default_value("hello world"));
+                    cx.new(|_| Field(state))
+                })
+                .expect("open a window");
             route_edit(window, page, cx);
             (window, field)
         });
@@ -1117,23 +1373,51 @@ mod tests {
         let (page, taken) = fake_page(true);
         let (cx, state) = field_beside_page(cx, page);
 
-        let menu: [Box<dyn Action>; 4] =
-            [Box::new(Undo), Box::new(Redo), Box::new(PasteAndMatchStyle), Box::new(DeleteSelection)];
+        let menu: [Box<dyn Action>; 4] = [
+            Box::new(Undo),
+            Box::new(Redo),
+            Box::new(PasteAndMatchStyle),
+            Box::new(DeleteSelection),
+        ];
         for action in menu {
             cx.update(|window, cx| window.dispatch_action(action, cx));
             cx.run_until_parked();
             next_frames(cx);
         }
-        for keys in ["cmd-z", "cmd-shift-z", "cmd-alt-shift-v", "cmd-x", "cmd-c", "cmd-v", "cmd-a"] {
+        for keys in [
+            "cmd-z",
+            "cmd-shift-z",
+            "cmd-alt-shift-v",
+            "cmd-x",
+            "cmd-c",
+            "cmd-v",
+            "cmd-a",
+        ] {
             cx.simulate_keystrokes(keys);
         }
         cx.run_until_parked();
         next_frames(cx);
-        use EditCommand::{Copy, Cut, Delete, Paste, PasteAsPlainText, Redo as PageRedo, SelectAll, Undo as PageUndo};
+        use EditCommand::{
+            Copy, Cut, Delete, Paste, PasteAsPlainText, Redo as PageRedo, SelectAll,
+            Undo as PageUndo,
+        };
         let menu = [PageUndo, PageRedo, PasteAsPlainText, Delete];
-        let keys = [PageUndo, PageRedo, PasteAsPlainText, Cut, Copy, Paste, SelectAll];
-        assert_eq!(*taken.borrow(), menu.into_iter().chain(keys).collect::<Vec<_>>());
-        let (value, selected) = state.read_with(cx, |state, _| (state.value().to_string(), state.selected_range()));
+        let keys = [
+            PageUndo,
+            PageRedo,
+            PasteAsPlainText,
+            Cut,
+            Copy,
+            Paste,
+            SelectAll,
+        ];
+        assert_eq!(
+            *taken.borrow(),
+            menu.into_iter().chain(keys).collect::<Vec<_>>()
+        );
+        let (value, selected) = state.read_with(cx, |state, _| {
+            (state.value().to_string(), state.selected_range())
+        });
         assert_eq!(value, "hello world", "the field is left alone");
         assert_eq!(selected, 0..5, "the field's selection is left alone");
         assert_eq!(cx.read_from_clipboard(), None, "the field copied nothing");
@@ -1142,16 +1426,21 @@ mod tests {
     /// While no web page holds the keyboard, Cut's, Copy's, Paste's and Select All's keys act
     /// on the focused field.
     #[gpui_kit::test]
-    fn the_edit_keys_act_on_the_focused_field_while_no_page_holds_the_keyboard(cx: &mut TestAppContext) {
+    fn the_edit_keys_act_on_the_focused_field_while_no_page_holds_the_keyboard(
+        cx: &mut TestAppContext,
+    ) {
         let (page, offered) = fake_page(false);
         let (cx, state) = field_beside_page(cx, page);
         let press = |cx: &mut VisualTestContext, keys: &str| {
             cx.simulate_keystrokes(keys);
             cx.run_until_parked();
             next_frames(cx);
-            state.read_with(cx, |state, _| (state.value().to_string(), state.selected_range()))
+            state.read_with(cx, |state, _| {
+                (state.value().to_string(), state.selected_range())
+            })
         };
-        let clipboard = |cx: &mut VisualTestContext| cx.read_from_clipboard().and_then(|item| item.text());
+        let clipboard =
+            |cx: &mut VisualTestContext| cx.read_from_clipboard().and_then(|item| item.text());
 
         assert_eq!(press(cx, "cmd-c"), ("hello world".to_string(), 0..5));
         assert_eq!(clipboard(cx).as_deref(), Some("hello"));
@@ -1161,7 +1450,11 @@ mod tests {
         assert_eq!(press(cx, "cmd-x"), ("hlo".to_string(), 1..1));
         assert_eq!(clipboard(cx).as_deref(), Some("el"));
         use EditCommand::{Copy, Cut, Paste, SelectAll};
-        assert_eq!(*offered.borrow(), [Copy, SelectAll, Paste, Cut], "the page was asked first");
+        assert_eq!(
+            *offered.borrow(),
+            [Copy, SelectAll, Paste, Cut],
+            "the page was asked first"
+        );
     }
 
     /// Delivers two frames, as the platform would: each runs what the last scheduled, then draws.
@@ -1192,7 +1485,8 @@ mod tests {
         let state = field.read_with(cx, |field, _| field.0.clone());
         cx.update(|window, cx| state.update(cx, |state, cx| state.focus(window, cx)));
         cx.run_until_parked();
-        let text = |cx: &mut VisualTestContext| state.read_with(cx, |state, _| state.value().to_string());
+        let text =
+            |cx: &mut VisualTestContext| state.read_with(cx, |state, _| state.value().to_string());
 
         cx.update(|window, cx| window.dispatch_action(Box::new(input::SelectAll), cx));
         cx.update(|window, cx| window.dispatch_action(Box::new(input::Cut), cx));
@@ -1206,13 +1500,21 @@ mod tests {
 
     /// Presses Zoom In's two keys, then Zoom Out's and Actual Size's, checking the app's zoom
     /// after each.
-    fn assert_zoom_keys(cx: &mut VisualTestContext, [zoom_in, zoom_in_too, zoom_out, actual_size]: [&str; 4]) {
+    fn assert_zoom_keys(
+        cx: &mut VisualTestContext,
+        [zoom_in, zoom_in_too, zoom_out, actual_size]: [&str; 4],
+    ) {
         let zoom = |cx: &mut VisualTestContext| cx.update(|_, cx| cx.global::<ZoomStore>().zoom());
         let mut once = Zoom::default();
         once.zoom_in();
         let mut twice = once;
         twice.zoom_in();
-        for (keys, expected) in [(zoom_in, once), (zoom_in_too, twice), (zoom_out, once), (actual_size, Zoom::default())] {
+        for (keys, expected) in [
+            (zoom_in, once),
+            (zoom_in_too, twice),
+            (zoom_out, once),
+            (actual_size, Zoom::default()),
+        ] {
             cx.simulate_keystrokes(keys);
             cx.run_until_parked();
             assert_eq!(zoom(cx), expected, "after {keys}");
@@ -1228,24 +1530,40 @@ mod tests {
             gpui_kit::init(cx);
             bind_keys(true, KeyOptions::for_host(), cx);
             install_zoom(ZoomStore::load(user_data.path()), cx);
-            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Probe::default()))
-                .expect("open a window")
-                .0
+            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+                cx.new(|_| Probe::default())
+            })
+            .expect("open a window")
+            .0
         });
         let cx = VisualTestContext::from_window(window, cx).into_mut();
         cx.update(|window, cx| window.open_dialog(cx, |dialog, _, _| dialog));
         cx.run_until_parked();
 
         assert_zoom_keys(cx, ["cmd-+", "cmd-=", "cmd--", "cmd-0"]);
-        assert!(cx.update(|window, cx| window.has_active_dialog(cx)), "the dialog stays open");
-        assert!(cx.update(|_, cx| cx.is_action_available(&ZoomIn)), "the menu item stays enabled");
+        assert!(
+            cx.update(|window, cx| window.has_active_dialog(cx)),
+            "the dialog stays open"
+        );
+        assert!(
+            cx.update(|_, cx| cx.is_action_available(&ZoomIn)),
+            "the menu item stays enabled"
+        );
 
-        assert_eq!(ZoomStore::load(user_data.path()).zoom(), Zoom::default(), "Actual Size saved");
+        assert_eq!(
+            ZoomStore::load(user_data.path()).zoom(),
+            Zoom::default(),
+            "Actual Size saved"
+        );
         cx.simulate_keystrokes("cmd-+");
         cx.run_until_parked();
         let zoomed = cx.update(|_, cx| cx.global::<ZoomStore>().zoom());
         assert_ne!(zoomed, Zoom::default());
-        assert_eq!(ZoomStore::load(user_data.path()).zoom(), zoomed, "Zoom In saved");
+        assert_eq!(
+            ZoomStore::load(user_data.path()).zoom(),
+            zoomed,
+            "Zoom In saved"
+        );
     }
 
     /// A 20px square at (100, 100) counting its clicks.
@@ -1277,12 +1595,15 @@ mod tests {
             gpui_kit::init(cx);
             bind_keys(true, KeyOptions::for_host(), cx);
             install_zoom(ZoomStore::in_memory(), cx);
-            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Target::default()))
-                .expect("open a window")
+            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+                cx.new(|_| Target::default())
+            })
+            .expect("open a window")
         });
         let cx = VisualTestContext::from_window(window, cx).into_mut();
-        let geometry =
-            |cx: &mut VisualTestContext| cx.update(|window, _| (window.viewport_size(), window.scale_factor()));
+        let geometry = |cx: &mut VisualTestContext| {
+            cx.update(|window, _| (window.viewport_size(), window.scale_factor()))
+        };
         let (unzoomed, scale) = geometry(cx);
 
         cx.simulate_keystrokes("cmd-+ cmd-+");
@@ -1290,23 +1611,42 @@ mod tests {
         let factor = cx.update(|_, cx| cx.global::<ZoomStore>().zoom().factor());
         assert!((factor - 1.2).abs() < 1e-4, "two half levels: {factor}");
         let (viewport, zoomed_scale) = geometry(cx);
-        assert_eq!(viewport, gpui_kit::size(unzoomed.width / factor, unzoomed.height / factor));
+        assert_eq!(
+            viewport,
+            gpui_kit::size(unzoomed.width / factor, unzoomed.height / factor)
+        );
         assert_eq!(zoomed_scale, scale * factor);
 
         let clicks = |cx: &mut VisualTestContext| target.read_with(cx, |target, _| target.clicks);
         cx.update(|window, cx| window.draw(cx).clear(cx));
-        cx.simulate_click(gpui_kit::point(px(110.), px(110.)), gpui_kit::Modifiers::default());
-        assert_eq!(clicks(cx), 0, "(110, 110) on the screen is (92, 92) in the window");
-        cx.simulate_click(gpui_kit::point(px(110. * factor), px(110. * factor)), gpui_kit::Modifiers::default());
+        cx.simulate_click(
+            gpui_kit::point(px(110.), px(110.)),
+            gpui_kit::Modifiers::default(),
+        );
+        assert_eq!(
+            clicks(cx),
+            0,
+            "(110, 110) on the screen is (92, 92) in the window"
+        );
+        cx.simulate_click(
+            gpui_kit::point(px(110. * factor), px(110. * factor)),
+            gpui_kit::Modifiers::default(),
+        );
         assert_eq!(clicks(cx), 1);
 
         let later = cx.update(|_, cx| {
-            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Probe::default()))
-                .expect("open a window")
-                .0
+            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+                cx.new(|_| Probe::default())
+            })
+            .expect("open a window")
+            .0
         });
         cx.update(|_, cx| zoom_window(later, cx));
-        let later_zoom = cx.update(|_, cx| later.update(cx, |_, window, _| window.zoom()).expect("the window is open"));
+        let later_zoom = cx.update(|_, cx| {
+            later
+                .update(cx, |_, window, _| window.zoom())
+                .expect("the window is open")
+        });
         assert_eq!(later_zoom, factor);
 
         cx.simulate_keystrokes("cmd-0");

@@ -105,7 +105,9 @@ pub struct SettingsStore {
 const SCREEN_RULES_DIR: &str = "agent-detection";
 
 fn modified(dir: &Path) -> Option<SystemTime> {
-    std::fs::metadata(settings::settings_path(dir)).and_then(|m| m.modified()).ok()
+    std::fs::metadata(settings::settings_path(dir))
+        .and_then(|m| m.modified())
+        .ok()
 }
 
 impl SettingsStore {
@@ -283,9 +285,14 @@ impl SettingsStore {
         }
         self.sound = SoundSave::Saving;
         cx.notify();
-        let saved = self.save(|s| s.notifications.sound_enabled = !s.notifications.sound_enabled, cx);
+        let saved = self.save(
+            |s| s.notifications.sound_enabled = !s.notifications.sound_enabled,
+            cx,
+        );
         self._sound_save = Some(cx.spawn(async move |this, cx| {
-            let outcome = saved.await.unwrap_or_else(|_| Err("settings store closed".to_owned()));
+            let outcome = saved
+                .await
+                .unwrap_or_else(|_| Err("settings store closed".to_owned()));
             let shown = this.update(cx, |store, cx| {
                 store.sound = match outcome {
                     Ok(()) => SoundSave::Idle,
@@ -299,7 +306,12 @@ impl SettingsStore {
         }));
     }
 
-    fn enqueue(&mut self, change: Box<dyn FnOnce(&mut Settings)>, kind: SaveKind, cx: &mut Context<Self>) {
+    fn enqueue(
+        &mut self,
+        change: Box<dyn FnOnce(&mut Settings)>,
+        kind: SaveKind,
+        cx: &mut Context<Self>,
+    ) {
         let Some(dir) = self.user_data_dir.clone() else {
             // Nothing to write: in memory, a save always succeeds.
             let mut next = (*self.settings).clone();

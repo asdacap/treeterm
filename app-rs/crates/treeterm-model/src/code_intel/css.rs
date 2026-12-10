@@ -73,9 +73,16 @@ impl Declaration {
 enum Item {
     Declaration(Declaration),
     /// `selectors { … }`.
-    Rule { selectors: Range<usize>, body: Vec<Item> },
+    Rule {
+        selectors: Range<usize>,
+        body: Vec<Item>,
+    },
     /// `@name prelude;` or `@name prelude { … }`, from `@` to the end of the statement.
-    AtRule { name: Range<usize>, range: Range<usize>, body: Option<Vec<Item>> },
+    AtRule {
+        name: Range<usize>,
+        range: Range<usize>,
+        body: Option<Vec<Item>>,
+    },
 }
 
 /// How deep blocks may nest. The worker's parser descends a level of JavaScript's stack for
@@ -105,7 +112,11 @@ impl Reader<'_> {
             return Some(end.map_or(self.bytes.len(), |end| pos + 2 + end + 2));
         }
         if self.dialect.has_line_comments() && rest.starts_with(b"//") {
-            return Some(rest.iter().position(|&byte| byte == b'\n').map_or(self.bytes.len(), |end| pos + end));
+            return Some(
+                rest.iter()
+                    .position(|&byte| byte == b'\n')
+                    .map_or(self.bytes.len(), |end| pos + end),
+            );
         }
         None
     }
@@ -249,27 +260,55 @@ impl Reader<'_> {
                 let (body, close) = self.items(end + 1, depth + 1)?;
                 let after = (close + 1).min(self.text.len());
                 items.push(match at_rule {
-                    true => Item::AtRule { name: name(), range: start..after, body: Some(body) },
-                    false => Item::Rule { selectors: statement, body },
+                    true => Item::AtRule {
+                        name: name(),
+                        range: start..after,
+                        body: Some(body),
+                    },
+                    false => Item::Rule {
+                        selectors: statement,
+                        body,
+                    },
                 });
                 pos = after;
                 continue;
             }
             if at_rule {
-                items.push(Item::AtRule { name: name(), range: statement, body: None });
+                items.push(Item::AtRule {
+                    name: name(),
+                    range: statement,
+                    body: None,
+                });
             } else if let Some(colon) = self.colon(statement.clone()) {
                 let property = self.trim(statement.start..colon);
                 let value = self.trim(colon + 1..statement.end);
-                let end = if self.bytes.get(end) == Some(&b';') { End::Semicolon } else { End::Block };
-                items.push(Item::Declaration(Declaration { property, value, end }));
+                let end = if self.bytes.get(end) == Some(&b';') {
+                    End::Semicolon
+                } else {
+                    End::Block
+                };
+                items.push(Item::Declaration(Declaration {
+                    property,
+                    value,
+                    end,
+                }));
             }
-            pos = if self.bytes.get(end) == Some(&b';') { end + 1 } else { end };
+            pos = if self.bytes.get(end) == Some(&b';') {
+                end + 1
+            } else {
+                end
+            };
         }
     }
 }
 
 fn read(text: &str, dialect: Dialect) -> Result<Vec<Item>, TooDeep> {
-    let (items, _) = Reader { text, bytes: text.as_bytes(), dialect }.items(0, 0)?;
+    let (items, _) = Reader {
+        text,
+        bytes: text.as_bytes(),
+        dialect,
+    }
+    .items(0, 0)?;
     Ok(items)
 }
 
@@ -278,7 +317,10 @@ fn declarations(items: &[Item], found: &mut Vec<Declaration>) {
     for item in items {
         match item {
             Item::Declaration(declaration) => found.push(declaration.clone()),
-            Item::Rule { body, .. } | Item::AtRule { body: Some(body), .. } => declarations(body, found),
+            Item::Rule { body, .. }
+            | Item::AtRule {
+                body: Some(body), ..
+            } => declarations(body, found),
             Item::AtRule { body: None, .. } => {}
         }
     }
@@ -301,12 +343,33 @@ fn hex_digit(byte: u8) -> f32 {
 fn color_from_hex(text: &str) -> Option<Rgba> {
     let digits = text.strip_prefix('#')?.as_bytes();
     let short = |index: usize| hex_digit(digits[index]) * 17. / 255.;
-    let long = |index: usize| (hex_digit(digits[index]) * 16. + hex_digit(digits[index + 1])) / 255.;
+    let long =
+        |index: usize| (hex_digit(digits[index]) * 16. + hex_digit(digits[index + 1])) / 255.;
     match digits.len() {
-        3 => Some(Rgba { red: short(0), green: short(1), blue: short(2), alpha: 1. }),
-        4 => Some(Rgba { red: short(0), green: short(1), blue: short(2), alpha: short(3) }),
-        6 => Some(Rgba { red: long(0), green: long(2), blue: long(4), alpha: 1. }),
-        8 => Some(Rgba { red: long(0), green: long(2), blue: long(4), alpha: long(6) }),
+        3 => Some(Rgba {
+            red: short(0),
+            green: short(1),
+            blue: short(2),
+            alpha: 1.,
+        }),
+        4 => Some(Rgba {
+            red: short(0),
+            green: short(1),
+            blue: short(2),
+            alpha: short(3),
+        }),
+        6 => Some(Rgba {
+            red: long(0),
+            green: long(2),
+            blue: long(4),
+            alpha: 1.,
+        }),
+        8 => Some(Rgba {
+            red: long(0),
+            green: long(2),
+            blue: long(4),
+            alpha: long(6),
+        }),
         _ => None,
     }
 }
@@ -314,7 +377,9 @@ fn color_from_hex(text: &str) -> Option<Rgba> {
 /// The number `^([-+]?[0-9]*\.?[0-9]+)` starts `text` with, and the rest.
 fn leading_number(text: &str) -> Option<(f64, &str)> {
     let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
-    let digits = unsigned.find(|c: char| !c.is_ascii_digit() && c != '.').unwrap_or(unsigned.len());
+    let digits = unsigned
+        .find(|c: char| !c.is_ascii_digit() && c != '.')
+        .unwrap_or(unsigned.len());
     let number = &unsigned[..digits];
     // At most one point, and a digit after it.
     let valid = match number.split_once('.') {
@@ -376,9 +441,18 @@ fn color_from_hsl(hue: f64, saturation: f64, light: f64, alpha: f64) -> [f64; 4]
             t1
         }
     };
-    let t2 = if light <= 0.5 { light * (saturation + 1.) } else { light + saturation - light * saturation };
+    let t2 = if light <= 0.5 {
+        light * (saturation + 1.)
+    } else {
+        light + saturation - light * saturation
+    };
     let t1 = light * 2. - t2;
-    [hue_to_rgb(t1, t2, hue + 2.), hue_to_rgb(t1, t2, hue), hue_to_rgb(t1, t2, hue - 2.), alpha]
+    [
+        hue_to_rgb(t1, t2, hue + 2.),
+        hue_to_rgb(t1, t2, hue),
+        hue_to_rgb(t1, t2, hue - 2.),
+        alpha,
+    ]
 }
 
 /// `colorFromHWB`.
@@ -398,7 +472,10 @@ fn color_from_hwb(hue: f64, white: f64, black: f64, alpha: f64) -> [f64; 4] {
 fn color_arguments(arguments: &str) -> Vec<String> {
     let split: Vec<&str> = arguments.split(',').collect();
     if split.len() != 1 {
-        return split.into_iter().map(|argument| argument.trim().to_owned()).collect();
+        return split
+            .into_iter()
+            .map(|argument| argument.trim().to_owned())
+            .collect();
     }
     let spaced = arguments.replace('/', " / ");
     let mut terms: Vec<String> = Vec::new();
@@ -417,7 +494,12 @@ fn color_arguments(arguments: &str) -> Vec<String> {
     if let [first, second, third] = &terms[..]
         && let Some((left, right)) = third.split_once('/')
     {
-        return vec![first.clone(), second.clone(), left.to_owned(), right.to_owned()];
+        return vec![
+            first.clone(),
+            second.clone(),
+            left.to_owned(),
+            right.to_owned(),
+        ];
     }
     terms
 }
@@ -434,16 +516,32 @@ fn color_from_function(name: &str, arguments: &str) -> Option<Rgba> {
         None => 1.,
     };
     let [red, green, blue, alpha] = match name {
-        "rgb" | "rgba" => {
-            [numeric_value(values[0], 255.)?, numeric_value(values[1], 255.)?, numeric_value(values[2], 255.)?, alpha]
-        }
-        "hsl" | "hsla" => {
-            color_from_hsl(angle(values[0])?, numeric_value(values[1], 100.)?, numeric_value(values[2], 100.)?, alpha)
-        }
-        "hwb" => color_from_hwb(angle(values[0])?, numeric_value(values[1], 100.)?, numeric_value(values[2], 100.)?, alpha),
+        "rgb" | "rgba" => [
+            numeric_value(values[0], 255.)?,
+            numeric_value(values[1], 255.)?,
+            numeric_value(values[2], 255.)?,
+            alpha,
+        ],
+        "hsl" | "hsla" => color_from_hsl(
+            angle(values[0])?,
+            numeric_value(values[1], 100.)?,
+            numeric_value(values[2], 100.)?,
+            alpha,
+        ),
+        "hwb" => color_from_hwb(
+            angle(values[0])?,
+            numeric_value(values[1], 100.)?,
+            numeric_value(values[2], 100.)?,
+            alpha,
+        ),
         _ => return None,
     };
-    Some(Rgba { red: red as f32, green: green as f32, blue: blue as f32, alpha: alpha as f32 })
+    Some(Rgba {
+        red: red as f32,
+        green: green as f32,
+        blue: blue as f32,
+        alpha: alpha as f32,
+    })
 }
 
 fn is_name_byte(byte: u8) -> bool {
@@ -454,7 +552,11 @@ fn is_name_byte(byte: u8) -> bool {
 fn value_colors(text: &str, range: Range<usize>, found: &mut Vec<(Range<usize>, Rgba)>) {
     let bytes = text.as_bytes();
     let mut pos = range.start;
-    let name_end = |from: usize| (from..range.end).find(|&at| !is_name_byte(bytes[at])).unwrap_or(range.end);
+    let name_end = |from: usize| {
+        (from..range.end)
+            .find(|&at| !is_name_byte(bytes[at]))
+            .unwrap_or(range.end)
+    };
     while pos < range.end {
         let byte = bytes[pos];
         match byte {
@@ -466,12 +568,15 @@ fn value_colors(text: &str, range: Range<usize>, found: &mut Vec<(Range<usize>, 
                 pos = (at + 1).min(range.end);
             }
             b'/' if text[pos..range.end].starts_with("/*") => {
-                pos = text[pos + 2..range.end].find("*/").map_or(range.end, |end| pos + 2 + end + 2);
+                pos = text[pos + 2..range.end]
+                    .find("*/")
+                    .map_or(range.end, |end| pos + 2 + end + 2);
             }
             b'#' => {
                 let end = name_end(pos + 1);
                 let hex = &text[pos..end];
-                if matches!(hex.len(), 4 | 5 | 7 | 9) && hex[1..].bytes().all(|b| b.is_ascii_hexdigit())
+                if matches!(hex.len(), 4 | 5 | 7 | 9)
+                    && hex[1..].bytes().all(|b| b.is_ascii_hexdigit())
                     && let Some(color) = color_from_hex(hex)
                 {
                     found.push((pos..end, color));
@@ -515,7 +620,9 @@ fn value_colors(text: &str, range: Range<usize>, found: &mut Vec<(Range<usize>, 
                     pos = end + 1;
                     continue;
                 }
-                let named = CSS_COLORS.iter().find(|(color, _)| color.eq_ignore_ascii_case(name));
+                let named = CSS_COLORS
+                    .iter()
+                    .find(|(color, _)| color.eq_ignore_ascii_case(name));
                 if let Some(color) = named.and_then(|(_, hex)| color_from_hex(hex)) {
                     found.push((pos..end, color));
                 }
@@ -571,26 +678,42 @@ const KNOWN_AT_RULES: &[&str] = &[
 
 /// `@keyframes`, with or without a vendor prefix (`keyframeRegex`).
 fn is_keyframes(name: &str) -> bool {
-    ["@keyframes", "@-webkit-keyframes", "@-ms-keyframes", "@-moz-keyframes", "@-o-keyframes"]
-        .iter()
-        .any(|keyframes| keyframes.eq_ignore_ascii_case(name))
+    [
+        "@keyframes",
+        "@-webkit-keyframes",
+        "@-ms-keyframes",
+        "@-moz-keyframes",
+        "@-o-keyframes",
+    ]
+    .iter()
+    .any(|keyframes| keyframes.eq_ignore_ascii_case(name))
 }
 
 fn is_known_property(name: &str) -> bool {
-    CSS_PROPERTIES.iter().any(|(property, _)| property.eq_ignore_ascii_case(name))
+    CSS_PROPERTIES
+        .iter()
+        .any(|(property, _)| property.eq_ignore_ascii_case(name))
 }
 
 /// The lint warnings of `items`, nested ones included.
 fn lint(text: &str, items: &[Item], problems: &mut Vec<Problem>) {
     let warn = |problems: &mut Vec<Problem>, range: Range<usize>, message: String| {
-        problems.push(Problem { range, severity: Severity::Warning, message });
+        problems.push(Problem {
+            range,
+            severity: Severity::Warning,
+            message,
+        });
     };
     for item in items {
         match item {
             Item::Declaration(_) => {}
             Item::Rule { selectors, body } => {
                 if body.is_empty() {
-                    warn(problems, selectors.clone(), "Do not use empty rulesets".to_owned());
+                    warn(
+                        problems,
+                        selectors.clone(),
+                        "Do not use empty rulesets".to_owned(),
+                    );
                 }
                 let own: Vec<&Declaration> = body
                     .iter()
@@ -611,7 +734,11 @@ fn lint(text: &str, items: &[Item], problems: &mut Vec<Problem>) {
                         }
                         let unhacked = name.strip_prefix('_').unwrap_or(name);
                         if !is_known_property(name) && !is_known_property(unhacked) {
-                            warn(problems, declaration.property.clone(), format!("Unknown property: '{name}'"));
+                            warn(
+                                problems,
+                                declaration.property.clone(),
+                                format!("Unknown property: '{name}'"),
+                            );
                         }
                     }
                 }
@@ -625,16 +752,26 @@ fn lint(text: &str, items: &[Item], problems: &mut Vec<Problem>) {
                     let defines = |property: &str| {
                         body.iter().any(|item| match item {
                             Item::Declaration(declaration) => {
-                                !declaration.value.is_empty() && text[declaration.property.clone()].eq_ignore_ascii_case(property)
+                                !declaration.value.is_empty()
+                                    && text[declaration.property.clone()]
+                                        .eq_ignore_ascii_case(property)
                             }
                             Item::Rule { .. } | Item::AtRule { .. } => false,
                         })
                     };
                     if !defines("src") || !defines("font-family") {
-                        warn(problems, range.clone(), "@font-face rule must define 'src' and 'font-family' properties".to_owned());
+                        warn(
+                            problems,
+                            range.clone(),
+                            "@font-face rule must define 'src' and 'font-family' properties"
+                                .to_owned(),
+                        );
                     }
                 }
-                let known = is_keyframes(at_rule) || KNOWN_AT_RULES.iter().any(|known| known.eq_ignore_ascii_case(at_rule));
+                let known = is_keyframes(at_rule)
+                    || KNOWN_AT_RULES
+                        .iter()
+                        .any(|known| known.eq_ignore_ascii_case(at_rule));
                 if !known {
                     warn(problems, name.clone(), format!("Unknown at rule {at_rule}"));
                 }
@@ -653,13 +790,18 @@ fn lint(text: &str, items: &[Item], problems: &mut Vec<Problem>) {
 /// in a rule (but `background`, and values starting with `-`, the vendor fallbacks).
 fn lint_declarations(text: &str, declarations: &[&Declaration], problems: &mut Vec<Problem>) {
     let name = |declaration: &Declaration| text[declaration.property.clone()].to_lowercase();
-    let counts = |declaration: &&&Declaration| !declaration.value.is_empty() && !text[declaration.value.clone()].starts_with('-');
+    let counts = |declaration: &&&Declaration| {
+        !declaration.value.is_empty() && !text[declaration.value.clone()].starts_with('-')
+    };
     for declaration in declarations.iter().filter(counts) {
         let property = name(declaration);
         if property == "background" {
             continue;
         }
-        let others = declarations.iter().filter(counts).filter(|other| !std::ptr::eq(**other, *declaration) && name(other) == property);
+        let others = declarations
+            .iter()
+            .filter(counts)
+            .filter(|other| !std::ptr::eq(**other, *declaration) && name(other) == property);
         if others.count() > 0 {
             problems.push(Problem {
                 range: declaration.range(),
@@ -687,16 +829,19 @@ pub fn problems(text: &str) -> Vec<Problem> {
 /// byte `offset`, its ends included.
 fn declaration_at(items: &[Item], offset: usize) -> Option<&Declaration> {
     items.iter().find_map(|item| match item {
-        Item::Rule { body, .. } | Item::AtRule { body: Some(body), .. } => {
-            body.iter().find_map(|item| match item {
+        Item::Rule { body, .. }
+        | Item::AtRule {
+            body: Some(body), ..
+        } => body
+            .iter()
+            .find_map(|item| match item {
                 Item::Declaration(declaration) => {
                     let range = declaration.range();
                     (range.start <= offset && offset <= range.end).then_some(declaration)
                 }
                 Item::Rule { .. } | Item::AtRule { .. } => None,
             })
-            .or_else(|| declaration_at(body, offset))
-        }
+            .or_else(|| declaration_at(body, offset)),
         Item::Declaration(_) | Item::AtRule { body: None, .. } => None,
     })
 }
@@ -709,9 +854,13 @@ fn declaration_at(items: &[Item], offset: usize) -> Option<&Declaration> {
 pub fn hover(language: &str, text: &str, offset: usize) -> Option<Hover> {
     let dialect = Dialect::of(language)?;
     let items = read(text, dialect).ok()?;
-    let declaration = declaration_at(&items, offset).filter(|declaration| !declaration.value.is_empty())?;
+    let declaration =
+        declaration_at(&items, offset).filter(|declaration| !declaration.value.is_empty())?;
     let contents = data::property(&text[declaration.property.clone()])?.documentation()?;
-    Some(Hover { contents, range: declaration.range() })
+    Some(Hover {
+        contents,
+        range: declaration.range(),
+    })
 }
 
 /// What a block holds, for completing in it.
@@ -736,11 +885,18 @@ fn statement_at(reader: &Reader, offset: usize) -> Option<(usize, Block)> {
         }
         match reader.bytes[end] {
             b'{' => {
-                let name = reader.text[pos..end].split_whitespace().next().unwrap_or("");
+                let name = reader.text[pos..end]
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or("");
                 let declarations = !name.starts_with('@')
                     || name.eq_ignore_ascii_case("@font-face")
                     || name.eq_ignore_ascii_case("@page");
-                blocks.push(if declarations { Block::Declarations } else { Block::Rules });
+                blocks.push(if declarations {
+                    Block::Declarations
+                } else {
+                    Block::Rules
+                });
             }
             b'}' => {
                 blocks.pop();
@@ -774,14 +930,25 @@ fn has_semicolon(reader: &Reader, end: usize, colon: bool) -> bool {
 /// colon follows, and `$0;` after it (the cursor before the `;`) where the declaration has no
 /// `;` and the cursor is at the end of the name, or there is none. `None` elsewhere, where
 /// Monaco's word suggestions take over.
-pub fn property_completions(language: &str, text: &str, offset: usize, trigger: Trigger) -> Option<Vec<Completion>> {
+pub fn property_completions(
+    language: &str,
+    text: &str,
+    offset: usize,
+    trigger: Trigger,
+) -> Option<Vec<Completion>> {
     let dialect = Dialect::of(language)?;
-    let reader = Reader { text, bytes: text.as_bytes(), dialect };
+    let reader = Reader {
+        text,
+        bytes: text.as_bytes(),
+        dialect,
+    };
     let (start, block) = statement_at(&reader, offset)?;
     if block != Block::Declarations || !text[start..offset].bytes().all(is_name_byte) {
         return None;
     }
-    let end = (offset..text.len()).find(|&at| !is_name_byte(reader.bytes[at])).unwrap_or(text.len());
+    let end = (offset..text.len())
+        .find(|&at| !is_name_byte(reader.bytes[at]))
+        .unwrap_or(text.len());
     let typed = &text[start..offset];
     if typed.is_empty() && (trigger == Trigger::Typing || text[..offset].ends_with(';')) {
         return None;
@@ -795,14 +962,25 @@ pub fn property_completions(language: &str, text: &str, offset: usize, trigger: 
     let mut ranked: Vec<(i32, String, &str)> = CSS_PROPERTIES
         .iter()
         .filter_map(|(name, relevance)| {
-            let score = if typed.is_empty() { 0 } else { words::fuzzy::score(typed, name)?.score };
+            let score = if typed.is_empty() {
+                0
+            } else {
+                words::fuzzy::score(typed, name)?.score
+            };
             // The worker's `sortText`: vendor-prefixed last, then by relevance.
             let group = if name.starts_with('-') { 'x' } else { 'd' };
-            Some((score, format!("{group}_{:x}", 255 - u32::from(*relevance)), *name))
+            Some((
+                score,
+                format!("{group}_{:x}", 255 - u32::from(*relevance)),
+                *name,
+            ))
         })
         .collect();
     ranked.sort_by(|(score_a, sort_a, a), (score_b, sort_b, b)| {
-        score_b.cmp(score_a).then_with(|| sort_a.cmp(sort_b)).then_with(|| a.cmp(b))
+        score_b
+            .cmp(score_a)
+            .then_with(|| sort_a.cmp(sort_b))
+            .then_with(|| a.cmp(b))
     });
     let items = ranked
         .into_iter()
@@ -826,7 +1004,15 @@ mod tests {
         colors(language, text)
             .into_iter()
             .map(|(range, c)| {
-                (text[range].to_owned(), [thousandths(c.red), thousandths(c.green), thousandths(c.blue), thousandths(c.alpha)])
+                (
+                    text[range].to_owned(),
+                    [
+                        thousandths(c.red),
+                        thousandths(c.green),
+                        thousandths(c.blue),
+                        thousandths(c.alpha),
+                    ],
+                )
             })
             .collect()
     }
@@ -842,21 +1028,24 @@ mod tests {
                     c: rgb(255, 0, 0) rgba(0, 0, 0, 50%) rgb(0 0 0 / 50%) rgb(10%, 20%, 30%); \
                     d: hsla(0.5turn, 100%, 50%, .5) hwb(0 0% 0%); \
                     e: linear-gradient(red, blue); }";
-        assert_eq!(found("css", text), [
-            color("RED", [1000, 0, 0, 1000]),
-            color("#abc", [667, 733, 800, 1000]),
-            color("#abcd", [667, 733, 800, 867]),
-            color("#aabbcc", [667, 733, 800, 1000]),
-            color("#aabbcc80", [667, 733, 800, 502]),
-            color("rgb(255, 0, 0)", [1000, 0, 0, 1000]),
-            color("rgba(0, 0, 0, 50%)", [0, 0, 0, 500]),
-            color("rgb(0 0 0 / 50%)", [0, 0, 0, 500]),
-            color("rgb(10%, 20%, 30%)", [100, 200, 300, 1000]),
-            color("hsla(0.5turn, 100%, 50%, .5)", [0, 1000, 1000, 500]),
-            color("hwb(0 0% 0%)", [1000, 0, 0, 1000]),
-            color("red", [1000, 0, 0, 1000]),
-            color("blue", [0, 0, 1000, 1000]),
-        ]);
+        assert_eq!(
+            found("css", text),
+            [
+                color("RED", [1000, 0, 0, 1000]),
+                color("#abc", [667, 733, 800, 1000]),
+                color("#abcd", [667, 733, 800, 867]),
+                color("#aabbcc", [667, 733, 800, 1000]),
+                color("#aabbcc80", [667, 733, 800, 502]),
+                color("rgb(255, 0, 0)", [1000, 0, 0, 1000]),
+                color("rgba(0, 0, 0, 50%)", [0, 0, 0, 500]),
+                color("rgb(0 0 0 / 50%)", [0, 0, 0, 500]),
+                color("rgb(10%, 20%, 30%)", [100, 200, 300, 1000]),
+                color("hsla(0.5turn, 100%, 50%, .5)", [0, 1000, 1000, 500]),
+                color("hwb(0 0% 0%)", [1000, 0, 0, 1000]),
+                color("red", [1000, 0, 0, 1000]),
+                color("blue", [0, 0, 1000, 1000]),
+            ]
+        );
     }
 
     #[test]
@@ -867,20 +1056,35 @@ mod tests {
                     url(#fff) 'red' /* red */; } }";
         assert_eq!(found("css", text), []);
         // A custom property its block ends (no `;`) holds none; one with a `;` does.
-        assert_eq!(found("css", ":root { --a: red; --b: blue }"), [color("red", [1000, 0, 0, 1000])]);
+        assert_eq!(
+            found("css", ":root { --a: red; --b: blue }"),
+            [color("red", [1000, 0, 0, 1000])]
+        );
         assert_eq!(found("plaintext", "a { color: red; }"), []);
     }
 
     #[test]
     fn scss_and_less_variables_and_comments_are_read_as_such() {
         let text = "$base: #fff;\n// red\n.a { color: $base; b: darken($red, 10%) blue; }";
-        assert_eq!(found("scss", text), [color("#fff", [1000, 1000, 1000, 1000]), color("blue", [0, 0, 1000, 1000])]);
-        assert_eq!(found("less", "@c: red;\n.a { color: @c; }"), [color("red", [1000, 0, 0, 1000])]);
+        assert_eq!(
+            found("scss", text),
+            [
+                color("#fff", [1000, 1000, 1000, 1000]),
+                color("blue", [0, 0, 1000, 1000])
+            ]
+        );
+        assert_eq!(
+            found("less", "@c: red;\n.a { color: @c; }"),
+            [color("red", [1000, 0, 0, 1000])]
+        );
     }
 
     /// The warnings as `(text marked, message)`, by start.
     fn warned(text: &str) -> Vec<(String, String)> {
-        problems(text).into_iter().map(|problem| (text[problem.range].to_owned(), problem.message)).collect()
+        problems(text)
+            .into_iter()
+            .map(|problem| (text[problem.range].to_owned(), problem.message))
+            .collect()
     }
 
     fn warning(at: &str, message: &str) -> (String, String) {
@@ -891,64 +1095,105 @@ mod tests {
     /// with Monaco's default lint settings).
     #[test]
     fn the_lint_warns_as_monaco_does() {
-        assert_eq!(warned("a {} /* x */ b { /* c */ }\n@media screen { .c { } }"), [
-            warning("a", "Do not use empty rulesets"),
-            warning("b", "Do not use empty rulesets"),
-            warning(".c", "Do not use empty rulesets"),
-        ]);
-        assert_eq!(warned("a { COLOR: red; Colr: x; _height: 1px; -webkit-foo: 1; --x: 1; }"), [warning(
-            "Colr",
-            "Unknown property: 'Colr'"
-        )]);
-        assert_eq!(warned("a { color: red !important; COLOR: blue; background: x; background: y; width: -1px; width: 2px }"), [
-            warning("color: red !important", "Do not use duplicate style definitions"),
-            warning("COLOR: blue", "Do not use duplicate style definitions"),
-        ]);
-        assert_eq!(warned("a { b { } c: d; }"), [
-            warning("b", "Do not use empty rulesets"),
-            warning("c", "Unknown property: 'c'"),
-        ]);
-        assert_eq!(warned("@font-face { font-family: X; }"), [warning(
-            "@font-face { font-family: X; }",
-            "@font-face rule must define 'src' and 'font-family' properties"
-        )]);
-        assert_eq!(warned("@tailwind base;\n@media x { @foo { } }"), [
-            warning("@tailwind", "Unknown at rule @tailwind"),
-            warning("@foo", "Unknown at rule @foo"),
-        ]);
+        assert_eq!(
+            warned("a {} /* x */ b { /* c */ }\n@media screen { .c { } }"),
+            [
+                warning("a", "Do not use empty rulesets"),
+                warning("b", "Do not use empty rulesets"),
+                warning(".c", "Do not use empty rulesets"),
+            ]
+        );
+        assert_eq!(
+            warned("a { COLOR: red; Colr: x; _height: 1px; -webkit-foo: 1; --x: 1; }"),
+            [warning("Colr", "Unknown property: 'Colr'")]
+        );
+        assert_eq!(
+            warned(
+                "a { color: red !important; COLOR: blue; background: x; background: y; width: -1px; width: 2px }"
+            ),
+            [
+                warning(
+                    "color: red !important",
+                    "Do not use duplicate style definitions"
+                ),
+                warning("COLOR: blue", "Do not use duplicate style definitions"),
+            ]
+        );
+        assert_eq!(
+            warned("a { b { } c: d; }"),
+            [
+                warning("b", "Do not use empty rulesets"),
+                warning("c", "Unknown property: 'c'"),
+            ]
+        );
+        assert_eq!(
+            warned("@font-face { font-family: X; }"),
+            [warning(
+                "@font-face { font-family: X; }",
+                "@font-face rule must define 'src' and 'font-family' properties"
+            )]
+        );
+        assert_eq!(
+            warned("@tailwind base;\n@media x { @foo { } }"),
+            [
+                warning("@tailwind", "Unknown at rule @tailwind"),
+                warning("@foo", "Unknown at rule @foo"),
+            ]
+        );
     }
 
     #[test]
     fn keyframes_exports_and_known_at_rules_are_not_warned_about() {
         assert_eq!(warned("@keyframes k { from { } to { a: b } }"), []);
         assert_eq!(warned(":export { foo: bar }"), []);
-        assert_eq!(warned("@charset \"utf-8\";\n@import url(x.css);\n@-webkit-keyframes k { }\n@font-face { src: url(x); font-family: X }"), []);
+        assert_eq!(
+            warned(
+                "@charset \"utf-8\";\n@import url(x.css);\n@-webkit-keyframes k { }\n@font-face { src: url(x); font-family: X }"
+            ),
+            []
+        );
         // A custom property's value may hold a block.
         assert_eq!(warned(":root { --x: { a: b }; --y: 1px; }"), []);
     }
 
     /// The labels offered at `|` in `text`, and the text a pick replaces.
-    fn offered(language: &str, text: &str, trigger: Trigger) -> Option<(String, Vec<String>, Vec<String>)> {
+    fn offered(
+        language: &str,
+        text: &str,
+        trigger: Trigger,
+    ) -> Option<(String, Vec<String>, Vec<String>)> {
         let offset = text.find('|').expect("a cursor");
         let text = text.replace('|', "");
         let completions = property_completions(language, &text, offset, trigger)?;
-        let replace = completions.first().map_or(String::new(), |item| text[item.replace.clone()].to_owned());
-        let (labels, inserts) = completions.into_iter().take(3).map(|item| (item.label, item.insert.source().to_owned())).unzip();
+        let replace = completions
+            .first()
+            .map_or(String::new(), |item| text[item.replace.clone()].to_owned());
+        let (labels, inserts) = completions
+            .into_iter()
+            .take(3)
+            .map(|item| (item.label, item.insert.source().to_owned()))
+            .unzip();
         Some((replace, labels, inserts))
     }
 
     #[test]
     fn property_names_are_completed_where_a_property_is_typed() {
-        let (replace, labels, inserts) = offered("css", "a { colo|r }", Trigger::Typing).expect("properties");
+        let (replace, labels, inserts) =
+            offered("css", "a { colo|r }", Trigger::Typing).expect("properties");
         assert_eq!(replace, "color");
         assert_eq!(labels[0], "color");
         assert_eq!(inserts[0], "color: ");
         // A colon already there is kept.
-        let (_, labels, inserts) = offered("scss", ".a { .b { backgr|: red; } }", Trigger::Typing).expect("properties");
+        let (_, labels, inserts) =
+            offered("scss", ".a { .b { backgr|: red; } }", Trigger::Typing).expect("properties");
         assert_eq!(inserts[0], labels[0]);
         // Asked for with nothing typed: all of them, the most relevant first, vendor-prefixed last.
-        let (replace, labels, _) = offered("less", "a { color: red; | }", Trigger::Invoked).expect("properties");
-        assert_eq!((replace.as_str(), &labels[..]), ("", &["display", "height", "width"].map(str::to_owned)[..]));
+        let (replace, labels, _) =
+            offered("less", "a { color: red; | }", Trigger::Invoked).expect("properties");
+        assert_eq!(
+            (replace.as_str(), &labels[..]),
+            ("", &["display", "height", "width"].map(str::to_owned)[..])
+        );
         let all = property_completions("css", "a {  }", 4, Trigger::Invoked).expect("properties");
         assert_eq!(all.len(), CSS_PROPERTIES.len());
         assert!(all.last().is_some_and(|item| item.label.starts_with('-')));
@@ -957,15 +1202,23 @@ mod tests {
     /// As Monaco's CSS worker inserts them (checked against vscode-css-languageservice).
     #[test]
     fn a_property_is_inserted_with_a_colon_and_a_semicolon_where_the_declaration_has_none() {
-        let insert = |text: &str, trigger: Trigger| offered("css", text, trigger).expect("properties").2[0].clone();
+        let insert = |text: &str, trigger: Trigger| {
+            offered("css", text, trigger).expect("properties").2[0].clone()
+        };
         assert_eq!(insert("a { colo| }", Trigger::Typing), "color: $0;");
         assert_eq!(insert("a { colo|", Trigger::Typing), "color: $0;");
         assert_eq!(insert("a { | }", Trigger::Invoked), "display: $0;");
-        assert_eq!(insert("a { colo|\n  margin: 0; }", Trigger::Typing), "color: $0;");
+        assert_eq!(
+            insert("a { colo|\n  margin: 0; }", Trigger::Typing),
+            "color: $0;"
+        );
         // The colon or the semicolon already there is kept.
         assert_eq!(insert("a { colo|: red }", Trigger::Typing), "color$0;");
         assert_eq!(insert("a { colo|: red; }", Trigger::Typing), "color");
-        assert_eq!(insert("a { color: red; colo|; }", Trigger::Typing), "color: ");
+        assert_eq!(
+            insert("a { color: red; colo|; }", Trigger::Typing),
+            "color: "
+        );
         assert_eq!(insert("a { colo| ; }", Trigger::Typing), "color: ");
         // In the middle of the name, no semicolon.
         assert_eq!(insert("a { colo|r }", Trigger::Typing), "color: ");
@@ -987,19 +1240,30 @@ mod tests {
     fn blocks_nested_deeper_than_the_worker_reads_have_nothing() {
         use crate::code_intel::on_background_stack;
         let nested = |depth: usize, closed: bool| {
-            let close = if closed { "}".repeat(depth) } else { String::new() };
+            let close = if closed {
+                "}".repeat(depth)
+            } else {
+                String::new()
+            };
             format!("{}color: red; colr: x;{close}", "a {".repeat(depth))
         };
         let deep = nested(100_000, false);
-        assert_eq!(on_background_stack(move || (problems(&deep), colors("scss", &deep))), (vec![], vec![]));
+        assert_eq!(
+            on_background_stack(move || (problems(&deep), colors("scss", &deep))),
+            (vec![], vec![])
+        );
         // As deep as it reads, on the same stack: found (as Monaco finds them).
         let deepest = nested(MAX_NESTING, true);
-        let (warnings, colours) = on_background_stack(move || (warned(&deepest), found("css", &deepest)));
+        let (warnings, colours) =
+            on_background_stack(move || (warned(&deepest), found("css", &deepest)));
         assert_eq!(warnings, [warning("colr", "Unknown property: 'colr'")]);
         assert_eq!(colours, [color("red", [1000, 0, 0, 1000])]);
         // One level deeper: nothing.
         let deeper = nested(MAX_NESTING + 1, true);
-        assert_eq!(on_background_stack(move || (problems(&deeper), colors("less", &deeper))), (vec![], vec![]));
+        assert_eq!(
+            on_background_stack(move || (problems(&deeper), colors("less", &deeper))),
+            (vec![], vec![])
+        );
     }
 
     /// Non-ASCII selectors, values and escapes, and a `//` line (not a comment in CSS), as
@@ -1008,24 +1272,58 @@ mod tests {
     fn non_ascii_text_is_read_like_any_other() {
         let cjk = "a { font-family: 微软雅黑, sans-serif; colr: red; color: #fff }";
         assert_eq!(warned(cjk), [warning("colr", "Unknown property: 'colr'")]);
-        assert_eq!(found("css", cjk), [color("red", [1000, 0, 0, 1000]), color("#fff", [1000, 1000, 1000, 1000])]);
-        assert_eq!(warned(".café {}"), [warning(".café", "Do not use empty rulesets")]);
-        assert_eq!(warned("a { color: red } /* 注 */ .ü {}"), [warning(".ü", "Do not use empty rulesets")]);
+        assert_eq!(
+            found("css", cjk),
+            [
+                color("red", [1000, 0, 0, 1000]),
+                color("#fff", [1000, 1000, 1000, 1000])
+            ]
+        );
+        assert_eq!(
+            warned(".café {}"),
+            [warning(".café", "Do not use empty rulesets")]
+        );
+        assert_eq!(
+            warned("a { color: red } /* 注 */ .ü {}"),
+            [warning(".ü", "Do not use empty rulesets")]
+        );
         let line = "// 注释\na { color: red; }";
         assert_eq!(warned(line), []);
         assert_eq!(found("css", line), [color("red", [1000, 0, 0, 1000])]);
-        assert_eq!(found("scss", "// 注释 {\n.café { color: red; }"), [color("red", [1000, 0, 0, 1000])]);
+        assert_eq!(
+            found("scss", "// 注释 {\n.café { color: red; }"),
+            [color("red", [1000, 0, 0, 1000])]
+        );
         // An escape before a character of several bytes.
         let escapes = "a { content: \"\\é\"; b\\é: red; }";
-        assert_eq!(warned(escapes), [warning("b\\é", "Unknown property: 'b\\é'")]);
+        assert_eq!(
+            warned(escapes),
+            [warning("b\\é", "Unknown property: 'b\\é'")]
+        );
         assert_eq!(found("css", escapes), [color("red", [1000, 0, 0, 1000])]);
-        assert_eq!(found("less", ".a\\é { color: blue }"), [color("blue", [0, 0, 1000, 1000])]);
+        assert_eq!(
+            found("less", ".a\\é { color: blue }"),
+            [color("blue", [0, 0, 1000, 1000])]
+        );
         // Completed after them.
-        let (replace, labels, _) = offered("css", "a { font-family: 微软雅黑 }\n.café { colo| }", Trigger::Typing).expect("properties");
+        let (replace, labels, _) = offered(
+            "css",
+            "a { font-family: 微软雅黑 }\n.café { colo| }",
+            Trigger::Typing,
+        )
+        .expect("properties");
         assert_eq!((replace.as_str(), labels[0].as_str()), ("colo", "color"));
-        let (replace, labels, _) = offered("scss", "// 注释\n.a\\é { b: \"é\"; colo| }", Trigger::Typing).expect("properties");
+        let (replace, labels, _) = offered(
+            "scss",
+            "// 注释\n.a\\é { b: \"é\"; colo| }",
+            Trigger::Typing,
+        )
+        .expect("properties");
         assert_eq!((replace.as_str(), labels[0].as_str()), ("colo", "color"));
-        assert_eq!(offered("css", "a { font-family: 微软|雅黑 }", Trigger::Invoked), None);
+        assert_eq!(
+            offered("css", "a { font-family: 微软|雅黑 }", Trigger::Invoked),
+            None
+        );
     }
 
     /// The hover at `|` in `text`: the start of its markdown and the text it is over.
@@ -1040,19 +1338,47 @@ mod tests {
     /// As Monaco's CSS worker shows it (checked against vscode-css-languageservice).
     #[test]
     fn a_declarations_property_is_documented_on_hover_over_it_or_its_value() {
-        let color = |over: &str| Some(("Sets the color of an element's text".to_owned(), over.to_owned()));
-        for text in ["a { |color: red; }", "a { color|: red; }", "a { color:| red; }", "a { color: red|; }"] {
+        let color = |over: &str| {
+            Some((
+                "Sets the color of an element's text".to_owned(),
+                over.to_owned(),
+            ))
+        };
+        for text in [
+            "a { |color: red; }",
+            "a { color|: red; }",
+            "a { color:| red; }",
+            "a { color: red|; }",
+        ] {
             assert_eq!(hovered("css", text), color("color: red"), "{text}");
         }
-        assert_eq!(hovered("css", "a { color: red !impor|tant; }"), color("color: red !important"));
+        assert_eq!(
+            hovered("css", "a { color: red !impor|tant; }"),
+            color("color: red !important")
+        );
         assert_eq!(hovered("css", "a { col|or : red; }"), color("color : red"));
-        assert_eq!(hovered("css", "@media screen { a { col|or: red } }"), color("color: red"));
-        assert_eq!(hovered("scss", "a { b { col|or: red; } }"), color("color: red"));
+        assert_eq!(
+            hovered("css", "@media screen { a { col|or: red } }"),
+            color("color: red")
+        );
+        assert_eq!(
+            hovered("scss", "a { b { col|or: red; } }"),
+            color("color: red")
+        );
         assert_eq!(hovered("less", "a { col|or: red; }"), color("color: red"));
         let font = hovered("css", "@font-face { font-fam|ily: x; }").expect("font-family");
-        assert!(font.0.starts_with("Specifies a prioritized list of font family names"), "{font:?}");
+        assert!(
+            font.0
+                .starts_with("Specifies a prioritized list of font family names"),
+            "{font:?}"
+        );
         // Past the declaration, without a value, a custom property, another case: nothing.
-        for text in ["a { color: red;| }", "a { color: |}", "a { --x|: 1; }", "a { COL|OR: red; }"] {
+        for text in [
+            "a { color: red;| }",
+            "a { color: |}",
+            "a { --x|: 1; }",
+            "a { COL|OR: red; }",
+        ] {
             assert_eq!(hovered("css", text), None, "{text}");
         }
         // Outside a rule it is a selector, whose specificity the worker shows: not here.

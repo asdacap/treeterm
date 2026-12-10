@@ -57,7 +57,10 @@ pub struct ToolViews {
 
 impl ToolViews {
     pub fn new(settings: Entity<SettingsStore>) -> Self {
-        Self { settings, views: HashMap::new() }
+        Self {
+            settings,
+            views: HashMap::new(),
+        }
     }
 
     /// Drop the views of tabs that are gone: a view holds its model, and a chat kept alive
@@ -89,7 +92,10 @@ impl ToolViews {
             TabContent::Chat(model) => Some(model.entity_id()),
             TabContent::PromptDebugger(model) => Some(model.entity_id()),
             TabContent::SshUpload(model) => Some(model.entity_id()),
-            TabContent::GitHub => session.read(cx).git_controller(workspace_id).map(|c| c.entity_id()),
+            TabContent::GitHub => session
+                .read(cx)
+                .git_controller(workspace_id)
+                .map(|c| c.entity_id()),
             TabContent::WorkspaceSettings => Some(workspace.entity_id()),
             TabContent::Terminal(_)
             | TabContent::Files(_)
@@ -116,31 +122,35 @@ impl ToolViews {
             }
             TabContent::WorkspaceSettings => {
                 let workspace = workspace.clone();
-                ToolView::WorkspaceSettings(
-                    cx.new(|cx| workspace_settings_view::WorkspaceSettingsView::new(workspace, window, cx)),
-                )
+                ToolView::WorkspaceSettings(cx.new(|cx| {
+                    workspace_settings_view::WorkspaceSettingsView::new(workspace, window, cx)
+                }))
             }
-            TabContent::AnalyzerHistory(model) => {
-                ToolView::AnalyzerHistory(cx.new(|cx| analyzer_history_view::AnalyzerHistoryView::new(model, cx)))
-            }
+            TabContent::AnalyzerHistory(model) => ToolView::AnalyzerHistory(
+                cx.new(|cx| analyzer_history_view::AnalyzerHistoryView::new(model, cx)),
+            ),
             TabContent::Comments(model) => {
                 let (session, id) = (session.clone(), workspace_id.to_owned());
-                ToolView::Comments(cx.new(|cx| comments_view::CommentsView::new(model, session, id, cx)))
+                ToolView::Comments(
+                    cx.new(|cx| comments_view::CommentsView::new(model, session, id, cx)),
+                )
             }
             TabContent::TtyList(model) => {
                 let session = session.clone();
                 ToolView::TtyList(cx.new(|cx| tty_list_view::TtyListView::new(model, session, cx)))
             }
-            TabContent::Chat(model) => ToolView::Chat(cx.new(|cx| chat_view::ChatView::new(model, window, cx))),
+            TabContent::Chat(model) => {
+                ToolView::Chat(cx.new(|cx| chat_view::ChatView::new(model, window, cx)))
+            }
             TabContent::PromptDebugger(model) => {
                 let settings = self.settings.clone();
-                ToolView::PromptDebugger(
-                    cx.new(|cx| prompt_debugger_view::PromptDebuggerView::new(model, settings, window, cx)),
-                )
+                ToolView::PromptDebugger(cx.new(|cx| {
+                    prompt_debugger_view::PromptDebuggerView::new(model, settings, window, cx)
+                }))
             }
-            TabContent::SshUpload(model) => {
-                ToolView::SshUpload(cx.new(|cx| ssh_upload_view::SshUploadView::new(model, window, cx)))
-            }
+            TabContent::SshUpload(model) => ToolView::SshUpload(
+                cx.new(|cx| ssh_upload_view::SshUploadView::new(model, window, cx)),
+            ),
             TabContent::Terminal(_)
             | TabContent::Files(_)
             | TabContent::Editor(_)

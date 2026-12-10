@@ -41,8 +41,17 @@ mod tests {
     #[test]
     fn a_notification_names_its_workspace_and_leads_back_to_it() {
         let id = ConnectionId::new("ssh:me@box:22/x");
-        let shown = attention(&id, "ws-1", "Fix login", "box", ActivityState::UserInputRequired);
-        assert_eq!((shown.title.as_ref(), shown.body.as_ref()), ("Fix login", "Input required · box"));
+        let shown = attention(
+            &id,
+            "ws-1",
+            "Fix login",
+            "box",
+            ActivityState::UserInputRequired,
+        );
+        assert_eq!(
+            (shown.title.as_ref(), shown.body.as_ref()),
+            ("Fix login", "Input required · box")
+        );
         assert_eq!(parse_tag(&shown.tag), Some((id, "ws-1".to_owned())));
         assert_eq!(parse_tag("somebody else's"), None);
     }

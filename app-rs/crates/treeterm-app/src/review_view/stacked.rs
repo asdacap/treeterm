@@ -10,29 +10,36 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::diff::{
-    Diff, DiffAnnotation, DiffChangeIndicator, DiffDecoration, DiffEvent, DiffFile, DiffHunkSeparator, DiffLinePosition,
-    DiffLineRange, DiffMode, DiffSide, DiffState,
+    Diff, DiffAnnotation, DiffChangeIndicator, DiffDecoration, DiffEvent, DiffFile,
+    DiffHunkSeparator, DiffLinePosition, DiffLineRange, DiffMode, DiffSide, DiffState,
 };
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Bounds, ClickEvent, Context, ElementId, Pixels, Entity, MouseButton, SharedString, Subscription,
-    WeakEntity, Window, div, px, rgb,
+    AnyElement, App, Bounds, ClickEvent, Context, ElementId, Entity, MouseButton, Pixels,
+    SharedString, Subscription, WeakEntity, Window, div, px, rgb,
 };
 use treeterm_core::files::image_format;
 use treeterm_core::git::{FileChangeStats, FileChangeStatus, Staging, UncommittedFile};
 use treeterm_core::review::{ReviewComment, Side};
-use treeterm_model::review::{CollapseAll, CommentDraft, DiffList, GitOp, ImageSides, ReviewMode, ReviewModel, StageTarget};
-use treeterm_model::review_patch::{DiffSize, FileDiff, FileDiffs, Placeholder, ShownDiff, bare_header, shown_diff};
+use treeterm_model::review::{
+    CollapseAll, CommentDraft, DiffList, GitOp, ImageSides, ReviewMode, ReviewModel, StageTarget,
+};
+use treeterm_model::review_patch::{
+    DiffSize, FileDiff, FileDiffs, Placeholder, ShownDiff, bare_header, shown_diff,
+};
 
 use super::ReviewView;
+use super::parts::{
+    change_stats, checkbox, disabled_checkbox, outline_button, plain_icon, spinner, spinning_icon,
+    status_badge, title,
+};
 use crate::comment_ui::{CommentActions, Placement, comment_display, comment_input};
-use crate::ui::{ReadingOrder, RemScope};
-use super::parts::{change_stats, checkbox, disabled_checkbox, outline_button, plain_icon, spinner, spinning_icon, status_badge, title};
 use crate::file_browser_view::{ImageDrawing, image_drawing, language_for};
 use crate::theme::colors;
+use crate::ui::{ReadingOrder, RemScope};
 use treeterm_model::review_find::{DIFF_CONTEXT, MIN_COLLAPSED_LINES};
 
 /// A changed file as the list and the diff headers show it.
@@ -47,11 +54,21 @@ pub struct ListedFile {
 
 impl ListedFile {
     pub fn committed(file: &treeterm_core::git::DiffFile) -> Self {
-        Self { path: file.path.clone(), status: file.status, stats: file.stats, staged: None }
+        Self {
+            path: file.path.clone(),
+            status: file.status,
+            stats: file.stats,
+            staged: None,
+        }
     }
 
     pub fn uncommitted(file: &UncommittedFile) -> Self {
-        Self { path: file.entry.path.clone(), status: file.entry.status, stats: file.stats, staged: Some(file.entry.staged) }
+        Self {
+            path: file.entry.path.clone(),
+            status: file.entry.status,
+            stats: file.stats,
+            staged: Some(file.entry.staged),
+        }
     }
 }
 
@@ -67,10 +84,16 @@ enum ListChange {
 /// How `list`, whose patch and paths make `key`, differs from the cached list (with its
 /// key and paths). Electron mounts a `StackedDiffList` per view, keyed by nothing else; in
 /// Commits a commit's files replace the last commit's after none (`setCommitDiffFiles([])`).
-fn list_change(cached: Option<(&DiffList, &str, &[String])>, list: &DiffList, key: &str) -> ListChange {
+fn list_change(
+    cached: Option<(&DiffList, &str, &[String])>,
+    list: &DiffList,
+    key: &str,
+) -> ListChange {
     match cached {
         Some((cached, cached_key, _)) if cached == list && cached_key == key => ListChange::Same,
-        Some((cached, _, order)) if cached == list => ListChange::Files(order.iter().cloned().collect()),
+        Some((cached, _, order)) if cached == list => {
+            ListChange::Files(order.iter().cloned().collect())
+        }
         Some(_) | None => ListChange::New,
     }
 }
@@ -78,9 +101,16 @@ fn list_change(cached: Option<(&DiffList, &str, &[String])>, list: &DiffList, ke
 /// The files "Load anyway" was clicked for (`forced`) that keep it as `list` shows `order`:
 /// a section keeps its `forceRender` while it is mounted, so the cached list keeps the files
 /// it still lists, and another list (another view or commit), or none cached, forgets them.
-fn keep_forced(cached: Option<&DiffList>, list: &DiffList, order: &[ListedFile], forced: &mut HashSet<String>) {
+fn keep_forced(
+    cached: Option<&DiffList>,
+    list: &DiffList,
+    order: &[ListedFile],
+    forced: &mut HashSet<String>,
+) {
     match cached {
-        Some(cached) if cached == list => forced.retain(|path| order.iter().any(|f| f.path == *path)),
+        Some(cached) if cached == list => {
+            forced.retain(|path| order.iter().any(|f| f.path == *path))
+        }
         Some(_) | None => forced.clear(),
     }
 }
@@ -89,7 +119,12 @@ fn keep_forced(cached: Option<&DiffList>, list: &DiffList, order: &[ListedFile],
 /// (`forced`), whose change rebuilds the files ([`list_change`]): a file whose diff is asked
 /// for, read or fails draws another body (its bare header stays the same), and a "Load anyway"
 /// draws its file's rows.
-fn list_key(patch: &str, diffs: &FileDiffs, order: &[ListedFile], forced: &HashSet<String>) -> String {
+fn list_key(
+    patch: &str,
+    diffs: &FileDiffs,
+    order: &[ListedFile],
+    forced: &HashSet<String>,
+) -> String {
     let mut forced: Vec<&str> = forced.iter().map(String::as_str).collect();
     forced.sort_unstable();
     let states: Vec<String> = diffs
@@ -103,7 +138,11 @@ fn list_key(patch: &str, diffs: &FileDiffs, order: &[ListedFile], forced: &HashS
         .collect();
     format!(
         "{patch}\u{0}{}\u{0}\u{0}{}\u{0}\u{0}{}",
-        order.iter().map(|f| f.path.as_str()).collect::<Vec<_>>().join("\u{0}"),
+        order
+            .iter()
+            .map(|f| f.path.as_str())
+            .collect::<Vec<_>>()
+            .join("\u{0}"),
         forced.join("\u{0}"),
         states.join("\u{0}")
     )
@@ -121,12 +160,23 @@ struct Parsed {
 /// The listed files, each section parsed on its own (`FileDiffSection`): one that does not
 /// parse shows why in its own body. `forced`: the files "Load anyway" was clicked for. `Err`:
 /// a header that does not parse (the whole diff cannot be shown).
-fn parse_listed(diffs: &FileDiffs, order: &[ListedFile], forced: &HashSet<String>) -> Result<Parsed, String> {
+fn parse_listed(
+    diffs: &FileDiffs,
+    order: &[ListedFile],
+    forced: &HashSet<String>,
+) -> Result<Parsed, String> {
     let header = |path: &str| -> Result<DiffFile, String> {
-        let file = DiffFile::parse(&bare_header(path)).map_err(|e| e.to_string())?.into_iter().next();
+        let file = DiffFile::parse(&bare_header(path))
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .next();
         file.ok_or_else(|| format!("no header for {path}"))
     };
-    let mut listed = Parsed { files: Vec::new(), shown: Vec::new(), drawn: HashMap::new() };
+    let mut listed = Parsed {
+        files: Vec::new(),
+        shown: Vec::new(),
+        drawn: HashMap::new(),
+    };
     let mut seen: HashSet<&str> = HashSet::new();
     for file in order {
         let path = file.path.as_str();
@@ -142,7 +192,12 @@ fn parse_listed(diffs: &FileDiffs, order: &[ListedFile], forced: &HashSet<String
                     Some(parsed) => (parsed, None),
                     None => continue,
                 },
-                Err(error) => (header(path)?, Some(Placeholder::Failed(format!("Cannot show this diff: {error}")))),
+                Err(error) => (
+                    header(path)?,
+                    Some(Placeholder::Failed(format!(
+                        "Cannot show this diff: {error}"
+                    ))),
+                ),
             },
         };
         listed.files.push(parsed.with_language(language_for(path)));
@@ -156,7 +211,8 @@ fn parse_listed(diffs: &FileDiffs, order: &[ListedFile], forced: &HashSet<String
 
 /// `sortFilesAsTree`: the files in the file tree's order.
 pub fn tree_sorted(files: &[ListedFile]) -> Vec<ListedFile> {
-    let entries: Vec<(&str, FileChangeStats)> = files.iter().map(|f| (f.path.as_str(), f.stats)).collect();
+    let entries: Vec<(&str, FileChangeStats)> =
+        files.iter().map(|f| (f.path.as_str(), f.stats)).collect();
     treeterm_model::review_tree::tree_order(&treeterm_model::review_tree::build_tree(&entries))
         .into_iter()
         .map(|index| files[index].clone())
@@ -238,7 +294,11 @@ impl LinePress {
                         DiffSide::Original => Side::Original,
                         DiffSide::Modified => Side::Modified,
                     };
-                    (at.path().to_string(), side, u32::try_from(at.line()).unwrap_or(u32::MAX))
+                    (
+                        at.path().to_string(),
+                        side,
+                        u32::try_from(at.line()).unwrap_or(u32::MAX),
+                    )
                 }),
                 LinePress::Idle => None,
             },
@@ -269,7 +329,11 @@ enum Annotated {
     Header(Header),
     /// The comments under one line, their text ordered after `order` (the diff's comments
     /// take document orders in reading order), and the comment box when the draft is there.
-    Comments { comments: Vec<ReviewComment>, order: u64, draft: bool },
+    Comments {
+        comments: Vec<ReviewComment>,
+        order: u64,
+        draft: bool,
+    },
 }
 
 struct Header {
@@ -313,12 +377,19 @@ impl ReviewView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let c = colors(cx);
-        let (secondary, primary, border, bg_primary) = (c.text_secondary, c.text_primary, c.border, c.bg_primary);
+        let (secondary, primary, border, bg_primary) =
+            (c.text_secondary, c.text_primary, c.border, c.bg_primary);
         let order = tree_sorted(files);
         let patch = diffs.patch();
         let state = match self.diff_state(&patch, diffs, &order, viewed, window, cx) {
             Ok(state) => state,
-            Err(text) => return Self::message(format!("Cannot show this diff: {text}"), rgb(super::parts::ERROR_RED).into(), 20.),
+            Err(text) => {
+                return Self::message(
+                    format!("Cannot show this diff: {text}"),
+                    rgb(super::parts::ERROR_RED).into(),
+                    20.,
+                );
+            }
         };
         let shown_viewed = order.iter().filter(|f| viewed.contains(&f.path)).count();
         let all_viewed = !order.is_empty() && shown_viewed == order.len();
@@ -344,12 +415,19 @@ impl ReviewView {
                     .gap(px(6.))
                     .items_center()
                     .cursor_pointer()
-                    .tooltip(|window, cx| Tooltip::new("Mark every listed file as viewed").build(window, cx))
-                    .child(if enabled { checkbox(all_viewed, cx) } else { disabled_checkbox() })
+                    .tooltip(|window, cx| {
+                        Tooltip::new("Mark every listed file as viewed").build(window, cx)
+                    })
+                    .child(if enabled {
+                        checkbox(all_viewed, cx)
+                    } else {
+                        disabled_checkbox()
+                    })
                     .child(format!("{shown_viewed}/{} viewed", order.len()))
                     .when(enabled, |d| {
                         d.on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
-                            view.model.update(cx, |m, cx| m.set_files_viewed(&paths, !all_viewed, cx));
+                            view.model
+                                .update(cx, |m, cx| m.set_files_viewed(&paths, !all_viewed, cx));
                         }))
                     }),
             )
@@ -368,29 +446,36 @@ impl ReviewView {
                     // `:disabled { opacity: 0.5; cursor: default }`.
                     .when(!enabled, |d| d.opacity(0.5))
                     .when(enabled, |d| d.cursor_pointer())
-                    .when(enabled, |d| d.on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
-                        view.collapse_all = view.collapse_all.toggled();
-                        let collapsed = view.collapse_all == CollapseAll::Collapsed;
-                        if let Some(diff) = &view.diff {
-                            let (paths, drawn) = (diff.paths(), diff.drawn.clone());
-                            diff.state.update(cx, |s, cx| {
-                                for path in paths.iter().filter(|p| !drawn.contains_key(*p)) {
-                                    s.set_file_collapsed(path, collapsed, cx);
+                    .when(enabled, |d| {
+                        d.on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
+                            view.collapse_all = view.collapse_all.toggled();
+                            let collapsed = view.collapse_all == CollapseAll::Collapsed;
+                            if let Some(diff) = &view.diff {
+                                let (paths, drawn) = (diff.paths(), diff.drawn.clone());
+                                diff.state.update(cx, |s, cx| {
+                                    for path in paths.iter().filter(|p| !drawn.contains_key(*p)) {
+                                        s.set_file_collapsed(path, collapsed, cx);
+                                    }
+                                });
+                                if collapsed {
+                                    view.closed_drawn.extend(drawn.into_keys());
+                                } else {
+                                    view.closed_drawn.clear();
                                 }
-                            });
-                            if collapsed {
-                                view.closed_drawn.extend(drawn.into_keys());
-                            } else {
-                                view.closed_drawn.clear();
                             }
-                        }
-                        cx.notify();
-                    }))),
+                            cx.notify();
+                        }))
+                    }),
             );
         let diff = self.diff_element(&state, &patch, diffs, &order, viewed, comments, window, cx);
         let diff = self.with_diff_menu(diff, &state, cx);
         let find = self.find_panel(&state, &patch, &listed, window, cx);
-        v_flex().size_full().child(header).child(div().flex_1().min_h_0().child(diff)).children(find).into_any_element()
+        v_flex()
+            .size_full()
+            .child(header)
+            .child(div().flex_1().min_h_0().child(diff))
+            .children(find)
+            .into_any_element()
     }
 
     /// The cached `DiffState`. A list of another view (or another commit) is a new one;
@@ -417,17 +502,33 @@ impl ReviewView {
             return Err("no list of files to show".to_owned());
         };
         // "Load anyway" lasts while its file is listed (`forceRender`, a section's own state).
-        keep_forced(self.diff.as_ref().map(|diff| &diff.list), &list, order, &mut self.forced);
+        keep_forced(
+            self.diff.as_ref().map(|diff| &diff.list),
+            &list,
+            order,
+            &mut self.forced,
+        );
         let key = list_key(patch, diffs, order, &self.forced);
         // Another view's list is dropped as it shows (`ReviewView::body`); another commit's
         // files are a new `DiffState` that keeps "Collapse all" (the list stays mounted).
-        let change = list_change(self.diff.as_ref().map(|diff| (&diff.list, diff.key.as_str(), diff.order.as_slice())), &list, &key);
+        let change = list_change(
+            self.diff
+                .as_ref()
+                .map(|diff| (&diff.list, diff.key.as_str(), diff.order.as_slice())),
+            &list,
+            &key,
+        );
         let relisted = !matches!(change, ListChange::Same);
         let fresh = match change {
             ListChange::Same => Vec::new(),
             ListChange::Files(previous) => {
                 let parsed = parse_listed(diffs, order, &self.forced)?;
-                let fresh: Vec<String> = parsed.shown.iter().filter(|p| !previous.contains(*p)).cloned().collect();
+                let fresh: Vec<String> = parsed
+                    .shown
+                    .iter()
+                    .filter(|p| !previous.contains(*p))
+                    .cloned()
+                    .collect();
                 let collapsed = self.start_listed(&fresh, &parsed.drawn, viewed);
                 let Some(diff) = &mut self.diff else {
                     unreachable!("matched above")
@@ -436,7 +537,10 @@ impl ReviewView {
                 // the `DiffState` draws again gets it back.
                 let (mut closed, mut opened): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
                 for path in parsed.shown.iter().filter(|p| previous.contains(*p)) {
-                    match (diff.drawn.contains_key(path), parsed.drawn.contains_key(path)) {
+                    match (
+                        diff.drawn.contains_key(path),
+                        parsed.drawn.contains_key(path),
+                    ) {
                         (false, true) if diff.state.read(cx).is_file_collapsed(path) => {
                             self.closed_drawn.insert(path.clone());
                         }
@@ -444,17 +548,28 @@ impl ReviewView {
                             self.closed_drawn.remove(path);
                         }
                         (true, false) => {
-                            let fold = if self.closed_drawn.remove(path) { &mut closed } else { &mut opened };
+                            let fold = if self.closed_drawn.remove(path) {
+                                &mut closed
+                            } else {
+                                &mut opened
+                            };
                             fold.push(path.clone());
                         }
                         (true, true) | (false, false) => {}
                     }
                 }
                 // Drawn files stay collapsed in the `DiffState` (the view folds them).
-                let collapsed: Vec<SharedString> =
-                    collapsed.into_iter().chain(closed).chain(parsed.drawn.keys().cloned()).map(SharedString::from).collect();
-                let opened: Vec<SharedString> = opened.into_iter().map(SharedString::from).collect();
-                diff.state.update(cx, |s, cx| s.update_files(parsed.files, collapsed, opened, cx));
+                let collapsed: Vec<SharedString> = collapsed
+                    .into_iter()
+                    .chain(closed)
+                    .chain(parsed.drawn.keys().cloned())
+                    .map(SharedString::from)
+                    .collect();
+                let opened: Vec<SharedString> =
+                    opened.into_iter().map(SharedString::from).collect();
+                diff.state.update(cx, |s, cx| {
+                    s.update_files(parsed.files, collapsed, opened, cx)
+                });
                 diff.key = key;
                 diff.order = parsed.shown;
                 diff.drawn = parsed.drawn;
@@ -464,11 +579,17 @@ impl ReviewView {
                 let parsed = parse_listed(diffs, order, &self.forced)?;
                 let fresh = parsed.shown.clone();
                 let collapsed = self.start_listed(&fresh, &parsed.drawn, viewed);
-                let mode = if self.split { DiffMode::Split } else { DiffMode::Unified };
-                let state = cx.new(|cx| DiffState::new(parsed.files, cx)
+                let mode = if self.split {
+                    DiffMode::Split
+                } else {
+                    DiffMode::Unified
+                };
+                let state = cx.new(|cx| {
+                    DiffState::new(parsed.files, cx)
                         .with_mode(mode)
                         .with_context_lines(Some(DIFF_CONTEXT))
-                        .with_min_collapsed_lines(MIN_COLLAPSED_LINES));
+                        .with_min_collapsed_lines(MIN_COLLAPSED_LINES)
+                });
                 let (top, hide_unchanged) = (parsed.shown.first().cloned(), self.hide_unchanged);
                 state.update(cx, |s, cx| {
                     for path in collapsed.iter().chain(parsed.drawn.keys()) {
@@ -495,8 +616,11 @@ impl ReviewView {
                     }
                     // A click on a line number (`onLineNumberClick`) starts a comment there.
                     let found = view.find_selection.as_ref();
-                    if let Some((path, side, line)) = line_click(&mut press, &state, event, found, cx) {
-                        view.model.update(cx, |m, cx| m.start_comment(&path, side, line, cx));
+                    if let Some((path, side, line)) =
+                        line_click(&mut press, &state, event, found, cx)
+                    {
+                        view.model
+                            .update(cx, |m, cx| m.start_comment(&path, side, line, cx));
                     }
                 });
                 self.diff = Some(DiffCache {
@@ -516,7 +640,8 @@ impl ReviewView {
             unreachable!("made above")
         };
         // Files listed for the first time start collapsed when viewed: not again below.
-        diff.collapsed_viewed.extend(fresh.iter().filter(|p| viewed.contains(*p)).cloned());
+        diff.collapsed_viewed
+            .extend(fresh.iter().filter(|p| viewed.contains(*p)).cloned());
         if relisted {
             // The observer watches the files listed now (it re-subscribes when they change).
             self.model.update(cx, |m, _| m.reobserve_scroll());
@@ -527,8 +652,12 @@ impl ReviewView {
         {
             diff.state.update(cx, |s, cx| s.scroll_to_file(&path, cx));
         }
-        let newly: Vec<String> =
-            diff.order.iter().filter(|p| viewed.contains(*p) && !diff.collapsed_viewed.contains(*p)).cloned().collect();
+        let newly: Vec<String> = diff
+            .order
+            .iter()
+            .filter(|p| viewed.contains(*p) && !diff.collapsed_viewed.contains(*p))
+            .cloned()
+            .collect();
         diff.collapsed_viewed.retain(|p| viewed.contains(p));
         let anchor = diff.viewed_anchor.take();
         if !newly.is_empty() {
@@ -540,24 +669,42 @@ impl ReviewView {
                 }
             });
             if let Some((path, top)) = anchor.filter(|(path, _)| newly.contains(path))
-                && let Some(next) = diff.order.iter().skip_while(|p| **p != path).nth(1).cloned()
+                && let Some(next) = diff
+                    .order
+                    .iter()
+                    .skip_while(|p| **p != path)
+                    .nth(1)
+                    .cloned()
             {
                 // A text file's header row keeps its height, so the next header goes there
                 // now. A body the view draws folds with its header, a row measured open: that
                 // header stays put until it is laid out folded.
-                let now = if drawn.contains(&path) { path } else { next.clone() };
-                diff.state.update(cx, |s, cx| s.scroll_file_header_to(&now, top, cx));
+                let now = if drawn.contains(&path) {
+                    path
+                } else {
+                    next.clone()
+                };
+                diff.state
+                    .update(cx, |s, cx| s.scroll_file_header_to(&now, top, cx));
                 let state = diff.state.clone();
-                window.on_next_frame(move |_, cx| state.update(cx, |s, cx| s.scroll_file_header_to(&next, top, cx)));
+                window.on_next_frame(move |_, cx| {
+                    state.update(cx, |s, cx| s.scroll_file_header_to(&next, top, cx))
+                });
             }
-            self.closed_drawn.extend(newly.into_iter().filter(|p| drawn.contains(p)));
+            self.closed_drawn
+                .extend(newly.into_iter().filter(|p| drawn.contains(p)));
         }
         Ok(diff.state.clone())
     }
 
     /// Files listed for the first time: those whose body the view draws fold in the view, and
     /// the others that start collapsed are returned (`CollapseAll::initial_collapsed`).
-    fn start_listed(&mut self, fresh: &[String], drawn: &HashMap<String, Placeholder>, viewed: &HashSet<String>) -> Vec<String> {
+    fn start_listed(
+        &mut self,
+        fresh: &[String],
+        drawn: &HashMap<String, Placeholder>,
+        viewed: &HashSet<String>,
+    ) -> Vec<String> {
         let mut collapsed = Vec::new();
         for path in fresh {
             let closed = self.collapse_all.initial_collapsed(viewed.contains(path));
@@ -575,7 +722,11 @@ impl ReviewView {
     }
 
     /// The draft's comment box, made when the draft changes.
-    fn draft_box(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<(Entity<TextareaState>, bool)> {
+    fn draft_box(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<(Entity<TextareaState>, bool)> {
         let Some(draft) = self.model.read(cx).draft().cloned() else {
             self.draft_input = None;
             return None;
@@ -586,20 +737,31 @@ impl ReviewView {
             return Some((shown.input.clone(), !shown.text.trim().is_empty()));
         }
         let input = cx.new(|cx| {
-            TextareaState::new(window, cx).placeholder("Add your comment... (Cmd/Ctrl+Enter to submit, Esc to cancel)")
+            TextareaState::new(window, cx)
+                .placeholder("Add your comment... (Cmd/Ctrl+Enter to submit, Esc to cancel)")
         });
         // Cmd/Ctrl+Enter submits in `comment_input`, before the textarea sees it.
-        let events = cx.subscribe_in(&input, window, |view, input, event: &InputEvent, _, cx| match event {
-            InputEvent::Change => {
-                if let Some(draft) = &mut view.draft_input {
-                    draft.text = input.read(cx).value().to_string();
-                }
-                cx.notify();
-            }
-            InputEvent::PressEnter { .. } | InputEvent::Focus | InputEvent::Blur => {}
-        });
+        let events =
+            cx.subscribe_in(
+                &input,
+                window,
+                |view, input, event: &InputEvent, _, cx| match event {
+                    InputEvent::Change => {
+                        if let Some(draft) = &mut view.draft_input {
+                            draft.text = input.read(cx).value().to_string();
+                        }
+                        cx.notify();
+                    }
+                    InputEvent::PressEnter { .. } | InputEvent::Focus | InputEvent::Blur => {}
+                },
+            );
         input.update(cx, |input, cx| input.focus(window, cx));
-        self.draft_input = Some(DraftInput { draft, input: input.clone(), text: String::new(), _events: events });
+        self.draft_input = Some(DraftInput {
+            draft,
+            input: input.clone(),
+            text: String::new(),
+            _events: events,
+        });
         Some((input, false))
     }
 
@@ -617,7 +779,11 @@ impl ReviewView {
     ) -> AnyElement {
         let mut annotations: Vec<DiffAnnotation> = Vec::new();
         let mut items: HashMap<ElementId, Annotated> = HashMap::new();
-        let drawn = self.diff.as_ref().map(|diff| diff.drawn.clone()).unwrap_or_default();
+        let drawn = self
+            .diff
+            .as_ref()
+            .map(|diff| diff.drawn.clone())
+            .unwrap_or_default();
         let model = self.model.read(cx);
         for (index, staging) in file_headers(order) {
             let file = &order[index];
@@ -628,7 +794,9 @@ impl ReviewView {
                     Placeholder::NotLoaded => Body::NotLoaded,
                     Placeholder::Loading => Body::Loading,
                     Placeholder::Failed(error) => Body::Failed(error.clone()),
-                    Placeholder::Image | Placeholder::Binary => Body::Binary(model.image(&file.path).cloned()),
+                    Placeholder::Image | Placeholder::Binary => {
+                        Body::Binary(model.image(&file.path).cloned())
+                    }
                     Placeholder::TooLarge(size) => Body::TooLarge(*size),
                 };
                 (body, self.closed_drawn.contains(&file.path))
@@ -645,15 +813,30 @@ impl ReviewView {
                 }),
             );
         }
-        let draft = if with_comments { model.draft().cloned() } else { None };
+        let draft = if with_comments {
+            model.draft().cloned()
+        } else {
+            None
+        };
         let adding = model.adding().clone();
-        let comments = if with_comments { model.comments(cx).unwrap_or_default() } else { Vec::new() };
+        let comments = if with_comments {
+            model.comments(cx).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         // A file whose body the view draws has no rows to comment under (Electron's comments
         // are in the `PierreDiffViewer` it does not mount).
-        let shown: HashSet<&str> = order.iter().map(|f| f.path.as_str()).filter(|path| !drawn.contains_key(*path)).collect();
+        let shown: HashSet<&str> = order
+            .iter()
+            .map(|f| f.path.as_str())
+            .filter(|path| !drawn.contains_key(*path))
+            .collect();
         // `PierreDiffViewer` groups a line's comments, with the comment box after them.
         let mut groups: Vec<((String, Side, u32), Vec<ReviewComment>)> = Vec::new();
-        for comment in comments.into_iter().filter(|c| shown.contains(c.file_path.as_str())) {
+        for comment in comments
+            .into_iter()
+            .filter(|c| shown.contains(c.file_path.as_str()))
+        {
             let key = (comment.file_path.clone(), comment.side, comment.line_number);
             match groups.iter_mut().find(|(k, _)| *k == key) {
                 Some((_, list)) => list.push(comment),
@@ -672,21 +855,40 @@ impl ReviewView {
         let files: Vec<String> = order.iter().map(|file| file.path.clone()).collect();
         let mut orders = vec![0; groups.len()];
         let mut next = self.first_order;
-        for ix in treeterm_model::review_find::reading_order(diffs, &files, &keys, self.layout().style) {
+        for ix in
+            treeterm_model::review_find::reading_order(diffs, &files, &keys, self.layout().style)
+        {
             orders[ix] = next;
             next += groups[ix].1.len() as u64;
         }
         for (((path, side, line), list), text_order) in groups.into_iter().zip(orders) {
-            let is_draft = draft.as_ref().is_some_and(|d| d.file_path == path && d.side == side && d.line_number == line);
-            let id = ElementId::from(SharedString::from(format!("comments-{path}-{}-{line}", side.as_str())));
+            let is_draft = draft
+                .as_ref()
+                .is_some_and(|d| d.file_path == path && d.side == side && d.line_number == line);
+            let id = ElementId::from(SharedString::from(format!(
+                "comments-{path}-{}-{line}",
+                side.as_str()
+            )));
             let side = match side {
                 Side::Original => DiffSide::Original,
                 Side::Modified => DiffSide::Modified,
             };
-            annotations.push(DiffAnnotation::line(id.clone(), DiffLinePosition::new(path, side, line as usize)));
-            items.insert(id, Annotated::Comments { comments: list, order: text_order, draft: is_draft });
+            annotations.push(DiffAnnotation::line(
+                id.clone(),
+                DiffLinePosition::new(path, side, line as usize),
+            ));
+            items.insert(
+                id,
+                Annotated::Comments {
+                    comments: list,
+                    order: text_order,
+                    draft: is_draft,
+                },
+            );
         }
-        let draft_box = if draft.is_some() { self.draft_box(window, cx) } else {
+        let draft_box = if draft.is_some() {
+            self.draft_box(window, cx)
+        } else {
             self.draft_input = None;
             None
         };
@@ -695,20 +897,35 @@ impl ReviewView {
         let model = self.model.clone();
         let state_for_headers = state.clone();
         let sticky = (items.clone(), this.clone(), model.clone(), state.clone());
-        let draft_label = draft.map(|d| format!("Comment on line {} ({})", d.line_number, d.side.as_str()));
+        let draft_label =
+            draft.map(|d| format!("Comment on line {} ({})", d.line_number, d.side.as_str()));
         // Pierre tints changed rows (`--diffs-deletion/addition-color`) on its near-black body.
         let mut decorations = Vec::new();
-        for (path, lines) in treeterm_model::review_tree::changed_lines(patch).into_iter().filter(|(path, _)| !drawn.contains_key(path)) {
+        for (path, lines) in treeterm_model::review_tree::changed_lines(patch)
+            .into_iter()
+            .filter(|(path, _)| !drawn.contains_key(path))
+        {
             // The file's body first: the last decoration covering a line wins.
-            for (side, last) in [(DiffSide::Original, lines.original_lines), (DiffSide::Modified, lines.modified_lines)] {
+            for (side, last) in [
+                (DiffSide::Original, lines.original_lines),
+                (DiffSide::Modified, lines.modified_lines),
+            ] {
                 if last > 0 {
                     let range = DiffLineRange::new(path.clone(), side, 1, last as usize);
                     decorations.push(DiffDecoration::new(range).with_background(rgb(DIFF_BG)));
                 }
             }
-            for (side, runs, tint) in [(DiffSide::Original, &lines.deleted, DELETED_ROW), (DiffSide::Modified, &lines.added, ADDED_ROW)] {
+            for (side, runs, tint) in [
+                (DiffSide::Original, &lines.deleted, DELETED_ROW),
+                (DiffSide::Modified, &lines.added, ADDED_ROW),
+            ] {
                 for run in runs {
-                    let range = DiffLineRange::new(path.clone(), side, *run.start() as usize, *run.end() as usize);
+                    let range = DiffLineRange::new(
+                        path.clone(),
+                        side,
+                        *run.start() as usize,
+                        *run.end() as usize,
+                    );
                     decorations.push(DiffDecoration::new(range).with_background(rgb(tint)));
                 }
             }
@@ -732,7 +949,9 @@ impl ReviewView {
                 let (items, view, model, state) = &sticky;
                 let id = ElementId::from(SharedString::from(format!("header-{}", file.path())));
                 match items.get(&id) {
-                    Some(Annotated::Header(header)) => sticky_header(header, state, view, model, cx),
+                    Some(Annotated::Header(header)) => {
+                        sticky_header(header, state, view, model, cx)
+                    }
                     Some(Annotated::Comments { .. }) | None => div().into_any_element(),
                 }
             })
@@ -741,10 +960,25 @@ impl ReviewView {
                     return div().into_any_element();
                 };
                 match item {
-                    Annotated::Header(header) => file_header(header, &state_for_headers, &this, &model, window, cx),
-                    Annotated::Comments { comments, order, draft } => {
+                    Annotated::Header(header) => {
+                        file_header(header, &state_for_headers, &this, &model, window, cx)
+                    }
+                    Annotated::Comments {
+                        comments,
+                        order,
+                        draft,
+                    } => {
                         let input = draft_box.clone().filter(|_| *draft);
-                        comment_group(comments, *order, input, draft_label.clone(), &adding, &model, window, cx)
+                        comment_group(
+                            comments,
+                            *order,
+                            input,
+                            draft_label.clone(),
+                            &adding,
+                            &model,
+                            window,
+                            cx,
+                        )
                     }
                 }
             })
@@ -797,15 +1031,37 @@ fn file_header(
     let pad = window.rem_size() * 0.75;
     // `.file-diff-placeholder`.
     let placeholder = |text: &'static str| {
-        div().px(px(12.)).py(px(16.)).bg(bg_primary).text_size(px(12.)).italic().text_color(secondary).child(text).into_any_element()
+        div()
+            .px(px(12.))
+            .py(px(16.))
+            .bg(bg_primary)
+            .text_size(px(12.))
+            .italic()
+            .text_color(secondary)
+            .child(text)
+            .into_any_element()
     };
     let body = match &header.body {
         Some((_, true)) | None => None,
         Some((Body::NotLoaded, false)) => Some(placeholder("Scroll to load diff")),
-        Some((Body::Loading, false)) => Some(div().bg(bg_primary).child(loading_diff(cx)).into_any_element()),
-        Some((Body::Failed(error), false)) => Some(div().bg(bg_primary).child(diff_error(error.clone())).into_any_element()),
-        Some((Body::Binary(Some(sides)), false)) => Some(image_diff(&header.file.path, sides.clone(), cx)),
-        Some((Body::Binary(None), false)) => Some(placeholder("Binary file \u{2014} diff not shown")),
+        Some((Body::Loading, false)) => Some(
+            div()
+                .bg(bg_primary)
+                .child(loading_diff(cx))
+                .into_any_element(),
+        ),
+        Some((Body::Failed(error), false)) => Some(
+            div()
+                .bg(bg_primary)
+                .child(diff_error(error.clone()))
+                .into_any_element(),
+        ),
+        Some((Body::Binary(Some(sides)), false)) => {
+            Some(image_diff(&header.file.path, sides.clone(), cx))
+        }
+        Some((Body::Binary(None), false)) => {
+            Some(placeholder("Binary file \u{2014} diff not shown"))
+        }
         Some((Body::TooLarge(size), false)) => Some(too_large(size, &header.file.path, view, cx)),
     };
     v_flex()
@@ -835,8 +1091,14 @@ fn loading_diff(cx: &App) -> AnyElement {
 /// `.file-diff-too-large`: how large the diff is, and "Load anyway", which draws its rows.
 fn too_large(size: &DiffSize, path: &str, view: &WeakEntity<ReviewView>, cx: &App) -> AnyElement {
     let c = colors(cx);
-    let (secondary, primary, bg_secondary, hover, border, bg_primary) =
-        (c.text_secondary, c.text_primary, c.bg_secondary, c.bg_hover, c.border, c.bg_primary);
+    let (secondary, primary, bg_secondary, hover, border, bg_primary) = (
+        c.text_secondary,
+        c.text_primary,
+        c.bg_secondary,
+        c.bg_hover,
+        c.border,
+        c.bg_primary,
+    );
     // `.file-diff-load-anyway-btn`.
     let load = {
         let (view, path) = (view.clone(), path.to_owned());
@@ -883,7 +1145,13 @@ fn too_large(size: &DiffSize, path: &str, view: &WeakEntity<ReviewView>, cx: &Ap
 
 /// `.file-diff-error` (`#f85149`) in a `.file-diff-body` (`min-height: 40px`).
 fn diff_error(error: String) -> AnyElement {
-    div().min_h(px(40.)).p(px(12.)).text_size(px(12.)).text_color(rgb(0xf85149)).child(error).into_any_element()
+    div()
+        .min_h(px(40.))
+        .p(px(12.))
+        .text_size(px(12.))
+        .text_color(rgb(0xf85149))
+        .child(error)
+        .into_any_element()
 }
 
 /// The header pinned over the top of the diff while its file scrolls under it: the row
@@ -920,8 +1188,14 @@ fn header_row(
     cx: &mut App,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     let c = colors(cx);
-    let (secondary, primary, accent, hover, tertiary, border) =
-        (c.text_secondary, c.text_primary, c.accent, c.bg_hover, c.bg_tertiary, c.border);
+    let (secondary, primary, accent, hover, tertiary, border) = (
+        c.text_secondary,
+        c.text_primary,
+        c.accent,
+        c.bg_hover,
+        c.bg_tertiary,
+        c.border,
+    );
     let file = &header.file;
     let collapsed = match &header.body {
         Some((_, closed)) => *closed,
@@ -930,7 +1204,12 @@ fn header_row(
     let loading = header.loading;
     let staging_busy = model.read(cx).staging() == &GitOp::Running;
     let toggle = {
-        let (state, path, view, drawn) = (state.clone(), file.path.clone(), view.clone(), header.body.is_some());
+        let (state, path, view, drawn) = (
+            state.clone(),
+            file.path.clone(),
+            view.clone(),
+            header.body.is_some(),
+        );
         move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
             if drawn {
                 let path = path.clone();
@@ -956,17 +1235,19 @@ fn header_row(
                 Staging::Staged => (format!("header-unstage-{}", file.path), "Unstage"),
                 Staging::Unstaged => (format!("header-stage-{}", file.path), "Stage"),
             };
-            outline_button(SharedString::from(id), 11., (1., 6.), 3., !staging_busy, cx).child(label).on_click(move |_, _, cx| {
-                // Disabled while staging runs, it still keeps the click from the header.
-                cx.stop_propagation();
-                if !staging_busy {
-                    let target = target.clone();
-                    model.update(cx, |m, cx| match staged {
-                        Staging::Staged => m.unstage(target, cx),
-                        Staging::Unstaged => m.stage(target, cx),
-                    });
-                }
-            })
+            outline_button(SharedString::from(id), 11., (1., 6.), 3., !staging_busy, cx)
+                .child(label)
+                .on_click(move |_, _, cx| {
+                    // Disabled while staging runs, it still keeps the click from the header.
+                    cx.stop_propagation();
+                    if !staging_busy {
+                        let target = target.clone();
+                        model.update(cx, |m, cx| match staged {
+                            Staging::Staged => m.unstage(target, cx),
+                            Staging::Unstaged => m.stage(target, cx),
+                        });
+                    }
+                })
         })
         .collect();
     // `.file-diff-refresh-btn`: reads this file's diff again, disabled while it is read.
@@ -986,7 +1267,10 @@ fn header_row(
             .text_color(secondary)
             .tooltip(|window, cx| Tooltip::new("Refresh this file's diff").build(window, cx))
             .when(loading, |d| d.opacity(0.5))
-            .when(!loading, |d| d.cursor_pointer().hover(move |d| d.bg(hover).text_color(primary)))
+            .when(!loading, |d| {
+                d.cursor_pointer()
+                    .hover(move |d| d.bg(hover).text_color(primary))
+            })
             .child(if loading {
                 spinning_icon(IconName::RefreshCw, 12., secondary)
             } else {
@@ -1001,8 +1285,13 @@ fn header_row(
             })
     };
     let viewed = {
-        let (model, path, above, view, state) =
-            (model.clone(), file.path.clone(), header.above.clone(), view.clone(), state.clone());
+        let (model, path, above, view, state) = (
+            model.clone(),
+            file.path.clone(),
+            header.above.clone(),
+            view.clone(),
+            state.clone(),
+        );
         let mark_above = model.clone();
         let is_viewed = header.viewed;
         h_flex()
@@ -1018,15 +1307,24 @@ fn header_row(
             .child(checkbox(is_viewed, cx))
             .child(
                 div()
-                    .id(SharedString::from(format!("header-viewed-label-{}", file.path)))
+                    .id(SharedString::from(format!(
+                        "header-viewed-label-{}",
+                        file.path
+                    )))
                     .child("Viewed")
                     // Told only where the right-click below works: not on the first file.
-                    .when(!above.is_empty(), |d| d.tooltip(title("Right-click to mark all above as viewed"))),
+                    .when(!above.is_empty(), |d| {
+                        d.tooltip(title("Right-click to mark all above as viewed"))
+                    }),
             )
             .on_click(move |_, _, cx| {
                 cx.stop_propagation();
                 // Checking off an open file: where its header (in the list, or pinned) is now.
-                let anchor = if is_viewed || collapsed { None } else { state.read(cx).file_header_top(&path) };
+                let anchor = if is_viewed || collapsed {
+                    None
+                } else {
+                    state.read(cx).file_header_top(&path)
+                };
                 model.update(cx, |m, cx| m.toggle_viewed(&path, cx));
                 // The view collapses it when it sees it viewed.
                 match view.update(cx, |view, cx| {
@@ -1056,10 +1354,21 @@ fn header_row(
         .line_height(px(14.))
         .cursor_pointer()
         .hover(move |d| d.bg(hover))
-        .child(div().flex().flex_shrink_0().items_center().text_color(secondary).child(plain_icon(
-            if collapsed { IconName::ChevronRight } else { IconName::ChevronDown },
-            14.,
-        )))
+        .child(
+            div()
+                .flex()
+                .flex_shrink_0()
+                .items_center()
+                .text_color(secondary)
+                .child(plain_icon(
+                    if collapsed {
+                        IconName::ChevronRight
+                    } else {
+                        IconName::ChevronDown
+                    },
+                    14.,
+                )),
+        )
         .child(status_badge(file.status))
         .child(
             div()
@@ -1077,7 +1386,11 @@ fn header_row(
                 .flex_shrink_0()
                 .gap(px(6.))
                 .text_size(px(11.))
-                .children(change_stats(SharedString::from(format!("header-stats-{}", file.path)), file.stats, cx)),
+                .children(change_stats(
+                    SharedString::from(format!("header-stats-{}", file.path)),
+                    file.stats,
+                    cx,
+                )),
         )
         .children(stage)
         .child(refresh)
@@ -1101,16 +1414,23 @@ fn checker_squares(bounds: Bounds<Pixels>) -> Vec<Bounds<Pixels>> {
         let index = |at: Pixels| f32::from(at - centre) / CHECKER_SQUARE;
         index(from).floor() as i32..index(to).ceil() as i32
     };
-    let (columns, rows) =
-        (squares(bounds.left(), bounds.right(), centre.x), squares(bounds.top(), bounds.bottom(), centre.y));
+    let (columns, rows) = (
+        squares(bounds.left(), bounds.right(), centre.x),
+        squares(bounds.top(), bounds.bottom(), centre.y),
+    );
     let at = |index: i32, centre: Pixels| centre + px(index as f32 * CHECKER_SQUARE);
     rows.flat_map(|row| columns.clone().map(move |column| (column, row)))
         // Above right of the centre is (0, -1): the light squares are those with an odd sum.
         .filter(|(column, row)| (column + row).rem_euclid(2) == 1)
         .map(|(column, row)| {
-            let top_left = gpui_kit::point(at(column, centre.x).max(bounds.left()), at(row, centre.y).max(bounds.top()));
-            let bottom_right =
-                gpui_kit::point(at(column + 1, centre.x).min(bounds.right()), at(row + 1, centre.y).min(bounds.bottom()));
+            let top_left = gpui_kit::point(
+                at(column, centre.x).max(bounds.left()),
+                at(row, centre.y).max(bounds.top()),
+            );
+            let bottom_right = gpui_kit::point(
+                at(column + 1, centre.x).min(bounds.right()),
+                at(row + 1, centre.y).min(bounds.bottom()),
+            );
             Bounds::from_corners(top_left, bottom_right)
         })
         .collect()
@@ -1136,35 +1456,56 @@ fn checkerboard() -> impl IntoElement {
 fn image_diff(path: &str, sides: ImageSides, cx: &App) -> AnyElement {
     let c = colors(cx);
     let (secondary, bg) = (c.text_secondary, c.bg_primary);
-    let side = |label: &'static str, bytes: Option<std::sync::Arc<Vec<u8>>>, drawing: ImageDrawing| {
-        // The `<img alt>`, which Chromium shows when it cannot decode the image.
-        let broken = crate::ui::broken_image(format!("{label}: {path}"), cx);
-        v_flex()
-            .flex_1()
-            .min_w_0()
-            .items_center()
-            .gap(px(6.))
-            .child(div().self_start().text_size(px(11.)).text_color(secondary).child(label.to_uppercase()))
-            .child(match bytes {
-                Some(bytes) => {
-                    let source = match drawing {
-                        ImageDrawing::Gpui(format) => {
-                            gpui_kit::ImageSource::from(std::sync::Arc::new(gpui_kit::Image::from_bytes(format, (*bytes).clone())))
-                        }
-                        // GPUI has no AVIF decoder. The Files viewer has WebKit draw one, which
-                        // does not fit a diff scrolled in a list, so the app decodes it.
-                        ImageDrawing::Webview => crate::avif::image_source(bytes),
-                    };
-                    let image = gpui_kit::img(source)
-                        .max_w_full()
-                        .max_h(px(480.))
-                        .object_fit(gpui_kit::ObjectFit::Contain)
-                        .with_fallback(broken);
-                    div().relative().max_w_full().bg(rgb(CHECKER_DARK)).child(checkerboard()).child(image).into_any_element()
-                }
-                None => div().p(px(24.)).text_size(px(12.)).italic().text_color(secondary).child("No file").into_any_element(),
-            })
-    };
+    let side =
+        |label: &'static str, bytes: Option<std::sync::Arc<Vec<u8>>>, drawing: ImageDrawing| {
+            // The `<img alt>`, which Chromium shows when it cannot decode the image.
+            let broken = crate::ui::broken_image(format!("{label}: {path}"), cx);
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .gap(px(6.))
+                .child(
+                    div()
+                        .self_start()
+                        .text_size(px(11.))
+                        .text_color(secondary)
+                        .child(label.to_uppercase()),
+                )
+                .child(match bytes {
+                    Some(bytes) => {
+                        let source = match drawing {
+                            ImageDrawing::Gpui(format) => {
+                                gpui_kit::ImageSource::from(std::sync::Arc::new(
+                                    gpui_kit::Image::from_bytes(format, (*bytes).clone()),
+                                ))
+                            }
+                            // GPUI has no AVIF decoder. The Files viewer has WebKit draw one, which
+                            // does not fit a diff scrolled in a list, so the app decodes it.
+                            ImageDrawing::Webview => crate::avif::image_source(bytes),
+                        };
+                        let image = gpui_kit::img(source)
+                            .max_w_full()
+                            .max_h(px(480.))
+                            .object_fit(gpui_kit::ObjectFit::Contain)
+                            .with_fallback(broken);
+                        div()
+                            .relative()
+                            .max_w_full()
+                            .bg(rgb(CHECKER_DARK))
+                            .child(checkerboard())
+                            .child(image)
+                            .into_any_element()
+                    }
+                    None => div()
+                        .p(px(24.))
+                        .text_size(px(12.))
+                        .italic()
+                        .text_color(secondary)
+                        .child("No file")
+                        .into_any_element(),
+                })
+        };
     let failed = diff_error;
     let body = match sides {
         ImageSides::Loading => loading_diff(cx),
@@ -1215,11 +1556,25 @@ fn comment_group(
         .font_family(super::parts::MONO);
     let mut text = ReadingOrder::after(order);
     for comment in comments {
-        group = group.child(comment_display(comment, &Placement::Diff, &actions, &mut text, cx));
+        group = group.child(comment_display(
+            comment,
+            &Placement::Diff,
+            &actions,
+            &mut text,
+            cx,
+        ));
     }
     match input {
         Some((input, has_text)) => group
-            .child(comment_input(&input, has_text, draft_label.unwrap_or_default(), adding, &actions, window, cx))
+            .child(comment_input(
+                &input,
+                has_text,
+                draft_label.unwrap_or_default(),
+                adding,
+                &actions,
+                window,
+                cx,
+            ))
             .into_any_element(),
         None => group.into_any_element(),
     }
@@ -1230,14 +1585,21 @@ fn comment_group(
 pub fn parse_iso(text: &str) -> Option<i64> {
     let (date, rest) = text.split_once('T')?;
     let mut ymd = date.split('-');
-    let (year, month, day): (i64, i64, i64) = (ymd.next()?.parse().ok()?, ymd.next()?.parse().ok()?, ymd.next()?.parse().ok()?);
+    let (year, month, day): (i64, i64, i64) = (
+        ymd.next()?.parse().ok()?,
+        ymd.next()?.parse().ok()?,
+        ymd.next()?.parse().ok()?,
+    );
     let (time, offset) = match rest.find(['+', '-', 'Z']) {
         Some(at) => (&rest[..at], &rest[at..]),
         None => (rest, ""),
     };
     let mut hms = time.split(':');
-    let (hour, minute, second): (i64, i64, i64) =
-        (hms.next()?.parse().ok()?, hms.next()?.parse().ok()?, hms.next().unwrap_or("0").split('.').next()?.parse().ok()?);
+    let (hour, minute, second): (i64, i64, i64) = (
+        hms.next()?.parse().ok()?,
+        hms.next()?.parse().ok()?,
+        hms.next().unwrap_or("0").split('.').next()?.parse().ok()?,
+    );
     let offset_minutes = match offset.chars().next() {
         Some(sign @ ('+' | '-')) => {
             let (h, m) = offset[1..].split_once(':').unwrap_or((&offset[1..], "0"));
@@ -1273,12 +1635,18 @@ mod tests {
     fn iso_times_with_offsets_become_epoch_milliseconds() {
         assert_eq!(parse_iso("1970-01-01T00:00:00Z"), Some(0));
         assert_eq!(parse_iso("1970-01-01T08:00:00+08:00"), Some(0));
-        assert_eq!(parse_iso("2000-03-01T00:00:01-01:30"), Some(951_868_801_000 + 5_400_000));
+        assert_eq!(
+            parse_iso("2000-03-01T00:00:01-01:30"),
+            Some(951_868_801_000 + 5_400_000)
+        );
         assert_eq!(parse_iso("not a date"), None);
     }
 
     fn square(left: f32, top: f32, right: f32, bottom: f32) -> Bounds<Pixels> {
-        Bounds::from_corners(gpui_kit::point(px(left), px(top)), gpui_kit::point(px(right), px(bottom)))
+        Bounds::from_corners(
+            gpui_kit::point(px(left), px(top)),
+            gpui_kit::point(px(right), px(bottom)),
+        )
     }
 
     #[test]
@@ -1286,12 +1654,30 @@ mod tests {
         // 32×32: 4×4 whole squares, half of them light.
         let squares = checker_squares(square(100., 50., 132., 82.));
         assert_eq!(squares.len(), 8, "{squares:?}");
-        assert!(squares.contains(&square(116., 58., 124., 66.)), "above right of the centre");
-        assert!(squares.contains(&square(108., 66., 116., 74.)), "below left of the centre");
-        assert!(!squares.contains(&square(108., 58., 116., 66.)), "above left of the centre");
-        assert!(!squares.contains(&square(116., 66., 124., 74.)), "below right of the centre");
-        assert!(!squares.contains(&square(100., 50., 108., 58.)), "the corner, as above left");
-        assert!(squares.contains(&square(108., 50., 116., 58.)), "beside the corner");
+        assert!(
+            squares.contains(&square(116., 58., 124., 66.)),
+            "above right of the centre"
+        );
+        assert!(
+            squares.contains(&square(108., 66., 116., 74.)),
+            "below left of the centre"
+        );
+        assert!(
+            !squares.contains(&square(108., 58., 116., 66.)),
+            "above left of the centre"
+        );
+        assert!(
+            !squares.contains(&square(116., 66., 124., 74.)),
+            "below right of the centre"
+        );
+        assert!(
+            !squares.contains(&square(100., 50., 108., 58.)),
+            "the corner, as above left"
+        );
+        assert!(
+            squares.contains(&square(108., 50., 116., 58.)),
+            "beside the corner"
+        );
     }
 
     #[test]
@@ -1311,7 +1697,10 @@ mod tests {
                 square(10., 18., 18., 20.),
             ]
         );
-        assert!(checker_squares(square(5., 5., 5., 9.)).is_empty(), "nothing to fill");
+        assert!(
+            checker_squares(square(5., 5., 5., 9.)).is_empty(),
+            "nothing to fill"
+        );
     }
 
     #[test]
@@ -1328,7 +1717,10 @@ mod tests {
 
     impl gpui_kit::Render for Host {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div().w(px(400.)).h(px(300.)).child(Diff::new(&self.state).size_full())
+            div()
+                .w(px(400.))
+                .h(px(300.))
+                .child(Diff::new(&self.state).size_full())
         }
     }
 
@@ -1339,7 +1731,9 @@ mod tests {
 
     /// `name` with its 40 lines replaced by `new 0`, `new 1`, …, each prefixed by `prefix`.
     fn rewritten(name: &str, prefix: &str) -> String {
-        let mut patch = format!("diff --git a/{name} b/{name}\n--- a/{name}\n+++ b/{name}\n@@ -1,40 +1,40 @@\n");
+        let mut patch = format!(
+            "diff --git a/{name} b/{name}\n--- a/{name}\n+++ b/{name}\n@@ -1,40 +1,40 @@\n"
+        );
         patch.extend((0..40).map(|line| format!("-old {line}\n")));
         patch.extend((0..40).map(|line| format!("+{prefix}new {line}\n")));
         patch
@@ -1347,7 +1741,9 @@ mod tests {
 
     /// `name` whose 41st line becomes `change` after 40 unchanged lines (the Kit folds them).
     fn folded(name: &str, change: &str) -> String {
-        let mut patch = format!("diff --git a/{name} b/{name}\n--- a/{name}\n+++ b/{name}\n@@ -1,41 +1,41 @@\n");
+        let mut patch = format!(
+            "diff --git a/{name} b/{name}\n--- a/{name}\n+++ b/{name}\n@@ -1,41 +1,41 @@\n"
+        );
         patch.extend((0..40).map(|line| format!(" same {line}\n")));
         patch.push_str(&format!("-old\n+{change}\n"));
         patch
@@ -1357,12 +1753,20 @@ mod tests {
         DiffFile::parse(patch).expect("a valid patch")
     }
 
-    fn three_files(cx: &mut gpui_kit::TestAppContext) -> (Entity<DiffState>, &mut gpui_kit::VisualTestContext) {
-        let patch: String = ["a.txt", "b.txt", "c.txt"].iter().map(|name| rewritten(name, "")).collect();
+    fn three_files(
+        cx: &mut gpui_kit::TestAppContext,
+    ) -> (Entity<DiffState>, &mut gpui_kit::VisualTestContext) {
+        let patch: String = ["a.txt", "b.txt", "c.txt"]
+            .iter()
+            .map(|name| rewritten(name, ""))
+            .collect();
         shown(&patch, cx)
     }
 
-    fn shown<'a>(patch: &str, cx: &'a mut gpui_kit::TestAppContext) -> (Entity<DiffState>, &'a mut gpui_kit::VisualTestContext) {
+    fn shown<'a>(
+        patch: &str,
+        cx: &'a mut gpui_kit::TestAppContext,
+    ) -> (Entity<DiffState>, &'a mut gpui_kit::VisualTestContext) {
         cx.update(gpui_kit::init);
         let files = parsed(patch);
         let state = cx.new(|cx| DiffState::new(files, cx));
@@ -1377,7 +1781,11 @@ mod tests {
         (state, cx)
     }
 
-    fn header_top(state: &Entity<DiffState>, path: &str, cx: &mut gpui_kit::VisualTestContext) -> Option<Pixels> {
+    fn header_top(
+        state: &Entity<DiffState>,
+        path: &str,
+        cx: &mut gpui_kit::VisualTestContext,
+    ) -> Option<Pixels> {
         cx.update(|_, cx| state.read(cx).file_header_top(path))
     }
 
@@ -1385,7 +1793,11 @@ mod tests {
     fn the_next_header_takes_the_place_of_a_collapsed_one(cx: &mut gpui_kit::TestAppContext) {
         let (state, cx) = three_files(cx);
         assert_eq!(header_top(&state, "a.txt", cx), Some(px(0.)));
-        assert_eq!(header_top(&state, "b.txt", cx), None, "a screen and more below");
+        assert_eq!(
+            header_top(&state, "b.txt", cx),
+            None,
+            "a screen and more below"
+        );
 
         // The rows above it are estimated until laid out: again once they are on screen.
         for _ in 0..2 {
@@ -1414,31 +1826,87 @@ mod tests {
     #[test]
     fn only_a_press_that_clicks_a_line_number_comments() {
         let comment = |side, line| Some(("file.txt".to_owned(), side, line));
-        let unread = || -> Option<DiffLinePosition> { panic!("only the end of a press reads the line clicked") };
+        let unread = || -> Option<DiffLinePosition> {
+            panic!("only the end of a press reads the line clicked")
+        };
         let one = lines(DiffSide::Modified, 2, 2);
         let mut press = LinePress::Idle;
-        assert_eq!(press.follow(&DiffEvent::SelectionStarted(one.clone()), unread), None);
-        assert_eq!(press.follow(&DiffEvent::SelectionChanged(Some(one.clone())), unread), None);
-        assert_eq!(press.follow(&DiffEvent::SelectionEnded(one.clone()), || at(DiffSide::Modified, 2)), comment(Side::Modified, 2));
+        assert_eq!(
+            press.follow(&DiffEvent::SelectionStarted(one.clone()), unread),
+            None
+        );
+        assert_eq!(
+            press.follow(&DiffEvent::SelectionChanged(Some(one.clone())), unread),
+            None
+        );
+        assert_eq!(
+            press.follow(&DiffEvent::SelectionEnded(one.clone()), || at(
+                DiffSide::Modified,
+                2
+            )),
+            comment(Side::Modified, 2)
+        );
         // Shift+Up/Down and Cmd/Ctrl+A end a selection with no press, also after a click.
-        assert_eq!(press.follow(&DiffEvent::SelectionEnded(one.clone()), unread), None);
-        assert_eq!(press.follow(&DiffEvent::SelectionEnded(lines(DiffSide::Modified, 1, 4)), unread), None);
+        assert_eq!(
+            press.follow(&DiffEvent::SelectionEnded(one.clone()), unread),
+            None
+        );
+        assert_eq!(
+            press.follow(
+                &DiffEvent::SelectionEnded(lines(DiffSide::Modified, 1, 4)),
+                unread
+            ),
+            None
+        );
 
         // A press released elsewhere (another line number, the code, a header, outside the
         // diff) clicked no line number, also with its line still the only one selected.
-        assert_eq!(press.follow(&DiffEvent::SelectionStarted(one.clone()), unread), None);
-        assert_eq!(press.follow(&DiffEvent::SelectionEnded(one.clone()), || None), None);
-        assert_eq!(press.follow(&DiffEvent::SelectionStarted(one), unread), None);
-        assert_eq!(press.follow(&DiffEvent::SelectionEnded(lines(DiffSide::Modified, 2, 4)), || None), None);
+        assert_eq!(
+            press.follow(&DiffEvent::SelectionStarted(one.clone()), unread),
+            None
+        );
+        assert_eq!(
+            press.follow(&DiffEvent::SelectionEnded(one.clone()), || None),
+            None
+        );
+        assert_eq!(
+            press.follow(&DiffEvent::SelectionStarted(one), unread),
+            None
+        );
+        assert_eq!(
+            press.follow(
+                &DiffEvent::SelectionEnded(lines(DiffSide::Modified, 2, 4)),
+                || None
+            ),
+            None
+        );
 
         // A Shift-click selects from the anchor to the line clicked, below or above it, and
         // comments there; on a removed line too, also across sides (Unified).
         let extended = lines(DiffSide::Modified, 1, 3);
-        assert_eq!(press.follow(&DiffEvent::SelectionStarted(extended.clone()), unread), None);
-        assert_eq!(press.follow(&DiffEvent::SelectionEnded(extended), || at(DiffSide::Modified, 1)), comment(Side::Modified, 1));
+        assert_eq!(
+            press.follow(&DiffEvent::SelectionStarted(extended.clone()), unread),
+            None
+        );
+        assert_eq!(
+            press.follow(&DiffEvent::SelectionEnded(extended), || at(
+                DiffSide::Modified,
+                1
+            )),
+            comment(Side::Modified, 1)
+        );
         let across = lines(DiffSide::Original, 3, 3).with_end_side(DiffSide::Modified);
-        assert_eq!(press.follow(&DiffEvent::SelectionStarted(across.clone()), unread), None);
-        assert_eq!(press.follow(&DiffEvent::SelectionEnded(across), || at(DiffSide::Original, 3)), comment(Side::Original, 3));
+        assert_eq!(
+            press.follow(&DiffEvent::SelectionStarted(across.clone()), unread),
+            None
+        );
+        assert_eq!(
+            press.follow(&DiffEvent::SelectionEnded(across), || at(
+                DiffSide::Original,
+                3
+            )),
+            comment(Side::Original, 3)
+        );
     }
 
     /// A one-file diff that comments where `line_click` says, with `found` the find's chosen
@@ -1452,12 +1920,17 @@ mod tests {
 
     impl gpui_kit::Render for Commenting {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div().w(px(400.)).h(px(300.)).child(Diff::new(&self.state).size_full())
+            div()
+                .w(px(400.))
+                .h(px(300.))
+                .child(Diff::new(&self.state).size_full())
         }
     }
 
     #[gpui_kit::test]
-    fn a_click_on_a_line_number_comments_and_keyboard_and_drag_selections_do_not(cx: &mut gpui_kit::TestAppContext) {
+    fn a_click_on_a_line_number_comments_and_keyboard_and_drag_selections_do_not(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
         use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
 
         cx.update(gpui_kit::init);
@@ -1468,28 +1941,51 @@ mod tests {
             let state = state.clone();
             move |_, cx| {
                 let mut press = LinePress::Idle;
-                let events = cx.subscribe(&state, move |host: &mut Commenting, state, event: &DiffEvent, cx| {
-                    if let Some(comment) = line_click(&mut press, &state, event, host.found.as_ref(), cx) {
-                        host.comments.push(comment);
-                    }
-                });
-                Commenting { state, comments: Vec::new(), found: None, _events: events }
+                let events = cx.subscribe(
+                    &state,
+                    move |host: &mut Commenting, state, event: &DiffEvent, cx| {
+                        if let Some(comment) =
+                            line_click(&mut press, &state, event, host.found.as_ref(), cx)
+                        {
+                            host.comments.push(comment);
+                        }
+                    },
+                );
+                Commenting {
+                    state,
+                    comments: Vec::new(),
+                    found: None,
+                    _events: events,
+                }
             }
         });
         for _ in 0..3 {
             draw(cx);
         }
         let number = |line: usize, cx: &mut gpui_kit::VisualTestContext| {
-            cx.update(|window, _| window.find_by_label(&format!("Select Modified line {line}")).bounds().center())
+            cx.update(|window, _| {
+                window
+                    .find_by_label(&format!("Select Modified line {line}"))
+                    .bounds()
+                    .center()
+            })
         };
-        let comments = |cx: &mut gpui_kit::VisualTestContext| cx.update(|_, cx| host.read(cx).comments.clone());
-        let selected = |cx: &mut gpui_kit::VisualTestContext| cx.update(|_, cx| state.read(cx).selected_lines());
+        let comments = |cx: &mut gpui_kit::VisualTestContext| {
+            cx.update(|_, cx| host.read(cx).comments.clone())
+        };
+        let selected = |cx: &mut gpui_kit::VisualTestContext| {
+            cx.update(|_, cx| state.read(cx).selected_lines())
+        };
 
         let at = number(2, cx);
         cx.simulate_click(at, gpui_kit::Modifiers::none());
         draw(cx);
         assert_eq!(comments(cx), [("file.txt".to_owned(), Side::Modified, 2)]);
-        assert_eq!(selected(cx), None, "the clicked line does not stay selected");
+        assert_eq!(
+            selected(cx),
+            None,
+            "the clicked line does not stay selected"
+        );
 
         // The click focused the diff: Shift+Down and select-all select lines, nothing more.
         cx.simulate_keystrokes("shift-down");
@@ -1509,17 +2005,27 @@ mod tests {
         // A press on a line number released off the line numbers, in the code or outside the
         // diff, selects that line and comments nowhere: no click lands on a line number.
         let from = number(2, cx);
-        for to in [gpui_kit::point(from.x + px(200.), from.y), gpui_kit::point(px(600.), from.y)] {
+        for to in [
+            gpui_kit::point(from.x + px(200.), from.y),
+            gpui_kit::point(px(600.), from.y),
+        ] {
             cx.update(|window, cx| window.drag(from, to, cx));
             draw(cx);
-            assert_eq!(selected(cx), Some(lines(DiffSide::Modified, 2, 2)), "released at {to:?}");
+            assert_eq!(
+                selected(cx),
+                Some(lines(DiffSide::Modified, 2, 2)),
+                "released at {to:?}"
+            );
             assert_eq!(comments(cx).len(), 1, "released at {to:?}");
         }
 
         let at = number(3, cx);
         cx.simulate_click(at, gpui_kit::Modifiers::none());
         draw(cx);
-        assert_eq!(comments(cx)[1..], [("file.txt".to_owned(), Side::Modified, 3)]);
+        assert_eq!(
+            comments(cx)[1..],
+            [("file.txt".to_owned(), Side::Modified, 3)]
+        );
         assert_eq!(selected(cx), None);
 
         // Find chose a match on line 1. A Shift-click on line 4, which the Kit takes to extend
@@ -1530,13 +2036,19 @@ mod tests {
         let at = number(4, cx);
         cx.simulate_click(at, gpui_kit::Modifiers::shift());
         draw(cx);
-        assert_eq!(comments(cx)[2..], [("file.txt".to_owned(), Side::Modified, 4)]);
+        assert_eq!(
+            comments(cx)[2..],
+            [("file.txt".to_owned(), Side::Modified, 4)]
+        );
         assert_eq!(selected(cx), Some(found.clone()));
         // And after a plain click.
         let at = number(2, cx);
         cx.simulate_click(at, gpui_kit::Modifiers::none());
         draw(cx);
-        assert_eq!(comments(cx)[3..], [("file.txt".to_owned(), Side::Modified, 2)]);
+        assert_eq!(
+            comments(cx)[3..],
+            [("file.txt".to_owned(), Side::Modified, 2)]
+        );
         assert_eq!(selected(cx), Some(found.clone()));
 
         // A press dragged to another line number and back, released on the one it pressed, is
@@ -1550,12 +2062,20 @@ mod tests {
         cx.simulate_mouse_move(at, Some(left), none);
         cx.simulate_mouse_up(at, left, none);
         draw(cx);
-        assert_eq!(comments(cx)[4..], [("file.txt".to_owned(), Side::Modified, 3)]);
+        assert_eq!(
+            comments(cx)[4..],
+            [("file.txt".to_owned(), Side::Modified, 3)]
+        );
         assert_eq!(selected(cx), Some(found));
     }
 
     fn listed(path: &str, staged: Option<Staging>) -> ListedFile {
-        ListedFile { path: path.to_owned(), status: FileChangeStatus::Modified, stats: FileChangeStats::Unknown, staged }
+        ListedFile {
+            path: path.to_owned(),
+            status: FileChangeStatus::Modified,
+            stats: FileChangeStats::Unknown,
+            staged,
+        }
     }
 
     #[test]
@@ -1568,10 +2088,17 @@ mod tests {
         ];
         assert_eq!(
             file_headers(&order),
-            [(0, vec![Staging::Unstaged]), (1, vec![Staging::Staged, Staging::Unstaged]), (3, vec![Staging::Staged])]
+            [
+                (0, vec![Staging::Unstaged]),
+                (1, vec![Staging::Staged, Staging::Unstaged]),
+                (3, vec![Staging::Staged])
+            ]
         );
         // Committed files have no button.
-        assert_eq!(file_headers(&[listed("a.txt", None), listed("b.txt", None)]), [(0, vec![]), (1, vec![])]);
+        assert_eq!(
+            file_headers(&[listed("a.txt", None), listed("b.txt", None)]),
+            [(0, vec![]), (1, vec![])]
+        );
         assert_eq!(file_headers(&[]), []);
     }
 
@@ -1587,17 +2114,30 @@ mod tests {
     }
 
     /// `file.txt` with its second line `two` changed to `fresh words` (shown unified).
-    fn one_change(cx: &mut gpui_kit::TestAppContext) -> (Entity<DiffState>, &mut gpui_kit::VisualTestContext) {
-        shown("diff --git a/file.txt b/file.txt\n--- a/file.txt\n+++ b/file.txt\n@@ -1,2 +1,2 @@\n one\n-two\n+fresh words\n", cx)
+    fn one_change(
+        cx: &mut gpui_kit::TestAppContext,
+    ) -> (Entity<DiffState>, &mut gpui_kit::VisualTestContext) {
+        shown(
+            "diff --git a/file.txt b/file.txt\n--- a/file.txt\n+++ b/file.txt\n@@ -1,2 +1,2 @@\n one\n-two\n+fresh words\n",
+            cx,
+        )
     }
 
     type TextAt = Option<(DiffLinePosition, SharedString, usize)>;
 
     /// The points along the row of `file.txt`'s new line `line`, a pixel apart from its line
     /// number to the right edge, and the text under each.
-    fn along(state: &Entity<DiffState>, line: usize, cx: &mut gpui_kit::VisualTestContext) -> Vec<(gpui_kit::Point<Pixels>, TextAt)> {
+    fn along(
+        state: &Entity<DiffState>,
+        line: usize,
+        cx: &mut gpui_kit::VisualTestContext,
+    ) -> Vec<(gpui_kit::Point<Pixels>, TextAt)> {
         use gpui_kit::test::TestQueryExt as _;
-        let number = cx.update(|window, _| window.find_by_label(&format!("Select Modified line {line}")).bounds());
+        let number = cx.update(|window, _| {
+            window
+                .find_by_label(&format!("Select Modified line {line}"))
+                .bounds()
+        });
         let (left, y) = (f32::from(number.left()) as usize, number.center().y);
         (left..400)
             .map(|x| {
@@ -1608,13 +2148,22 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn the_text_under_a_point_is_a_character_of_its_line_and_none_beside_it(cx: &mut gpui_kit::TestAppContext) {
+    fn the_text_under_a_point_is_a_character_of_its_line_and_none_beside_it(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
         let (state, cx) = one_change(cx);
         let row = along(&state, 2, cx);
         assert_eq!(row[0].1, None, "the line number is no text");
         // Nor is the row's space after the line's text (well over 100px of it).
-        let end = row.iter().rposition(|(_, hit)| hit.is_some()).expect("painted");
-        assert!(row.len() - end > 100, "the text ends {} px before the edge", row.len() - end);
+        let end = row
+            .iter()
+            .rposition(|(_, hit)| hit.is_some())
+            .expect("painted");
+        assert!(
+            row.len() - end > 100,
+            "the text ends {} px before the edge",
+            row.len() - end
+        );
         let line = DiffLinePosition::new("file.txt", DiffSide::Modified, 2);
         let mut offsets: Vec<usize> = row
             .iter()
@@ -1630,24 +2179,44 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn a_right_click_offers_the_selection_else_the_word_on_a_files_rows(cx: &mut gpui_kit::TestAppContext) {
+    fn a_right_click_offers_the_selection_else_the_word_on_a_files_rows(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
         use treeterm_model::review_find::DiffMenu;
         let (state, cx) = one_change(cx);
         let row = along(&state, 2, cx);
-        let on_words = row.iter().find(|(_, hit)| hit.as_ref().is_some_and(|(_, _, offset)| *offset == 8)).expect("painted").0;
-        let end = row.iter().rposition(|(_, hit)| hit.is_some()).expect("painted");
+        let on_words = row
+            .iter()
+            .find(|(_, hit)| hit.as_ref().is_some_and(|(_, _, offset)| *offset == 8))
+            .expect("painted")
+            .0;
+        let end = row
+            .iter()
+            .rposition(|(_, hit)| hit.is_some())
+            .expect("painted");
         let after = row[end + 20].0;
         assert_eq!(row[end + 20].1, None);
         let below = gpui_kit::point(px(200.), px(295.));
         let menu = |at, found: Option<&DiffLineRange>, cx: &mut gpui_kit::VisualTestContext| {
             cx.update(|_, cx| super::super::find::diff_menu_at(&state, at, found, cx))
         };
-        let offer = |copy: &str, search: &str| Some((SharedString::from("file.txt"), DiffMenu { copy: copy.into(), search: search.into() }));
-        let selected = |cx: &mut gpui_kit::VisualTestContext| cx.update(|_, cx| state.read(cx).selected_text(cx));
+        let offer = |copy: &str, search: &str| {
+            Some((
+                SharedString::from("file.txt"),
+                DiffMenu {
+                    copy: copy.into(),
+                    search: search.into(),
+                },
+            ))
+        };
+        let selected = |cx: &mut gpui_kit::VisualTestContext| {
+            cx.update(|_, cx| state.read(cx).selected_text(cx))
+        };
         // Selects `range`, and gives the diff's selection back (as the find keeps it).
         let select = |range: DiffLineRange, cx: &mut gpui_kit::VisualTestContext| {
             state.update(cx, |s, cx| s.set_selected_lines(Some(range), cx));
-            cx.update(|_, cx| state.read(cx).selected_lines()).expect("selected")
+            cx.update(|_, cx| state.read(cx).selected_lines())
+                .expect("selected")
         };
 
         // Nothing selected: the word under the pointer, else no menu.
@@ -1686,7 +2255,12 @@ mod tests {
             draw(cx);
         }
         let file_at = |y: f32, cx: &mut gpui_kit::VisualTestContext| {
-            cx.update(|_, cx| state.read(cx).file_at(gpui_kit::point(px(200.), px(y))).map(|p| p.to_string()))
+            cx.update(|_, cx| {
+                state
+                    .read(cx)
+                    .file_at(gpui_kit::point(px(200.), px(y)))
+                    .map(|p| p.to_string())
+            })
         };
         // The rows start under the diff's 1px border.
         assert_eq!(file_at(0., cx), None, "on the border");
@@ -1695,7 +2269,11 @@ mod tests {
         assert_eq!(file_at(101., cx).as_deref(), Some("b.txt"));
         assert_eq!(file_at(298., cx).as_deref(), Some("b.txt"));
         assert_eq!(file_at(299., cx), None, "below the rows");
-        assert_eq!(cx.update(|_, cx| state.read(cx).file_at(gpui_kit::point(px(400.), px(50.)))), None, "beside them");
+        assert_eq!(
+            cx.update(|_, cx| state.read(cx).file_at(gpui_kit::point(px(400.), px(50.)))),
+            None,
+            "beside them"
+        );
     }
 
     #[gpui_kit::test]
@@ -1704,7 +2282,14 @@ mod tests {
         let (state, cx) = three_files(cx);
         let line = DiffLinePosition::new("b.txt", DiffSide::Modified, 20);
         let top = |cx: &mut gpui_kit::VisualTestContext| {
-            cx.update(|window, _| f32::from(window.find_by_label("Select Modified line 20").bounds().top()))
+            cx.update(|window, _| {
+                f32::from(
+                    window
+                        .find_by_label("Select Modified line 20")
+                        .bounds()
+                        .top(),
+                )
+            })
         };
         state.update(cx, |s, cx| s.scroll_to_line(line.clone(), cx));
         draw(cx);
@@ -1714,26 +2299,47 @@ mod tests {
             state.update(cx, |s, cx| s.scroll_to_line_at(line.clone(), 1. / 3., cx));
             draw(cx);
         }
-        assert!((top(cx) - at_top - 100.).abs() <= 1., "{} below the top", top(cx) - at_top);
+        assert!(
+            (top(cx) - at_top - 100.).abs() <= 1.,
+            "{} below the top",
+            top(cx) - at_top
+        );
 
         // At the start of the list it stops there.
-        state.update(cx, |s, cx| s.scroll_to_line_at(DiffLinePosition::new("a.txt", DiffSide::Modified, 1), 1. / 3., cx));
+        state.update(cx, |s, cx| {
+            s.scroll_to_line_at(
+                DiffLinePosition::new("a.txt", DiffSide::Modified, 1),
+                1. / 3.,
+                cx,
+            )
+        });
         draw(cx);
         assert_eq!(header_top(&state, "a.txt", cx), Some(px(0.)));
     }
 
     fn band(state: &Entity<DiffState>, cx: &mut gpui_kit::VisualTestContext) -> Vec<String> {
-        cx.update(|_, cx| state.read(cx).top_band().iter().map(|p| p.to_string()).collect())
+        cx.update(|_, cx| {
+            state
+                .read(cx)
+                .top_band()
+                .iter()
+                .map(|p| p.to_string())
+                .collect()
+        })
     }
 
     /// The bands `state` reports from now on.
-    fn reports(state: &Entity<DiffState>, cx: &mut gpui_kit::VisualTestContext) -> (Rc<std::cell::RefCell<Vec<Vec<String>>>>, Subscription) {
+    fn reports(
+        state: &Entity<DiffState>,
+        cx: &mut gpui_kit::VisualTestContext,
+    ) -> (Rc<std::cell::RefCell<Vec<Vec<String>>>>, Subscription) {
         let reported = Rc::new(std::cell::RefCell::new(Vec::new()));
         let seen = reported.clone();
         let subscription = cx.update(|_, cx| {
             cx.subscribe(state, move |_, event: &DiffEvent, _| {
                 if let DiffEvent::TopBandChanged(band) = event {
-                    seen.borrow_mut().push(band.iter().map(|p| p.to_string()).collect());
+                    seen.borrow_mut()
+                        .push(band.iter().map(|p| p.to_string()).collect());
                 }
             })
         });
@@ -1753,7 +2359,10 @@ mod tests {
         }
         assert_eq!(header_top(&state, "b.txt", cx), Some(px(10.)));
         assert_eq!(band(&state, cx), ["a.txt", "b.txt"]);
-        assert_eq!(reported.borrow().last().cloned(), Some(vec!["a.txt".to_owned(), "b.txt".to_owned()]));
+        assert_eq!(
+            reported.borrow().last().cloned(),
+            Some(vec!["a.txt".to_owned(), "b.txt".to_owned()])
+        );
 
         // Scrolled into b.txt: b.txt alone. A scroll within it reports nothing more.
         state.update(cx, |s, cx| s.scroll_file_header_to("b.txt", px(-60.), cx));
@@ -1764,30 +2373,49 @@ mod tests {
         draw(cx);
         draw(cx);
         assert_eq!(reported.borrow().len(), count);
-        assert_eq!(reported.borrow().last().cloned(), Some(vec!["b.txt".to_owned()]));
+        assert_eq!(
+            reported.borrow().last().cloned(),
+            Some(vec!["b.txt".to_owned()])
+        );
 
         // A jump counts too.
         state.update(cx, |s, cx| s.scroll_to_file("c.txt", cx));
         draw(cx);
         assert_eq!(band(&state, cx), ["c.txt"]);
-        assert_eq!(reported.borrow().last().cloned(), Some(vec!["c.txt".to_owned()]));
+        assert_eq!(
+            reported.borrow().last().cloned(),
+            Some(vec!["c.txt".to_owned()])
+        );
     }
 
     fn near(state: &Entity<DiffState>, cx: &mut gpui_kit::VisualTestContext) -> Vec<String> {
-        cx.update(|_, cx| state.read(cx).near_files().iter().map(|p| p.to_string()).collect())
+        cx.update(|_, cx| {
+            state
+                .read(cx)
+                .near_files()
+                .iter()
+                .map(|p| p.to_string())
+                .collect()
+        })
     }
 
     #[gpui_kit::test]
-    fn the_files_within_1500px_of_the_viewport_are_reported_near(cx: &mut gpui_kit::TestAppContext) {
+    fn the_files_within_1500px_of_the_viewport_are_reported_near(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
         // Five files, each far taller than the 300px viewport.
-        let patch: String = ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"].iter().map(|name| rewritten(name, "")).collect();
+        let patch: String = ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"]
+            .iter()
+            .map(|name| rewritten(name, ""))
+            .collect();
         let (state, cx) = shown(&patch, cx);
         let reported = Rc::new(std::cell::RefCell::new(Vec::new()));
         let seen = reported.clone();
         let _subscription = cx.update(|_, cx| {
             cx.subscribe(&state, move |_, event: &DiffEvent, _| {
                 if let DiffEvent::NearFilesChanged(near) = event {
-                    seen.borrow_mut().push(near.iter().map(|p| p.to_string()).collect::<Vec<_>>());
+                    seen.borrow_mut()
+                        .push(near.iter().map(|p| p.to_string()).collect::<Vec<_>>());
                 }
             })
         });
@@ -1799,7 +2427,14 @@ mod tests {
         draw(cx);
         draw(cx);
         assert_eq!(near(&state, cx), ["b.txt", "c.txt", "d.txt"]);
-        assert_eq!(reported.borrow().last().cloned(), Some(vec!["b.txt".to_owned(), "c.txt".to_owned(), "d.txt".to_owned()]));
+        assert_eq!(
+            reported.borrow().last().cloned(),
+            Some(vec![
+                "b.txt".to_owned(),
+                "c.txt".to_owned(),
+                "d.txt".to_owned()
+            ])
+        );
 
         // A collapsed file counts by its header: with b.txt and c.txt collapsed, a.txt's
         // rows, those headers and d.txt's from the top.
@@ -1838,21 +2473,45 @@ mod tests {
         let (reported, _subscription) = reports(&state, cx);
 
         // a.txt changes, d.txt comes in collapsed and e.txt open.
-        let patch: String = [rewritten("a.txt", "x"), rewritten("b.txt", ""), rewritten("c.txt", ""), rewritten("d.txt", ""), rewritten("e.txt", "")].concat();
-        state.update(cx, |s, cx| s.update_files(parsed(&patch), [SharedString::from("d.txt")], [], cx));
+        let patch: String = [
+            rewritten("a.txt", "x"),
+            rewritten("b.txt", ""),
+            rewritten("c.txt", ""),
+            rewritten("d.txt", ""),
+            rewritten("e.txt", ""),
+        ]
+        .concat();
+        state.update(cx, |s, cx| {
+            s.update_files(parsed(&patch), [SharedString::from("d.txt")], [], cx)
+        });
         draw(cx);
         draw(cx);
-        assert_eq!(header_top(&state, "c.txt", cx), Some(px(100.)), "the same row of b.txt at the top");
-        let collapsed = |path: &str, cx: &mut gpui_kit::VisualTestContext| cx.update(|_, cx| state.read(cx).is_file_collapsed(path));
+        assert_eq!(
+            header_top(&state, "c.txt", cx),
+            Some(px(100.)),
+            "the same row of b.txt at the top"
+        );
+        let collapsed = |path: &str, cx: &mut gpui_kit::VisualTestContext| {
+            cx.update(|_, cx| state.read(cx).is_file_collapsed(path))
+        };
         assert!(collapsed("a.txt", cx));
         assert!(collapsed("d.txt", cx));
         assert!(!collapsed("e.txt", cx));
-        assert_eq!(cx.update(|_, cx| state.read(cx).selected_lines()), Some(selected), "b.txt did not change");
+        assert_eq!(
+            cx.update(|_, cx| state.read(cx).selected_lines()),
+            Some(selected),
+            "b.txt did not change"
+        );
         // The band is reported afresh, though it is the same.
         assert_eq!(*reported.borrow(), [vec!["b.txt".to_owned()]]);
 
         // b.txt changes: its selection goes.
-        let patch: String = [rewritten("a.txt", "x"), rewritten("b.txt", "x"), rewritten("c.txt", "")].concat();
+        let patch: String = [
+            rewritten("a.txt", "x"),
+            rewritten("b.txt", "x"),
+            rewritten("c.txt", ""),
+        ]
+        .concat();
         state.update(cx, |s, cx| s.update_files(parsed(&patch), [], [], cx));
         draw(cx);
         assert_eq!(cx.update(|_, cx| state.read(cx).selected_lines()), None);
@@ -1864,14 +2523,18 @@ mod tests {
         draw(cx);
         assert_eq!(header_top(&state, "c.txt", cx), Some(px(0.)));
         // And with none after it, the last one before it.
-        state.update(cx, |s, cx| s.update_files(parsed(&rewritten("a.txt", "x")), [], [], cx));
+        state.update(cx, |s, cx| {
+            s.update_files(parsed(&rewritten("a.txt", "x")), [], [], cx)
+        });
         draw(cx);
         assert_eq!(header_top(&state, "a.txt", cx), Some(px(0.)));
     }
 
     /// `name` with its two lines rewritten to `<new> one` and `<new> two`.
     fn small(name: &str, new: &str) -> String {
-        format!("diff --git a/{name} b/{name}\n--- a/{name}\n+++ b/{name}\n@@ -1,2 +1,2 @@\n-old one\n-old two\n+{new} one\n+{new} two\n")
+        format!(
+            "diff --git a/{name} b/{name}\n--- a/{name}\n+++ b/{name}\n@@ -1,2 +1,2 @@\n-old one\n-old two\n+{new} one\n+{new} two\n"
+        )
     }
 
     /// a.txt rewritten to `a`, b.txt to `b` ([`small`]).
@@ -1880,7 +2543,13 @@ mod tests {
     }
 
     /// The middle of the left edge of the character `offset` of `path`'s new line `line`.
-    fn char_at(state: &Entity<DiffState>, path: &str, line: usize, offset: usize, cx: &mut gpui_kit::VisualTestContext) -> gpui_kit::Point<Pixels> {
+    fn char_at(
+        state: &Entity<DiffState>,
+        path: &str,
+        line: usize,
+        offset: usize,
+        cx: &mut gpui_kit::VisualTestContext,
+    ) -> gpui_kit::Point<Pixels> {
         let want = DiffLinePosition::new(path, DiffSide::Modified, line);
         let over: Vec<(usize, usize)> = cx.update(|_, cx| {
             let state = state.read(cx);
@@ -1888,18 +2557,31 @@ mod tests {
                 .flat_map(|y| (0..400).map(move |x| (x, y)))
                 .filter(|(x, y)| {
                     let at = gpui_kit::point(px(*x as f32), px(*y as f32));
-                    state.text_at(at).is_some_and(|(position, _, at)| position == want && at == offset)
+                    state
+                        .text_at(at)
+                        .is_some_and(|(position, _, at)| position == want && at == offset)
                 })
                 .collect()
         });
-        let left = over.iter().map(|(x, _)| *x).min().unwrap_or_else(|| panic!("{path}:{line} has no character {offset} painted"));
-        let ys: Vec<usize> = over.iter().filter(|(x, _)| *x == left).map(|(_, y)| *y).collect();
+        let left = over
+            .iter()
+            .map(|(x, _)| *x)
+            .min()
+            .unwrap_or_else(|| panic!("{path}:{line} has no character {offset} painted"));
+        let ys: Vec<usize> = over
+            .iter()
+            .filter(|(x, _)| *x == left)
+            .map(|(_, y)| *y)
+            .collect();
         gpui_kit::point(px(left as f32), px(ys[ys.len() / 2] as f32))
     }
 
     /// [`shown`] in a window as the app opens one (under GPUI Kit's root), where text can be
     /// selected.
-    fn selectable<'a>(patch: &str, cx: &'a mut gpui_kit::TestAppContext) -> (Entity<DiffState>, &'a mut gpui_kit::VisualTestContext) {
+    fn selectable<'a>(
+        patch: &str,
+        cx: &'a mut gpui_kit::TestAppContext,
+    ) -> (Entity<DiffState>, &'a mut gpui_kit::VisualTestContext) {
         let files = parsed(patch);
         let (window, host) = cx.update(|cx| {
             gpui_kit::init(cx);
@@ -1921,16 +2603,23 @@ mod tests {
     #[gpui_kit::test]
     fn text_selected_in_a_file_left_as_it_was_stays_selected(cx: &mut gpui_kit::TestAppContext) {
         let (state, cx) = selectable(&two_small("new", "new"), cx);
-        let selected = |cx: &mut gpui_kit::VisualTestContext| cx.update(|_, cx| state.read(cx).selected_text(cx));
+        let selected = |cx: &mut gpui_kit::VisualTestContext| {
+            cx.update(|_, cx| state.read(cx).selected_text(cx))
+        };
         let (left, none) = (gpui_kit::MouseButton::Left, gpui_kit::Modifiers::none());
         // A drag over b.txt's text, still held, while a.txt's diff is read again: it goes on.
-        let (from, to) = (char_at(&state, "b.txt", 1, 4, cx), char_at(&state, "b.txt", 1, 6, cx));
+        let (from, to) = (
+            char_at(&state, "b.txt", 1, 4, cx),
+            char_at(&state, "b.txt", 1, 6, cx),
+        );
         cx.simulate_mouse_down(from, left, none);
         draw(cx);
         cx.simulate_mouse_move(to, Some(left), none);
         draw(cx);
         assert_eq!(selected(cx), "on");
-        state.update(cx, |s, cx| s.update_files(parsed(&two_small("newer", "new")), [], [], cx));
+        state.update(cx, |s, cx| {
+            s.update_files(parsed(&two_small("newer", "new")), [], [], cx)
+        });
         draw(cx);
         assert_eq!(selected(cx), "on");
         let to = char_at(&state, "b.txt", 2, 3, cx);
@@ -1940,57 +2629,87 @@ mod tests {
         assert_eq!(selected(cx), "one\nnew");
 
         // It stays as a.txt changes again, and goes when b.txt does.
-        state.update(cx, |s, cx| s.update_files(parsed(&two_small("newest", "new")), [], [], cx));
+        state.update(cx, |s, cx| {
+            s.update_files(parsed(&two_small("newest", "new")), [], [], cx)
+        });
         draw(cx);
         assert_eq!(selected(cx), "one\nnew");
-        state.update(cx, |s, cx| s.update_files(parsed(&two_small("newest", "newer")), [], [], cx));
+        state.update(cx, |s, cx| {
+            s.update_files(parsed(&two_small("newest", "newer")), [], [], cx)
+        });
         draw(cx);
         assert_eq!(selected(cx), "");
 
         // Text selected in b.txt goes too when a file before it goes (its place changes).
-        let (from, to) = (char_at(&state, "b.txt", 1, 6, cx), char_at(&state, "b.txt", 2, 5, cx));
+        let (from, to) = (
+            char_at(&state, "b.txt", 1, 6, cx),
+            char_at(&state, "b.txt", 2, 5, cx),
+        );
         cx.simulate_mouse_down(from, left, none);
         draw(cx);
         cx.simulate_mouse_move(to, Some(left), none);
         cx.simulate_mouse_up(to, left, none);
         draw(cx);
         assert_eq!(selected(cx), "one\nnewer");
-        state.update(cx, |s, cx| s.update_files(parsed(&small("b.txt", "newer")), [], [], cx));
+        state.update(cx, |s, cx| {
+            s.update_files(parsed(&small("b.txt", "newer")), [], [], cx)
+        });
         draw(cx);
         assert_eq!(selected(cx), "");
     }
 
     #[gpui_kit::test]
-    fn a_line_number_drag_goes_on_while_another_files_diff_changes(cx: &mut gpui_kit::TestAppContext) {
+    fn a_line_number_drag_goes_on_while_another_files_diff_changes(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
         use gpui_kit::test::TestQueryExt as _;
         let (state, cx) = shown(&two_small("new", "new"), cx);
         // b.txt's line number `line`: the lower of the two.
         let number = |line: usize, cx: &mut gpui_kit::VisualTestContext| {
             cx.update(|window, _| {
                 let found = window.find_all_by_label(&format!("Select Modified line {line}"));
-                found.iter().map(|n| n.bounds().center()).max_by(|a, b| f32::from(a.y).total_cmp(&f32::from(b.y))).expect("drawn")
+                found
+                    .iter()
+                    .map(|n| n.bounds().center())
+                    .max_by(|a, b| f32::from(a.y).total_cmp(&f32::from(b.y)))
+                    .expect("drawn")
             })
         };
         let (left, none) = (gpui_kit::MouseButton::Left, gpui_kit::Modifiers::none());
         let from = number(1, cx);
         cx.simulate_mouse_down(from, left, none);
         draw(cx);
-        state.update(cx, |s, cx| s.update_files(parsed(&two_small("newer", "new")), [], [], cx));
+        state.update(cx, |s, cx| {
+            s.update_files(parsed(&two_small("newer", "new")), [], [], cx)
+        });
         draw(cx);
         let to = number(2, cx);
         cx.simulate_mouse_move(to, Some(left), none);
         cx.simulate_mouse_up(to, left, none);
         draw(cx);
         let selected = cx.update(|_, cx| state.read(cx).selected_lines());
-        assert_eq!(selected, Some(DiffLineRange::new("b.txt", DiffSide::Modified, 1, 2)));
+        assert_eq!(
+            selected,
+            Some(DiffLineRange::new("b.txt", DiffSide::Modified, 1, 2))
+        );
     }
 
     #[gpui_kit::test]
     fn files_opened_as_their_rows_arrive_keep_the_place(cx: &mut gpui_kit::TestAppContext) {
-        let small = |name: &str| format!("diff --git a/{name} b/{name}\n--- a/{name}\n+++ b/{name}\n@@ -1,2 +1,2 @@\n-x\n-y\n+X\n+Y\n");
-        let patch: String = ["a.txt", "b.txt", "c.txt"].iter().map(|name| small(name)).collect();
+        let small = |name: &str| {
+            format!(
+                "diff --git a/{name} b/{name}\n--- a/{name}\n+++ b/{name}\n@@ -1,2 +1,2 @@\n-x\n-y\n+X\n+Y\n"
+            )
+        };
+        let patch: String = ["a.txt", "b.txt", "c.txt"]
+            .iter()
+            .map(|name| small(name))
+            .collect();
         // Bare headers, collapsed (their bodies drawn by the owner), the first at the top.
-        let headers: String = ["a.txt", "b.txt", "c.txt"].iter().map(|name| bare_header(name)).collect();
+        let headers: String = ["a.txt", "b.txt", "c.txt"]
+            .iter()
+            .map(|name| bare_header(name))
+            .collect();
         let (state, cx) = shown(&headers, cx);
         state.update(cx, |s, cx| {
             for name in ["a.txt", "b.txt", "c.txt"] {
@@ -1999,10 +2718,19 @@ mod tests {
         });
         draw(cx);
         // The rows of a.txt and b.txt arrive, opened; c.txt stays a collapsed header.
-        state.update(cx, |s, cx| s.update_files(parsed(&patch), [], ["a.txt", "b.txt"].map(SharedString::from), cx));
+        state.update(cx, |s, cx| {
+            s.update_files(
+                parsed(&patch),
+                [],
+                ["a.txt", "b.txt"].map(SharedString::from),
+                cx,
+            )
+        });
         draw(cx);
         draw(cx);
-        let collapsed = |path: &str, cx: &mut gpui_kit::VisualTestContext| cx.update(|_, cx| state.read(cx).is_file_collapsed(path));
+        let collapsed = |path: &str, cx: &mut gpui_kit::VisualTestContext| {
+            cx.update(|_, cx| state.read(cx).is_file_collapsed(path))
+        };
         assert!(!collapsed("a.txt", cx) && !collapsed("b.txt", cx) && collapsed("c.txt", cx));
         let kept = header_top(&state, "c.txt", cx);
         assert!(kept.is_some_and(|top| top > px(0.)), "{kept:?}");
@@ -2018,21 +2746,43 @@ mod tests {
 
     #[gpui_kit::test]
     fn an_unchanged_file_keeps_its_opened_folds(cx: &mut gpui_kit::TestAppContext) {
-        let (state, cx) = shown(&[folded("a.txt", "new"), folded("b.txt", "new")].concat(), cx);
-        assert!(header_top(&state, "b.txt", cx).is_some(), "a.txt folds its unchanged lines");
+        let (state, cx) = shown(
+            &[folded("a.txt", "new"), folded("b.txt", "new")].concat(),
+            cx,
+        );
+        assert!(
+            header_top(&state, "b.txt", cx).is_some(),
+            "a.txt folds its unchanged lines"
+        );
         // Opening a.txt's fold pushes b.txt off the screen.
-        state.update(cx, |s, cx| s.scroll_to_line(DiffLinePosition::new("a.txt", DiffSide::Modified, 1), cx));
+        state.update(cx, |s, cx| {
+            s.scroll_to_line(DiffLinePosition::new("a.txt", DiffSide::Modified, 1), cx)
+        });
         state.update(cx, |s, cx| s.scroll_to_file("a.txt", cx));
         draw(cx);
         assert_eq!(header_top(&state, "b.txt", cx), None);
 
         // b.txt changes: a.txt's fold stays open.
-        state.update(cx, |s, cx| s.update_files(parsed(&[folded("a.txt", "new"), folded("b.txt", "newer")].concat()), [], [], cx));
+        state.update(cx, |s, cx| {
+            s.update_files(
+                parsed(&[folded("a.txt", "new"), folded("b.txt", "newer")].concat()),
+                [],
+                [],
+                cx,
+            )
+        });
         draw(cx);
         assert_eq!(header_top(&state, "a.txt", cx), Some(px(0.)));
         assert_eq!(header_top(&state, "b.txt", cx), None);
         // a.txt changes: folded again.
-        state.update(cx, |s, cx| s.update_files(parsed(&[folded("a.txt", "newer"), folded("b.txt", "newer")].concat()), [], [], cx));
+        state.update(cx, |s, cx| {
+            s.update_files(
+                parsed(&[folded("a.txt", "newer"), folded("b.txt", "newer")].concat()),
+                [],
+                [],
+                cx,
+            )
+        });
         draw(cx);
         assert!(header_top(&state, "b.txt", cx).is_some());
 
@@ -2041,7 +2791,14 @@ mod tests {
         state.update(cx, |s, cx| s.scroll_to_file("a.txt", cx));
         draw(cx);
         assert_eq!(header_top(&state, "b.txt", cx), None);
-        state.update(cx, |s, cx| s.update_files(parsed(&[folded("a.txt", "newest"), folded("b.txt", "newer")].concat()), [], [], cx));
+        state.update(cx, |s, cx| {
+            s.update_files(
+                parsed(&[folded("a.txt", "newest"), folded("b.txt", "newer")].concat()),
+                [],
+                [],
+                cx,
+            )
+        });
         draw(cx);
         assert_eq!(header_top(&state, "b.txt", cx), None);
     }
@@ -2054,28 +2811,56 @@ mod tests {
     }
 
     fn drawn(parsed: &Parsed) -> Vec<(&str, &Placeholder)> {
-        let mut drawn: Vec<(&str, &Placeholder)> = parsed.drawn.iter().map(|(path, p)| (path.as_str(), p)).collect();
+        let mut drawn: Vec<(&str, &Placeholder)> = parsed
+            .drawn
+            .iter()
+            .map(|(path, p)| (path.as_str(), p))
+            .collect();
         drawn.sort_by_key(|(path, _)| *path);
         drawn
     }
 
     /// Whether each shown file has rows in the `DiffState`.
     fn rows(parsed: &Parsed) -> Vec<(String, bool)> {
-        parsed.files.iter().map(|f| (f.path().to_string(), f.additions() + f.deletions() > 0)).collect()
+        parsed
+            .files
+            .iter()
+            .map(|f| (f.path().to_string(), f.additions() + f.deletions() > 0))
+            .collect()
     }
 
     #[test]
     fn the_listed_files_are_parsed_in_list_order_once() {
-        let patch: String = [rewritten("a.txt", ""), rewritten("b.txt", ""), rewritten("c.txt", "")].concat();
-        let order = [listed("c.txt", None), listed("a.txt", Some(Staging::Staged)), listed("a.txt", Some(Staging::Unstaged))];
+        let patch: String = [
+            rewritten("a.txt", ""),
+            rewritten("b.txt", ""),
+            rewritten("c.txt", ""),
+        ]
+        .concat();
+        let order = [
+            listed("c.txt", None),
+            listed("a.txt", Some(Staging::Staged)),
+            listed("a.txt", Some(Staging::Unstaged)),
+        ];
         let none = HashSet::new();
-        let got = parse_listed(&read(&["a.txt", "b.txt", "c.txt"], &patch), &order, &none).expect("headers");
+        let got = parse_listed(&read(&["a.txt", "b.txt", "c.txt"], &patch), &order, &none)
+            .expect("headers");
         // b.txt is not listed (say, filtered out); a.txt is listed twice, shown once.
         assert_eq!(got.shown, ["c.txt", "a.txt"]);
-        assert_eq!(got.files.iter().map(|f| f.path().to_string()).collect::<Vec<_>>(), ["c.txt", "a.txt"]);
+        assert_eq!(
+            got.files
+                .iter()
+                .map(|f| f.path().to_string())
+                .collect::<Vec<_>>(),
+            ["c.txt", "a.txt"]
+        );
         assert!(got.drawn.is_empty());
         // A file git printed no section for is not shown.
-        let got = parse_listed(&read(&["a.txt", "gone.txt"], &patch), &[listed("gone.txt", None), listed("a.txt", None)], &none);
+        let got = parse_listed(
+            &read(&["a.txt", "gone.txt"], &patch),
+            &[listed("gone.txt", None), listed("a.txt", None)],
+            &none,
+        );
         assert_eq!(got.expect("headers").shown, ["a.txt"]);
 
         // A file whose diff is not loaded yet, loading or failed has a header, its body drawn
@@ -2084,27 +2869,49 @@ mod tests {
         diffs.set("c.txt", FileDiff::Loading);
         diffs.set("b.txt", FileDiff::Failed("fatal: bad object".to_owned()));
         diffs.set("a.txt", FileDiff::Loaded(rewritten("a.txt", "")));
-        let order = [listed("a.txt", None), listed("b.txt", None), listed("c.txt", None), listed("d.txt", None)];
+        let order = [
+            listed("a.txt", None),
+            listed("b.txt", None),
+            listed("c.txt", None),
+            listed("d.txt", None),
+        ];
         let got = parse_listed(&diffs, &order, &none).expect("headers");
         assert_eq!(got.shown, ["a.txt", "b.txt", "c.txt", "d.txt"]);
         assert_eq!(
             drawn(&got),
             [
-                ("b.txt", &Placeholder::Failed("fatal: bad object".to_owned())),
+                (
+                    "b.txt",
+                    &Placeholder::Failed("fatal: bad object".to_owned())
+                ),
                 ("c.txt", &Placeholder::Loading),
                 ("d.txt", &Placeholder::NotLoaded),
             ]
         );
         assert_eq!(
             rows(&got),
-            [("a.txt", true), ("b.txt", false), ("c.txt", false), ("d.txt", false)].map(|(path, rows)| (path.to_owned(), rows))
+            [
+                ("a.txt", true),
+                ("b.txt", false),
+                ("c.txt", false),
+                ("d.txt", false)
+            ]
+            .map(|(path, rows)| (path.to_owned(), rows))
         );
 
-        let tree: Vec<String> = tree_sorted(&[listed("z.txt", None), listed("dir/b.txt", None), listed("a.txt", None)])
-            .into_iter()
-            .map(|f| f.path)
-            .collect();
-        assert_eq!(tree, ["dir/b.txt", "a.txt", "z.txt"], "folders first, as the tree");
+        let tree: Vec<String> = tree_sorted(&[
+            listed("z.txt", None),
+            listed("dir/b.txt", None),
+            listed("a.txt", None),
+        ])
+        .into_iter()
+        .map(|f| f.path)
+        .collect();
+        assert_eq!(
+            tree,
+            ["dir/b.txt", "a.txt", "z.txt"],
+            "folders first, as the tree"
+        );
     }
 
     #[test]
@@ -2114,10 +2921,23 @@ mod tests {
         let png = binary.replace("data.bin", "logo.png");
         // An SVG git diffs as text.
         let svg = rewritten("icon.svg", "");
-        let mut big = "diff --git a/big.txt b/big.txt\n--- a/big.txt\n+++ b/big.txt\n@@ -0,0 +1,20000 @@\n".to_owned();
+        let mut big =
+            "diff --git a/big.txt b/big.txt\n--- a/big.txt\n+++ b/big.txt\n@@ -0,0 +1,20000 @@\n"
+                .to_owned();
         big.extend((0..20_000).map(|line| format!("+line {line}\n")));
-        let patch = [rewritten("a.txt", ""), bad.to_owned(), binary.to_owned(), png, svg, big, rewritten("z.txt", "")].concat();
-        let paths = ["a.txt", "bad.txt", "data.bin", "logo.png", "icon.svg", "big.txt", "z.txt"];
+        let patch = [
+            rewritten("a.txt", ""),
+            bad.to_owned(),
+            binary.to_owned(),
+            png,
+            svg,
+            big,
+            rewritten("z.txt", ""),
+        ]
+        .concat();
+        let paths = [
+            "a.txt", "bad.txt", "data.bin", "logo.png", "icon.svg", "big.txt", "z.txt",
+        ];
         let order: Vec<ListedFile> = paths.iter().map(|path| listed(path, None)).collect();
         let diffs = read(&paths, &patch);
         let got = parse_listed(&diffs, &order, &HashSet::new()).expect("headers");
@@ -2126,23 +2946,44 @@ mod tests {
         let Some(Placeholder::Failed(error)) = got.drawn.get("bad.txt") else {
             panic!("bad.txt failed: {:?}", got.drawn.get("bad.txt"));
         };
-        assert!(error.starts_with("Cannot show this diff: patch line 4: "), "{error}");
-        let bytes = (0..20_000).map(|line| format!("line {line}\n").len()).sum::<usize>();
+        assert!(
+            error.starts_with("Cannot show this diff: patch line 4: "),
+            "{error}"
+        );
+        let bytes = (0..20_000)
+            .map(|line| format!("line {line}\n").len())
+            .sum::<usize>();
         assert_eq!(
             drawn(&got),
             [
                 ("bad.txt", &Placeholder::Failed(error.clone())),
-                ("big.txt", &Placeholder::TooLarge(DiffSize { lines: 20_001, bytes, oversized: true })),
+                (
+                    "big.txt",
+                    &Placeholder::TooLarge(DiffSize {
+                        lines: 20_001,
+                        bytes,
+                        oversized: true
+                    })
+                ),
                 ("data.bin", &Placeholder::Binary),
                 ("icon.svg", &Placeholder::Image),
                 ("logo.png", &Placeholder::Image),
             ]
         );
-        let with_rows: Vec<String> = rows(&got).into_iter().filter(|(_, rows)| *rows).map(|(path, _)| path).collect();
-        assert_eq!(with_rows, ["a.txt", "z.txt"], "files drawn by the view have no rows");
+        let with_rows: Vec<String> = rows(&got)
+            .into_iter()
+            .filter(|(_, rows)| *rows)
+            .map(|(path, _)| path)
+            .collect();
+        assert_eq!(
+            with_rows,
+            ["a.txt", "z.txt"],
+            "files drawn by the view have no rows"
+        );
 
         // "Load anyway": its rows.
-        let got = parse_listed(&diffs, &order, &HashSet::from(["big.txt".to_owned()])).expect("headers");
+        let got =
+            parse_listed(&diffs, &order, &HashSet::from(["big.txt".to_owned()])).expect("headers");
         assert!(!got.drawn.contains_key("big.txt"));
         assert!(rows(&got).contains(&("big.txt".to_owned(), true)));
     }
@@ -2152,17 +2993,36 @@ mod tests {
         let order = ["a.txt".to_owned(), "b.txt".to_owned()];
         let committed = Some((&DiffList::Committed, "key", &order[..]));
         // Nothing cached, or another list: a new one.
-        assert_eq!(list_change(None, &DiffList::Committed, "key"), ListChange::New);
-        assert_eq!(list_change(committed, &DiffList::Uncommitted, "key"), ListChange::New);
+        assert_eq!(
+            list_change(None, &DiffList::Committed, "key"),
+            ListChange::New
+        );
+        assert_eq!(
+            list_change(committed, &DiffList::Uncommitted, "key"),
+            ListChange::New
+        );
         let first = DiffList::Commit("1".to_owned());
-        assert_eq!(list_change(Some((&first, "key", &order[..])), &DiffList::Commit("2".to_owned()), "key"), ListChange::New);
+        assert_eq!(
+            list_change(
+                Some((&first, "key", &order[..])),
+                &DiffList::Commit("2".to_owned()),
+                "key"
+            ),
+            ListChange::New
+        );
         // The same list: kept as it is, or its files replaced (those listed before given).
-        assert_eq!(list_change(committed, &DiffList::Committed, "key"), ListChange::Same);
+        assert_eq!(
+            list_change(committed, &DiffList::Committed, "key"),
+            ListChange::Same
+        );
         assert_eq!(
             list_change(committed, &DiffList::Committed, "other"),
             ListChange::Files(HashSet::from(["a.txt".to_owned(), "b.txt".to_owned()]))
         );
-        assert_eq!(list_change(Some((&first, "key", &order[..])), &first, "other"), ListChange::Files(order.into_iter().collect()));
+        assert_eq!(
+            list_change(Some((&first, "key", &order[..])), &first, "other"),
+            ListChange::Files(order.into_iter().collect())
+        );
     }
 
     fn path_set(paths: &[&str]) -> HashSet<String> {
@@ -2171,17 +3031,39 @@ mod tests {
 
     #[test]
     fn load_anyway_lasts_while_the_same_list_shows_the_file() {
-        let order = [listed("a.txt", None), listed("big.txt", None), listed("huge.txt", None)];
+        let order = [
+            listed("a.txt", None),
+            listed("big.txt", None),
+            listed("huge.txt", None),
+        ];
         // The same list: the files it still lists keep it, one it no longer lists forgets it.
-        for list in [DiffList::Committed, DiffList::Uncommitted, DiffList::Commit("1".to_owned())] {
+        for list in [
+            DiffList::Committed,
+            DiffList::Uncommitted,
+            DiffList::Commit("1".to_owned()),
+        ] {
             let mut forced = path_set(&["big.txt", "gone.txt"]);
             keep_forced(Some(&list), &list, &order, &mut forced);
             assert_eq!(forced, path_set(&["big.txt"]), "{list:?}");
         }
         let mut forced = path_set(&["big.txt", "huge.txt"]);
-        keep_forced(Some(&DiffList::Committed), &DiffList::Committed, &order[1..], &mut forced);
-        assert_eq!(forced, path_set(&["big.txt", "huge.txt"]), "a file listed again keeps it");
-        keep_forced(Some(&DiffList::Committed), &DiffList::Committed, &order[..1], &mut forced);
+        keep_forced(
+            Some(&DiffList::Committed),
+            &DiffList::Committed,
+            &order[1..],
+            &mut forced,
+        );
+        assert_eq!(
+            forced,
+            path_set(&["big.txt", "huge.txt"]),
+            "a file listed again keeps it"
+        );
+        keep_forced(
+            Some(&DiffList::Committed),
+            &DiffList::Committed,
+            &order[..1],
+            &mut forced,
+        );
         assert!(forced.is_empty(), "files no longer listed forget it");
 
         // Another view, another commit, or no list shown before: every file forgets it.
@@ -2208,22 +3090,45 @@ mod tests {
         let none = HashSet::new();
         let key = list_key("patch", &diffs, &order, &none);
         let cached = Some((&DiffList::Committed, key.as_str(), &shown[..]));
-        assert_eq!(list_change(cached, &DiffList::Committed, &list_key("patch", &diffs, &order, &none)), ListChange::Same);
+        assert_eq!(
+            list_change(
+                cached,
+                &DiffList::Committed,
+                &list_key("patch", &diffs, &order, &none)
+            ),
+            ListChange::Same
+        );
         // A click on "Load anyway": the files are replaced (their rows drawn), not a new list.
         let forced = path_set(&["big.txt"]);
         let loaded = list_key("patch", &diffs, &order, &forced);
         assert_ne!(loaded, key);
-        assert_eq!(list_change(cached, &DiffList::Committed, &loaded), ListChange::Files(path_set(&["a.txt", "big.txt"])));
+        assert_eq!(
+            list_change(cached, &DiffList::Committed, &loaded),
+            ListChange::Files(path_set(&["a.txt", "big.txt"]))
+        );
         // Then the list stays as it is.
         let cached = Some((&DiffList::Committed, loaded.as_str(), &shown[..]));
-        assert_eq!(list_change(cached, &DiffList::Committed, &list_key("patch", &diffs, &order, &forced)), ListChange::Same);
+        assert_eq!(
+            list_change(
+                cached,
+                &DiffList::Committed,
+                &list_key("patch", &diffs, &order, &forced)
+            ),
+            ListChange::Same
+        );
         // The choice forgotten (`keep_forced`): the files are replaced again, the notice drawn.
-        assert_eq!(list_change(cached, &DiffList::Committed, &key), ListChange::Files(path_set(&["a.txt", "big.txt"])));
+        assert_eq!(
+            list_change(cached, &DiffList::Committed, &key),
+            ListChange::Files(path_set(&["a.txt", "big.txt"]))
+        );
 
         // Whatever order the files were loaded in (each set iterates in its own order).
         let one = path_set(&["a.txt", "big.txt", "c.txt", "d.txt", "e.txt", "f.txt"]);
         let other = path_set(&["f.txt", "e.txt", "d.txt", "c.txt", "big.txt", "a.txt"]);
-        assert_eq!(list_key("patch", &diffs, &order, &one), list_key("patch", &diffs, &order, &other));
+        assert_eq!(
+            list_key("patch", &diffs, &order, &one),
+            list_key("patch", &diffs, &order, &other)
+        );
         // The patch and the listed files are part of the key too.
         assert_ne!(list_key("other", &diffs, &order, &forced), loaded);
         assert_ne!(list_key("patch", &diffs, &order[..1], &forced), loaded);

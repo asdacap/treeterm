@@ -118,14 +118,23 @@ mod tests {
     #[test]
     fn the_status_table_parses() {
         let colors = serde_json::to_value(status()).unwrap();
-        assert_eq!(colors["error"], serde_json::to_value(Hsla::from(rgb(0xf14c4c))).unwrap());
-        assert_eq!(colors["warning.border"], serde_json::to_value(Hsla::from(rgb(0x454545))).unwrap());
+        assert_eq!(
+            colors["error"],
+            serde_json::to_value(Hsla::from(rgb(0xf14c4c))).unwrap()
+        );
+        assert_eq!(
+            colors["warning.border"],
+            serde_json::to_value(Hsla::from(rgb(0x454545))).unwrap()
+        );
     }
 
     #[test]
     fn the_syntax_table_parses() {
         let colors = serde_json::to_value(syntax()).unwrap();
-        assert_eq!(colors["keyword"]["color"], serde_json::to_value(Hsla::from(rgb(0x569cd6))).unwrap());
+        assert_eq!(
+            colors["keyword"]["color"],
+            serde_json::to_value(Hsla::from(rgb(0x569cd6))).unwrap()
+        );
         assert!(colors["title"]["font_weight"].is_number());
     }
 
@@ -148,7 +157,13 @@ mod tests {
     fn tsx_is_coloured_as_typescript() {
         let text = "// note\nimport { a } from 'b'\nexport function f(): number {\n  const s = \"x\"\n  return <div className=\"c\">{s}</div>\n}\n";
         let ts = text.replace("<div className=\"c\">{s}</div>", "1");
-        for (token, hex) in [("// note", 0x6a9955), ("import", 0x569cd6), ("'b'", 0xce9178), ("const", 0x569cd6), ("number", 0x3dc9b0)] {
+        for (token, hex) in [
+            ("// note", 0x6a9955),
+            ("import", 0x569cd6),
+            ("'b'", 0xce9178),
+            ("const", 0x569cd6),
+            ("number", 0x3dc9b0),
+        ] {
             let color = Some(rgb(hex).into());
             assert_eq!(token_color("a.ts", &ts, token), color, "{token} in .ts");
             assert_eq!(token_color("a.tsx", text, token), color, "{token} in .tsx");
@@ -160,7 +175,10 @@ mod tests {
     #[test]
     fn numbers_self_and_this_are_coloured_as_in_monaco() {
         let rust = "fn f(&self) -> f64 { self.x * 2.5 + 1 as f64 }\n";
-        assert_eq!(token_color("a.rs", rust, "self"), Some(rgb(0x569cd6).into()));
+        assert_eq!(
+            token_color("a.rs", rust, "self"),
+            Some(rgb(0x569cd6).into())
+        );
         assert_eq!(token_color("a.rs", rust, "2.5"), Some(rgb(0xb5cea8).into()));
         assert_eq!(token_color("a.rs", rust, "1"), Some(rgb(0xb5cea8).into()));
         let ts = "class A extends B { m() { return this.x + super.y } }\n";
@@ -179,7 +197,11 @@ mod tests {
             ("a.go", "func f() { return }\n", "return"),
         ];
         for (path, text, token) in cases {
-            assert_eq!(token_color(path, text, token), Some(rgb(0x569cd6).into()), "{token} in {path}");
+            assert_eq!(
+                token_color(path, text, token),
+                Some(rgb(0x569cd6).into()),
+                "{token} in {path}"
+            );
         }
     }
 
@@ -189,8 +211,15 @@ mod tests {
     #[test]
     fn rust_paths_uses_modules_and_attributes_are_plain_as_in_monaco() {
         let rust = "use std::sync::Arc;\nuse std::fs;\nuse crate::foo::{bar, Baz};\nmod tests;\n#[cfg(test)]\nfn run() {\n    crate::util::parse();\n    tracing::error!(\"x\");\n}\n";
-        for token in ["std", "sync", "fs;", "foo", "bar", "Baz", "tests", "#[", "cfg", "test)", "util", "tracing", "error"] {
-            assert_eq!(token_color("a.rs", rust, token), Some(rgb(0xd4d4d4).into()), "{token}");
+        for token in [
+            "std", "sync", "fs;", "foo", "bar", "Baz", "tests", "#[", "cfg", "test)", "util",
+            "tracing", "error",
+        ] {
+            assert_eq!(
+                token_color("a.rs", rust, token),
+                Some(rgb(0xd4d4d4).into()),
+                "{token}"
+            );
         }
     }
 
@@ -206,49 +235,213 @@ mod tests {
         /// A file's path and text, and tokens in it with the colour each is painted in.
         type Case<'a> = (&'a str, &'a str, &'a [(&'a str, u32)]);
         let cases: &[Case] = &[
-            ("a.rs", "// c1\nfn f() { let s = \"x1\"; }\n", &[("// c1", COMMENT), ("fn", KEYWORD), ("\"x1\"", STRING)]),
-            ("a.ts", "// c1\nconst s = \"x1\"\n", &[("// c1", COMMENT), ("const", KEYWORD), ("\"x1\"", STRING)]),
-            ("a.tsx", "// c1\nconst s = \"x1\"\n", &[("// c1", COMMENT), ("const", KEYWORD), ("\"x1\"", STRING)]),
-            ("a.js", "// c1\nconst s = \"x1\"\n", &[("// c1", COMMENT), ("const", KEYWORD), ("\"x1\"", STRING)]),
+            (
+                "a.rs",
+                "// c1\nfn f() { let s = \"x1\"; }\n",
+                &[("// c1", COMMENT), ("fn", KEYWORD), ("\"x1\"", STRING)],
+            ),
+            (
+                "a.ts",
+                "// c1\nconst s = \"x1\"\n",
+                &[("// c1", COMMENT), ("const", KEYWORD), ("\"x1\"", STRING)],
+            ),
+            (
+                "a.tsx",
+                "// c1\nconst s = \"x1\"\n",
+                &[("// c1", COMMENT), ("const", KEYWORD), ("\"x1\"", STRING)],
+            ),
+            (
+                "a.js",
+                "// c1\nconst s = \"x1\"\n",
+                &[("// c1", COMMENT), ("const", KEYWORD), ("\"x1\"", STRING)],
+            ),
             ("a.json", "{\"k\": \"x1\"}\n", &[("\"x1\"", STRING)]),
-            ("a.toml", "# c1\nk = \"x1\"\n", &[("# c1", COMMENT), ("\"x1\"", STRING)]),
-            ("a.yaml", "# c1\nk: \"x1\"\n", &[("# c1", COMMENT), ("\"x1\"", STRING)]),
-            ("a.py", "# c1\ndef f():\n    return \"x1\"\n", &[("# c1", COMMENT), ("def", KEYWORD), ("\"x1\"", STRING)]),
-            ("a.go", "// c1\npackage main\nfunc f() string { return \"x1\" }\n", &[("// c1", COMMENT), ("func", KEYWORD), ("\"x1\"", STRING)]),
-            ("a.sh", "# c1\nif true; then echo \"x1\"; fi\n", &[("# c1", COMMENT), ("then", KEYWORD), ("\"x1\"", STRING)]),
-            ("a.css", "/* c1 */\na { content: \"x1\"; }\n", &[("/* c1 */", COMMENT), ("\"x1\"", STRING)]),
-            ("a.html", "<!-- c1 -->\n<div></div>\n", &[("<!-- c1 -->", COMMENT), ("div", KEYWORD)]),
-            ("a.c", "// c1\nint f() { return \"x1\"; }\n", &[("// c1", COMMENT), ("return", KEYWORD), ("\"x1\"", STRING)]),
+            (
+                "a.toml",
+                "# c1\nk = \"x1\"\n",
+                &[("# c1", COMMENT), ("\"x1\"", STRING)],
+            ),
+            (
+                "a.yaml",
+                "# c1\nk: \"x1\"\n",
+                &[("# c1", COMMENT), ("\"x1\"", STRING)],
+            ),
+            (
+                "a.py",
+                "# c1\ndef f():\n    return \"x1\"\n",
+                &[("# c1", COMMENT), ("def", KEYWORD), ("\"x1\"", STRING)],
+            ),
+            (
+                "a.go",
+                "// c1\npackage main\nfunc f() string { return \"x1\" }\n",
+                &[("// c1", COMMENT), ("func", KEYWORD), ("\"x1\"", STRING)],
+            ),
+            (
+                "a.sh",
+                "# c1\nif true; then echo \"x1\"; fi\n",
+                &[("# c1", COMMENT), ("then", KEYWORD), ("\"x1\"", STRING)],
+            ),
+            (
+                "a.css",
+                "/* c1 */\na { content: \"x1\"; }\n",
+                &[("/* c1 */", COMMENT), ("\"x1\"", STRING)],
+            ),
+            (
+                "a.html",
+                "<!-- c1 -->\n<div></div>\n",
+                &[("<!-- c1 -->", COMMENT), ("div", KEYWORD)],
+            ),
+            (
+                "a.c",
+                "// c1\nint f() { return \"x1\"; }\n",
+                &[("// c1", COMMENT), ("return", KEYWORD), ("\"x1\"", STRING)],
+            ),
             // `namespace` is C++'s rule, the rest C's.
-            ("a.cpp", "// c1\nnamespace n { int f() { return \"x1\"; } }\n", &[("// c1", COMMENT), ("namespace", KEYWORD), ("return", KEYWORD), ("\"x1\"", STRING)]),
-            ("a.cs", "// c1\nclass A { string s = \"x1\"; }\n", &[("// c1", COMMENT), ("class", KEYWORD), ("\"x1\"", STRING)]),
-            ("a.java", "// c1\nclass A { String s = \"x1\"; }\n", &[("// c1", COMMENT), ("class", KEYWORD), ("\"x1\"", STRING)]),
-            ("a.kt", "// c1\nfun f() { val s = \"x1\" }\n", &[("// c1", COMMENT), ("val", KEYWORD), ("\"x1\"", STRING)]),
-            ("a.swift", "// c1\nfunc f() { let s = \"x1\" }\n", &[("// c1", COMMENT), ("func", KEYWORD), ("\"x1\"", STRING)]),
-            ("a.rb", "# c1\ndef f\n  \"x1\"\nend\n", &[("# c1", COMMENT), ("def", KEYWORD), ("\"x1\"", STRING)]),
-            ("a.php", "<?php\n// c1\nfunction f() { return \"x1\"; }\n", &[("// c1", COMMENT), ("function", KEYWORD), ("\"x1\"", STRING)]),
-            ("a.sql", "-- c1\nSELECT 'x1' FROM t;\n", &[("-- c1", COMMENT), ("SELECT", KEYWORD), ("'x1'", STRING)]),
-            ("a.zig", "// c1\nconst s = \"x1\";\n", &[("// c1", COMMENT), ("const", KEYWORD), ("\"x1\"", STRING)]),
-            ("a.lua", "-- c1\nlocal s = \"x1\"\n", &[("-- c1", COMMENT), ("local", KEYWORD), ("\"x1\"", STRING)]),
-            ("a.proto", "// c1\nsyntax = \"proto3\";\nmessage A { string s = 1; }\n", &[("// c1", COMMENT), ("message", KEYWORD), ("\"proto3\"", STRING)]),
-            ("a.ex", "# c1\nif x do\n  \"x1\"\nend\n", &[("# c1", COMMENT), ("do", KEYWORD), ("\"x1\"", STRING)]),
-            ("a.scala", "// c1\nobject A { val s = \"x1\" }\n", &[("// c1", COMMENT), ("val", KEYWORD), ("\"x1\"", STRING)]),
-            ("a.graphql", "# c1\nquery Q { a(b: \"x1\") }\n", &[("# c1", COMMENT), ("query", KEYWORD), ("\"x1\"", STRING)]),
-            ("a.svelte", "<!-- c1 -->\n<script>let s = \"x1\"</script>\n", &[("<!-- c1 -->", COMMENT), ("let", KEYWORD), ("\"x1\"", STRING)]),
+            (
+                "a.cpp",
+                "// c1\nnamespace n { int f() { return \"x1\"; } }\n",
+                &[
+                    ("// c1", COMMENT),
+                    ("namespace", KEYWORD),
+                    ("return", KEYWORD),
+                    ("\"x1\"", STRING),
+                ],
+            ),
+            (
+                "a.cs",
+                "// c1\nclass A { string s = \"x1\"; }\n",
+                &[("// c1", COMMENT), ("class", KEYWORD), ("\"x1\"", STRING)],
+            ),
+            (
+                "a.java",
+                "// c1\nclass A { String s = \"x1\"; }\n",
+                &[("// c1", COMMENT), ("class", KEYWORD), ("\"x1\"", STRING)],
+            ),
+            (
+                "a.kt",
+                "// c1\nfun f() { val s = \"x1\" }\n",
+                &[("// c1", COMMENT), ("val", KEYWORD), ("\"x1\"", STRING)],
+            ),
+            (
+                "a.swift",
+                "// c1\nfunc f() { let s = \"x1\" }\n",
+                &[("// c1", COMMENT), ("func", KEYWORD), ("\"x1\"", STRING)],
+            ),
+            (
+                "a.rb",
+                "# c1\ndef f\n  \"x1\"\nend\n",
+                &[("# c1", COMMENT), ("def", KEYWORD), ("\"x1\"", STRING)],
+            ),
+            (
+                "a.php",
+                "<?php\n// c1\nfunction f() { return \"x1\"; }\n",
+                &[
+                    ("// c1", COMMENT),
+                    ("function", KEYWORD),
+                    ("\"x1\"", STRING),
+                ],
+            ),
+            (
+                "a.sql",
+                "-- c1\nSELECT 'x1' FROM t;\n",
+                &[("-- c1", COMMENT), ("SELECT", KEYWORD), ("'x1'", STRING)],
+            ),
+            (
+                "a.zig",
+                "// c1\nconst s = \"x1\";\n",
+                &[("// c1", COMMENT), ("const", KEYWORD), ("\"x1\"", STRING)],
+            ),
+            (
+                "a.lua",
+                "-- c1\nlocal s = \"x1\"\n",
+                &[("-- c1", COMMENT), ("local", KEYWORD), ("\"x1\"", STRING)],
+            ),
+            (
+                "a.proto",
+                "// c1\nsyntax = \"proto3\";\nmessage A { string s = 1; }\n",
+                &[
+                    ("// c1", COMMENT),
+                    ("message", KEYWORD),
+                    ("\"proto3\"", STRING),
+                ],
+            ),
+            (
+                "a.ex",
+                "# c1\nif x do\n  \"x1\"\nend\n",
+                &[("# c1", COMMENT), ("do", KEYWORD), ("\"x1\"", STRING)],
+            ),
+            (
+                "a.scala",
+                "// c1\nobject A { val s = \"x1\" }\n",
+                &[("// c1", COMMENT), ("val", KEYWORD), ("\"x1\"", STRING)],
+            ),
+            (
+                "a.graphql",
+                "# c1\nquery Q { a(b: \"x1\") }\n",
+                &[("# c1", COMMENT), ("query", KEYWORD), ("\"x1\"", STRING)],
+            ),
+            (
+                "a.svelte",
+                "<!-- c1 -->\n<script>let s = \"x1\"</script>\n",
+                &[
+                    ("<!-- c1 -->", COMMENT),
+                    ("let", KEYWORD),
+                    ("\"x1\"", STRING),
+                ],
+            ),
             ("Makefile", "# c1\nall:\n", &[("# c1", COMMENT)]),
-            ("CMakeLists.txt", "# c1\nif(A)\n  set(x \"x1\")\nendif()\n", &[("# c1", COMMENT), ("if", KEYWORD), ("\"x1\"", STRING)]),
+            (
+                "CMakeLists.txt",
+                "# c1\nif(A)\n  set(x \"x1\")\nendif()\n",
+                &[("# c1", COMMENT), ("if", KEYWORD), ("\"x1\"", STRING)],
+            ),
             // Monaco's languages GPUI Kit has no grammar for, through the nearest one.
-            ("a.vue", "<!-- c1 -->\n<template><p class=\"x1\"></p></template>\n<script>let s = \"x2\"</script>\n", &[("<!-- c1 -->", COMMENT), ("template", KEYWORD), ("class", ATTRIBUTE), ("x1", STRING), ("let", KEYWORD), ("\"x2\"", STRING)]),
-            ("a.xml", "<?xml version=\"1.0\"?>\n<!-- c1 -->\n<note id=\"x1\"></note>\n", &[("<!-- c1 -->", COMMENT), ("note", KEYWORD), ("id", ATTRIBUTE), ("x1", STRING)]),
-            ("a.less", "/* c1 */\n.a { .b { content: \"x1\"; } }\n", &[("/* c1 */", COMMENT), ("\"x1\"", STRING)]),
-            ("a.dockerfile", "# c1\nRUN echo \"x1\"\n", &[("# c1", COMMENT), ("\"x1\"", STRING)]),
+            (
+                "a.vue",
+                "<!-- c1 -->\n<template><p class=\"x1\"></p></template>\n<script>let s = \"x2\"</script>\n",
+                &[
+                    ("<!-- c1 -->", COMMENT),
+                    ("template", KEYWORD),
+                    ("class", ATTRIBUTE),
+                    ("x1", STRING),
+                    ("let", KEYWORD),
+                    ("\"x2\"", STRING),
+                ],
+            ),
+            (
+                "a.xml",
+                "<?xml version=\"1.0\"?>\n<!-- c1 -->\n<note id=\"x1\"></note>\n",
+                &[
+                    ("<!-- c1 -->", COMMENT),
+                    ("note", KEYWORD),
+                    ("id", ATTRIBUTE),
+                    ("x1", STRING),
+                ],
+            ),
+            (
+                "a.less",
+                "/* c1 */\n.a { .b { content: \"x1\"; } }\n",
+                &[("/* c1 */", COMMENT), ("\"x1\"", STRING)],
+            ),
+            (
+                "a.dockerfile",
+                "# c1\nRUN echo \"x1\"\n",
+                &[("# c1", COMMENT), ("\"x1\"", STRING)],
+            ),
         ];
         for (path, text, tokens) in cases {
             for (token, hex) in *tokens {
-                assert_eq!(token_color(path, text, token), Some(rgb(*hex).into()), "{token} in {path}");
+                assert_eq!(
+                    token_color(path, text, token),
+                    Some(rgb(*hex).into()),
+                    "{token} in {path}"
+                );
             }
         }
         // CMake's upper-case-argument rule, whose Neovim-only predicate tree-sitter skipped.
-        assert_ne!(token_color("CMakeLists.txt", "set(foo bar)\n", "bar"), Some(rgb(KEYWORD).into()));
+        assert_ne!(
+            token_color("CMakeLists.txt", "set(foo bar)\n", "bar"),
+            Some(rgb(KEYWORD).into())
+        );
     }
 }

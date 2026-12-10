@@ -10,8 +10,8 @@
 
 use gpui_kit::{App, Context};
 use treeterm_core::review::{
-    CommitAnchor, MetadataError, NewReviewComment, REVIEW_COMMENTS_KEY, ReviewComment, ReviewCommentStore,
-    ReviewComments, Side,
+    CommitAnchor, MetadataError, NewReviewComment, REVIEW_COMMENTS_KEY, ReviewComment,
+    ReviewCommentStore, ReviewComments, Side,
 };
 use treeterm_core::search::to_workspace_relative;
 
@@ -77,7 +77,10 @@ impl Comments {
 
 impl FileBrowser {
     fn blame(&self) -> Blame {
-        Blame { git: self.git.clone(), path: self.root.clone() }
+        Blame {
+            git: self.git.clone(),
+            path: self.root.clone(),
+        }
     }
 
     pub fn anchor(&self) -> &Anchor {
@@ -109,7 +112,12 @@ impl FileBrowser {
             self.comments._anchor = None;
             return;
         }
-        let (git, root, workspace, blame) = (self.git.clone(), self.root.clone(), self.workspace.clone(), self.blame());
+        let (git, root, workspace, blame) = (
+            self.git.clone(),
+            self.root.clone(),
+            self.workspace.clone(),
+            self.blame(),
+        );
         self.comments.anchor = Anchor::Reading;
         self.comments._anchor = Some(cx.spawn(async move |this, cx| {
             let head = git.get_head_commit_hash(&root).await;
@@ -150,7 +158,11 @@ impl FileBrowser {
     /// too: every Files tab of a session is made when the session connects, and a view
     /// shows it later.
     pub fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
-        let next = if visible { Visibility::Shown } else { Visibility::Hidden };
+        let next = if visible {
+            Visibility::Shown
+        } else {
+            Visibility::Hidden
+        };
         let was = std::mem::replace(&mut self.comments.visibility, next);
         if !visible || was == Visibility::Shown {
             return;
@@ -168,10 +180,14 @@ impl FileBrowser {
             return Ok(Vec::new());
         };
         let relative = to_workspace_relative(&self.root, path);
-        let raw = self
-            .workspace
-            .upgrade()
-            .and_then(|workspace| workspace.read(cx).file().metadata.get(REVIEW_COMMENTS_KEY).cloned());
+        let raw = self.workspace.upgrade().and_then(|workspace| {
+            workspace
+                .read(cx)
+                .file()
+                .metadata
+                .get(REVIEW_COMMENTS_KEY)
+                .cloned()
+        });
         Ok(ReviewComments::parse(raw.as_deref())?
             .comments()
             .into_iter()
@@ -184,7 +200,10 @@ impl FileBrowser {
         let FileView::Text { path, .. } = &self.view else {
             return;
         };
-        self.comments.draft = Some(LineDraft { path: path.clone(), line_number });
+        self.comments.draft = Some(LineDraft {
+            path: path.clone(),
+            line_number,
+        });
         self.comments.adding = GitOp::Idle;
         self.comments._add = None;
         cx.notify();
@@ -226,8 +245,9 @@ impl FileBrowser {
         let (workspace, blame) = (self.workspace.clone(), self.blame());
         self.comments.adding = GitOp::Running;
         self.comments._add = Some(cx.spawn(async move |this, cx| {
-            let result =
-                ReviewCommentStore::new(Later::new(workspace, cx.clone(), blame)).add_review_comment(comment).await;
+            let result = ReviewCommentStore::new(Later::new(workspace, cx.clone(), blame))
+                .add_review_comment(comment)
+                .await;
             match this.update(cx, |browser, cx| {
                 match result {
                     Ok(()) => {
@@ -235,7 +255,10 @@ impl FileBrowser {
                         browser.comments.adding = GitOp::Idle;
                         browser.comments.notice = Notice::Clear;
                     }
-                    Err(error) => browser.comments.adding = GitOp::Failed(format!("Failed to add comment: {error}")),
+                    Err(error) => {
+                        browser.comments.adding =
+                            GitOp::Failed(format!("Failed to add comment: {error}"))
+                    }
                 }
                 cx.notify();
             }) {
@@ -249,7 +272,8 @@ impl FileBrowser {
         let Some(workspace) = self.workspace.upgrade() else {
             return;
         };
-        let result = ReviewCommentStore::new(Now::new(workspace, cx, self.blame())).delete_review_comment(comment_id);
+        let result = ReviewCommentStore::new(Now::new(workspace, cx, self.blame()))
+            .delete_review_comment(comment_id);
         self.comments.notice = match result {
             Ok(()) => Notice::Clear,
             Err(error) => Notice::Error(error.to_string()),
@@ -259,7 +283,12 @@ impl FileBrowser {
 
     /// Another file is shown: its draft goes.
     pub(super) fn drop_draft_unless(&mut self, path: &str) {
-        if self.comments.draft.as_ref().is_some_and(|draft| draft.path != path) {
+        if self
+            .comments
+            .draft
+            .as_ref()
+            .is_some_and(|draft| draft.path != path)
+        {
             self.comments.draft = None;
             self.comments.adding = GitOp::Idle;
             self.comments._add = None;

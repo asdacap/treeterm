@@ -6,8 +6,8 @@ use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, Bounds, Context, Entity, FontWeight, Hsla, PathBuilder, Pixels, SharedString, Subscription, Window,
-    canvas, div, point, px, relative, rgb, rgba,
+    AnyElement, Bounds, Context, Entity, FontWeight, Hsla, PathBuilder, Pixels, SharedString,
+    Subscription, Window, canvas, div, point, px, relative, rgb, rgba,
 };
 use treeterm_core::connection::ConnectionId;
 use treeterm_core::system_monitor::{DiskInfo, disk_label, disk_tooltip, utilization_color};
@@ -27,7 +27,10 @@ impl MonitorView {
     pub fn new(app: Entity<AppStore>, id: ConnectionId, cx: &mut Context<Self>) -> Self {
         let monitor = cx.new(|cx| SystemMonitor::new(app, id, Polling::Graphs, cx));
         let observe = cx.observe(&monitor, |_, _, cx| cx.notify());
-        Self { monitor, _observe: observe }
+        Self {
+            monitor,
+            _observe: observe,
+        }
     }
 
     fn refresh(&self, cx: &mut Context<Self>) {
@@ -50,7 +53,13 @@ fn section(title: &'static str, secondary: Hsla) -> gpui_kit::Div {
 /// `.system-monitor-gauge-label`: 36px wide, 11px secondary.
 fn gauge_label(text: impl Into<SharedString>, secondary: Hsla) -> gpui_kit::Div {
     // Long mount labels overflow the 36px column, as in Electron, rather than wrap.
-    div().w(px(36.)).flex_shrink_0().whitespace_nowrap().text_size(px(11.)).text_color(secondary).child(text.into())
+    div()
+        .w(px(36.))
+        .flex_shrink_0()
+        .whitespace_nowrap()
+        .text_size(px(11.))
+        .text_color(secondary)
+        .child(text.into())
 }
 
 /// The graph inside its 80px box: dashed 0/50/100% rules, the area at 15% and the line.
@@ -60,7 +69,12 @@ fn graph(samples: Vec<f64>, color: Hsla, rule: Hsla) -> impl IntoElement {
         move |bounds: Bounds<Pixels>, (), window, _| {
             // The SVG's 300×80 viewBox, padded 2, stretched over the box.
             let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
-            let at = |x: f32, y: f32| point(bounds.origin.x + px(x / 300. * w), bounds.origin.y + px(y / 80. * h));
+            let at = |x: f32, y: f32| {
+                point(
+                    bounds.origin.x + px(x / 300. * w),
+                    bounds.origin.y + px(y / 80. * h),
+                )
+            };
             let y_of = |percent: f64| 2. + 76. - (percent as f32 / 100.) * 76.;
             for percent in [0., 50., 100.] {
                 let mut line = PathBuilder::stroke(px(0.5)).dash_array(&[px(4.), px(3.)]);
@@ -103,7 +117,12 @@ fn graph(samples: Vec<f64>, color: Hsla, rule: Hsla) -> impl IntoElement {
 }
 
 /// `UsageGraph`: label, current value and detail over the graph with its axis.
-fn usage_graph(label: &'static str, samples: Vec<f64>, detail: String, cx: &gpui_kit::App) -> impl IntoElement + use<> {
+fn usage_graph(
+    label: &'static str,
+    samples: Vec<f64>,
+    detail: String,
+    cx: &gpui_kit::App,
+) -> impl IntoElement + use<> {
     let c = colors(cx);
     let current = samples.last().copied().unwrap_or(0.);
     let color: Hsla = rgb(utilization_color(current)).into();
@@ -114,8 +133,20 @@ fn usage_graph(label: &'static str, samples: Vec<f64>, detail: String, cx: &gpui
                 .gap(px(8.))
                 .mb(px(4.))
                 .child(gauge_label(label, c.text_secondary))
-                .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(color).child(format!("{current:.1}%")))
-                .child(div().flex_shrink_0().text_size(px(10.)).text_color(c.text_secondary).child(detail)),
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(color)
+                        .child(format!("{current:.1}%")),
+                )
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_size(px(10.))
+                        .text_color(c.text_secondary)
+                        .child(detail),
+                ),
         )
         .child(
             h_flex()
@@ -165,7 +196,13 @@ fn gauge(i: usize, disk: &DiskInfo, c: &crate::theme::Colors) -> impl IntoElemen
                 .rounded(px(3.))
                 .bg(c.bg_tertiary)
                 .overflow_hidden()
-                .child(div().h_full().w(relative(fill)).rounded(px(3.)).bg(rgb(utilization_color(percent))))
+                .child(
+                    div()
+                        .h_full()
+                        .w(relative(fill))
+                        .rounded(px(3.))
+                        .bg(rgb(utilization_color(percent))),
+                )
                 .child(
                     div()
                         .absolute()
@@ -208,7 +245,12 @@ impl Render for MonitorView {
                         .gap(px(8.))
                         .p(px(32.))
                         .text_color(secondary)
-                        .child(Spinner::new().icon(gpui_kit::component::Icon::new(IconName::LoaderCircle)).with_size(px(16.)).color(secondary))
+                        .child(
+                            Spinner::new()
+                                .icon(gpui_kit::component::Icon::new(IconName::LoaderCircle))
+                                .with_size(px(16.))
+                                .color(secondary),
+                        )
                         .child("Collecting system metrics..."),
                 );
             }
@@ -217,23 +259,47 @@ impl Render for MonitorView {
                     v_flex()
                         .p(px(12.))
                         .items_start()
-                        .child(div().font_family(MONO).text_size(px(12.)).text_color(rgb(0xf44336)).child(message))
                         .child(
-                            crate::ui::text_button("monitor-retry", "Retry", 11., (4., 12.), secondary, gpui_kit::transparent_black(), border, 4.)
-                                .mt(px(8.))
-                                .hover(move |d| d.text_color(primary).border_color(secondary))
-                                .on_click(cx.listener(|view, _, _, cx| view.refresh(cx))),
+                            div()
+                                .font_family(MONO)
+                                .text_size(px(12.))
+                                .text_color(rgb(0xf44336))
+                                .child(message),
+                        )
+                        .child(
+                            crate::ui::text_button(
+                                "monitor-retry",
+                                "Retry",
+                                11.,
+                                (4., 12.),
+                                secondary,
+                                gpui_kit::transparent_black(),
+                                border,
+                                4.,
+                            )
+                            .mt(px(8.))
+                            .hover(move |d| d.text_color(primary).border_color(secondary))
+                            .on_click(cx.listener(|view, _, _, cx| view.refresh(cx))),
                         ),
                 );
             }
             Metrics::Loaded(m) => m,
         };
         let mut resources = section("Resources", secondary)
-            .child(usage_graph("CPU", cpu, format!("{} cores", m.cpu.core_count), cx))
+            .child(usage_graph(
+                "CPU",
+                cpu,
+                format!("{} cores", m.cpu.core_count),
+                cx,
+            ))
             .child(usage_graph(
                 "MEM",
                 memory,
-                format!("{} / {}", format_bytes(m.memory.used_bytes), format_bytes(m.memory.total_bytes)),
+                format!(
+                    "{} / {}",
+                    format_bytes(m.memory.used_bytes),
+                    format_bytes(m.memory.total_bytes)
+                ),
                 cx,
             ));
         for (i, disk) in m.disks.iter().enumerate() {
@@ -249,10 +315,27 @@ impl Render for MonitorView {
                 .border_1()
                 .border_color(border)
                 .bg(c.bg_secondary)
-                .child(div().mb(px(3.)).text_size(px(10.)).text_color(secondary).child(label))
-                .child(div().font_family(MONO).font_weight(FontWeight::SEMIBOLD).text_color(primary).child(value))
+                .child(
+                    div()
+                        .mb(px(3.))
+                        .text_size(px(10.))
+                        .text_color(secondary)
+                        .child(label),
+                )
+                .child(
+                    div()
+                        .font_family(MONO)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(primary)
+                        .child(value),
+                )
         };
-        let load = m.load_average.iter().map(|v| format!("{v:.2}")).collect::<Vec<_>>().join("  ");
+        let load = m
+            .load_average
+            .iter()
+            .map(|v| format!("{v:.2}"))
+            .collect::<Vec<_>>()
+            .join("  ");
         let system = section("System", secondary).child(
             h_flex()
                 .gap(px(8.))
@@ -262,7 +345,12 @@ impl Render for MonitorView {
                 .child(stat("Cores", m.cpu.core_count.to_string())),
         );
         // `grid-template-columns: 56px 72px 52px 52px 1fr auto; gap: 4px`.
-        let cells = |row: gpui_kit::Stateful<gpui_kit::Div>, pid: String, user: String, cpu: String, mem: String, cmd: String| {
+        let cells = |row: gpui_kit::Stateful<gpui_kit::Div>,
+                     pid: String,
+                     user: String,
+                     cpu: String,
+                     mem: String,
+                     cmd: String| {
             row.flex()
                 .items_center()
                 .gap(px(4.))
@@ -275,7 +363,11 @@ impl Render for MonitorView {
         let processes = (!m.processes.is_empty()).then(|| {
             let mut table = v_flex().font_family(MONO).text_size(px(11.)).child(
                 cells(
-                    div().id("process-header").py(px(4.)).border_b_1().border_color(border),
+                    div()
+                        .id("process-header")
+                        .py(px(4.))
+                        .border_b_1()
+                        .border_color(border),
                     "PID".into(),
                     "USER".into(),
                     "%CPU".into(),
@@ -292,14 +384,24 @@ impl Render for MonitorView {
                 // `:nth-child(even)`: the header is the first child, so the first row is tinted.
                 table = table.child(
                     cells(
-                        div().id(group.clone()).group(group.clone()).py(px(3.)).text_color(primary).when(i % 2 == 0, |d| d.bg(rgba(0xffffff05))),
+                        div()
+                            .id(group.clone())
+                            .group(group.clone())
+                            .py(px(3.))
+                            .text_color(primary)
+                            .when(i % 2 == 0, |d| d.bg(rgba(0xffffff05))),
                         process.pid.to_string(),
                         process.user.clone(),
                         format!("{:.1}", process.cpu_percent),
                         format!("{:.1}", process.mem_percent),
                         process.command.clone(),
                     )
-                    .child(self.process_actions(i, process.pid, &group, secondary)),
+                    .child(self.process_actions(
+                        i,
+                        process.pid,
+                        &group,
+                        secondary,
+                    )),
                 );
             }
             section("Top Processes", secondary).child(table)
@@ -311,7 +413,12 @@ impl Render for MonitorView {
                     .pt(px(4.))
                     .text_size(px(10.))
                     .text_color(secondary)
-                    .child(format!("Updated {}", updated.map(treeterm_core::clock::locale_time).unwrap_or_default())),
+                    .child(format!(
+                        "Updated {}",
+                        updated
+                            .map(treeterm_core::clock::locale_time)
+                            .unwrap_or_default()
+                    )),
             )
             .child(
                 div()
@@ -330,14 +437,27 @@ impl Render for MonitorView {
                     .child(gpui_kit::component::Icon::new(IconName::RefreshCw).size(px(12.)))
                     .on_click(cx.listener(|view, _, _, cx| view.refresh(cx))),
             );
-        root.child(resources).child(system).children(processes).child(footer)
+        root.child(resources)
+            .child(system)
+            .children(processes)
+            .child(footer)
     }
 }
 
 impl MonitorView {
     /// Stop (SIGTERM) and Kill (SIGKILL), shown while the row is hovered.
-    fn process_actions(&self, i: usize, pid: u32, group: &SharedString, secondary: Hsla) -> AnyElement {
-        let button = |name: &'static str, title: &'static str, glyph: IconName, hover: u32, signal: &'static str| {
+    fn process_actions(
+        &self,
+        i: usize,
+        pid: u32,
+        group: &SharedString,
+        secondary: Hsla,
+    ) -> AnyElement {
+        let button = |name: &'static str,
+                      title: &'static str,
+                      glyph: IconName,
+                      hover: u32,
+                      signal: &'static str| {
             let monitor = self.monitor.clone();
             div()
                 .id(SharedString::from(format!("process-{name}-{i}")))
@@ -360,7 +480,13 @@ impl MonitorView {
             .gap(px(2.))
             .opacity(0.)
             .group_hover(group.clone(), |d| d.opacity(1.))
-            .child(button("stop", "Stop (SIGTERM)", IconName::Square, 0xff9800, "TERM"))
+            .child(button(
+                "stop",
+                "Stop (SIGTERM)",
+                IconName::Square,
+                0xff9800,
+                "TERM",
+            ))
             .child(button("kill", "Kill (SIGKILL)", IconName::X, 0xf44336, "9"))
             .into_any_element()
     }

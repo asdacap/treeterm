@@ -4,9 +4,8 @@
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, App, BoxShadow, Entity, FontWeight, Window, div, linear_color_stop,
-    linear_gradient, point, px, relative,
-    rgb, rgba,
+    Animation, AnimationExt as _, AnyElement, App, BoxShadow, Entity, FontWeight, Window, div,
+    linear_color_stop, linear_gradient, point, px, relative, rgb, rgba,
 };
 use treeterm_core::keybinding::{Os, PrefixMode, format_accelerator};
 use treeterm_model::keybinding_store::KeybindingStore;
@@ -17,7 +16,11 @@ use crate::ui::MONO;
 /// Height of a `.keybinding-overlay-key` (11px text, 3px padding, 1px border): a grid row.
 const ROW: f32 = 20.667;
 
-pub fn render(store: &Entity<KeybindingStore>, window: &mut Window, cx: &App) -> Option<AnyElement> {
+pub fn render(
+    store: &Entity<KeybindingStore>,
+    window: &mut Window,
+    cx: &App,
+) -> Option<AnyElement> {
     let machine = store.read(cx).machine();
     let mode = machine.mode();
     if mode == PrefixMode::Idle {
@@ -29,7 +32,10 @@ pub fn render(store: &Entity<KeybindingStore>, window: &mut Window, cx: &App) ->
     let remaining = machine.remaining_fraction(std::time::Instant::now());
     let (header, items): (Vec<AnyElement>, Vec<(String, String)>) = match mode {
         PrefixMode::WorkspaceFocus => (
-            vec![title("Workspace Focus", cx), hint("Navigate: ↑/↓ • Select: Enter • Cancel: Esc", cx)],
+            vec![
+                title("Workspace Focus", cx),
+                hint("Navigate: ↑/↓ • Select: Enter • Cancel: Esc", cx),
+            ],
             vec![
                 ("↑ / ↓".to_owned(), "Navigate Workspaces".to_owned()),
                 ("Enter".to_owned(), "Select Workspace".to_owned()),
@@ -52,9 +58,19 @@ pub fn render(store: &Entity<KeybindingStore>, window: &mut Window, cx: &App) ->
                 .font_family(MONO)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(gpui_kit::white())
-                .child(format_accelerator(machine.settings().prefix_key.text(), Os::host()))
+                .child(format_accelerator(
+                    machine.settings().prefix_key.text(),
+                    Os::host(),
+                ))
                 .into_any_element();
-            (vec![prefix, title("Prefix Mode", cx), hint("Press a key or Esc to cancel", cx)], items)
+            (
+                vec![
+                    prefix,
+                    title("Prefix Mode", cx),
+                    hint("Press a key or Esc to cancel", cx),
+                ],
+                items,
+            )
         }
     };
     // `grid-template-columns: repeat(2, auto 1fr); gap: 6px 12px`: items fill rows left to
@@ -87,7 +103,14 @@ pub fn render(store: &Entity<KeybindingStore>, window: &mut Window, cx: &App) ->
                     .text_color(c.accent)
                     .child(key.clone()),
             );
-            actions = actions.child(div().h(px(ROW)).flex().items_center().text_color(c.text_primary).child(action.clone()));
+            actions = actions.child(
+                div()
+                    .h(px(ROW))
+                    .flex()
+                    .items_center()
+                    .text_color(c.text_primary)
+                    .child(action.clone()),
+            );
         }
         (keys, actions)
     };
@@ -129,7 +152,15 @@ pub fn render(store: &Entity<KeybindingStore>, window: &mut Window, cx: &App) ->
                             .border_color(c.border)
                             .children(header),
                     )
-                    .child(h_flex().items_start().gap(px(12.)).child(keys_a).child(actions_a).child(keys_b).child(actions_b))
+                    .child(
+                        h_flex()
+                            .items_start()
+                            .gap(px(12.))
+                            .child(keys_a)
+                            .child(actions_a)
+                            .child(keys_b)
+                            .child(actions_b),
+                    )
                     .child(
                         div()
                             .mt(px(8.))
@@ -138,17 +169,20 @@ pub fn render(store: &Entity<KeybindingStore>, window: &mut Window, cx: &App) ->
                             .rounded(px(1.))
                             .overflow_hidden()
                             .bg(c.bg_tertiary)
-                            .child(div().h_full().w(relative(remaining)).rounded(px(2.)).bg(linear_gradient(
-                                90.,
-                                linear_color_stop(c.accent, 0.),
-                                linear_color_stop(rgb(0x00a6ff), 1.),
-                            ))),
+                            .child(div().h_full().w(relative(remaining)).rounded(px(2.)).bg(
+                                linear_gradient(
+                                    90.,
+                                    linear_color_stop(c.accent, 0.),
+                                    linear_color_stop(rgb(0x00a6ff), 1.),
+                                ),
+                            )),
                     )
                     // `overlay-appear`: fades in and rises 20px over 0.2s.
                     .relative()
                     .with_animation(
                         "keybinding-overlay-appear",
-                        Animation::new(std::time::Duration::from_millis(200)).with_easing(|t: f32| 1. - (1. - t) * (1. - t)),
+                        Animation::new(std::time::Duration::from_millis(200))
+                            .with_easing(|t: f32| 1. - (1. - t) * (1. - t)),
                         |overlay, delta| overlay.opacity(delta).top(px(20. * (1. - delta))),
                     ),
             )
@@ -158,10 +192,20 @@ pub fn render(store: &Entity<KeybindingStore>, window: &mut Window, cx: &App) ->
 
 /// `.keybinding-overlay-title`: semibold, taking the free space.
 fn title(text: &'static str, cx: &App) -> AnyElement {
-    div().flex_1().font_weight(FontWeight::SEMIBOLD).text_color(colors(cx).text_primary).child(text).into_any_element()
+    div()
+        .flex_1()
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(colors(cx).text_primary)
+        .child(text)
+        .into_any_element()
 }
 
 /// `.keybinding-overlay-hint`: 10px italic secondary.
 fn hint(text: &'static str, cx: &App) -> AnyElement {
-    div().text_size(px(10.)).italic().text_color(colors(cx).text_secondary).child(text).into_any_element()
+    div()
+        .text_size(px(10.))
+        .italic()
+        .text_color(colors(cx).text_secondary)
+        .child(text)
+        .into_any_element()
 }

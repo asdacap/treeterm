@@ -3,7 +3,10 @@
 //! refresh and links to the PR. Nothing here fetches on its own.
 
 use treeterm_core::git_status::PullRequest;
-use treeterm_core::github::{CheckConclusion, CheckRun, CheckStatus, PrDetails, PrInfo, PrState, ReviewState, ReviewThread, ThreadLine};
+use treeterm_core::github::{
+    CheckConclusion, CheckRun, CheckStatus, PrDetails, PrInfo, PrState, ReviewState, ReviewThread,
+    ThreadLine,
+};
 
 /// The icon a review or check is shown with (Electron's lucide icons and their colours).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,25 +121,52 @@ mod tests {
     use treeterm_core::github::{PrStatus, Review};
 
     fn check(status: CheckStatus, conclusion: CheckConclusion) -> CheckRun {
-        CheckRun { name: "ci".into(), status, conclusion }
+        CheckRun {
+            name: "ci".into(),
+            status,
+            conclusion,
+        }
     }
 
     #[test]
     fn checks_run_until_completed_then_show_their_conclusion() {
-        assert_eq!(check_mark(&check(CheckStatus::InProgress, CheckConclusion::NotYet)), Mark::Running);
-        assert_eq!(check_mark(&check(CheckStatus::Completed, CheckConclusion::Success)), Mark::Approved);
-        assert_eq!(check_mark(&check(CheckStatus::Completed, CheckConclusion::Failure)), Mark::Rejected);
-        assert_eq!(check_mark(&check(CheckStatus::Completed, CheckConclusion::Skipped)), Mark::Dismissed);
-        assert_eq!(check_mark(&check(CheckStatus::Completed, CheckConclusion::TimedOut)), Mark::Unknown);
+        assert_eq!(
+            check_mark(&check(CheckStatus::InProgress, CheckConclusion::NotYet)),
+            Mark::Running
+        );
+        assert_eq!(
+            check_mark(&check(CheckStatus::Completed, CheckConclusion::Success)),
+            Mark::Approved
+        );
+        assert_eq!(
+            check_mark(&check(CheckStatus::Completed, CheckConclusion::Failure)),
+            Mark::Rejected
+        );
+        assert_eq!(
+            check_mark(&check(CheckStatus::Completed, CheckConclusion::Skipped)),
+            Mark::Dismissed
+        );
+        assert_eq!(
+            check_mark(&check(CheckStatus::Completed, CheckConclusion::TimedOut)),
+            Mark::Unknown
+        );
     }
 
     #[test]
     fn reviews_and_states_read_like_electron() {
-        assert_eq!(review_label(&ReviewState::ChangesRequested), "Changes requested");
+        assert_eq!(
+            review_label(&ReviewState::ChangesRequested),
+            "Changes requested"
+        );
         assert_eq!(review_mark(&ReviewState::ChangesRequested), Mark::Rejected);
         assert_eq!(review_label(&ReviewState::Other("NEW".into())), "NEW");
         assert_eq!(state_label(&PrState::Merged), "Merged");
-        let thread = |line| ReviewThread { path: "src/a.rs".into(), body: "b".into(), author: "me".into(), line };
+        let thread = |line| ReviewThread {
+            path: "src/a.rs".into(),
+            body: "b".into(),
+            author: "me".into(),
+            line,
+        };
         assert_eq!(thread_location(&thread(ThreadLine::Line(7))), "src/a.rs:7");
         assert_eq!(thread_location(&thread(ThreadLine::None)), "src/a.rs");
     }
@@ -146,14 +176,30 @@ mod tests {
         assert_eq!(panel(&PullRequest::None), PrPanel::NoPr);
         let status = PrStatus {
             state: PrState::Open,
-            reviews: vec![Review { author: "a".into(), state: ReviewState::Approved }],
+            reviews: vec![Review {
+                author: "a".into(),
+                state: ReviewState::Approved,
+            }],
             check_runs: Vec::new(),
             unresolved_threads: Vec::new(),
         };
-        let pr = |details| PrInfo { number: 3, url: "u".into(), title: "t".into(), details };
+        let pr = |details| PrInfo {
+            number: 3,
+            url: "u".into(),
+            title: "t".into(),
+            details,
+        };
         let loaded = PullRequest::Found(pr(PrDetails::Loaded(status.clone())));
         assert!(matches!(panel(&loaded), PrPanel::Found { details: Ok(s), .. } if *s == status));
-        let failed = PullRequest::Found(pr(PrDetails::Unavailable { reason: "graphql".into() }));
-        assert!(matches!(panel(&failed), PrPanel::Found { details: Err("graphql"), .. }));
+        let failed = PullRequest::Found(pr(PrDetails::Unavailable {
+            reason: "graphql".into(),
+        }));
+        assert!(matches!(
+            panel(&failed),
+            PrPanel::Found {
+                details: Err("graphql"),
+                ..
+            }
+        ));
     }
 }

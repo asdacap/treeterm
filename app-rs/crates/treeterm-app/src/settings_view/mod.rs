@@ -19,12 +19,13 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::{AnyInputState, InputEvent, InputState, TextareaState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, Bounds, Context, Entity, FocusHandle, Focusable as _, Pixels, SharedString, Subscription, Task, WeakEntity,
-    WeakFocusHandle, Window, canvas, div, point, px,
+    App, Bounds, Context, Entity, FocusHandle, Focusable as _, Pixels, SharedString, Subscription,
+    Task, WeakEntity, WeakFocusHandle, Window, canvas, div, point, px,
 };
 use treeterm_core::keybinding::Os;
 use treeterm_core::settings::{
-    AiHarnessInstance, BrowserInstance, CustomRunnerInstance, Settings, TerminalInstance, WebAppInstance,
+    AiHarnessInstance, BrowserInstance, CustomRunnerInstance, Settings, TerminalInstance,
+    WebAppInstance,
 };
 use treeterm_model::keybinding_store::KeybindingStore;
 use treeterm_model::settings_store::SettingsStore;
@@ -38,7 +39,9 @@ use crate::ui;
 enum Saving {
     Idle,
     /// Waits for the write, which runs on in the settings store if the dialog goes away.
-    Waiting { _wait: Task<()> },
+    Waiting {
+        _wait: Task<()>,
+    },
 }
 
 /// A keybinding button waiting for its key (Electron's `RecordingState`).
@@ -123,7 +126,12 @@ struct Inputs {
 impl Inputs {
     fn new(texts: Texts, window: &mut Window, cx: &mut Context<SettingsView>) -> Self {
         let mut line = |text: String, placeholder: &'static str, masked: bool| {
-            cx.new(|cx| InputState::new(window, cx).placeholder(placeholder).masked(masked).default_value(text))
+            cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder(placeholder)
+                    .masked(masked)
+                    .default_value(text)
+            })
         };
         let font_size = line(texts.font_size, "", false);
         let max_cols = line(texts.max_cols, "", false);
@@ -142,7 +150,8 @@ impl Inputs {
         let action_keys = texts.action_keys.map(|key| line(key, "", false));
         let github_pat = line(texts.github_pat, "ghp_...", true);
         // Shown `rows` lines tall, and resizable (`render_llm`).
-        let mut area = |text: String| cx.new(|cx| TextareaState::new(window, cx).default_value(text));
+        let mut area =
+            |text: String| cx.new(|cx| TextareaState::new(window, cx).default_value(text));
         let analyzer_system_prompt = area(texts.analyzer_system_prompt);
         let criteria = texts.criteria.map(&mut area);
         let title_system_prompt = area(texts.title_system_prompt);
@@ -155,17 +164,21 @@ impl Inputs {
                 })
             })
             .collect();
-        let _prefix_timeout_changes = cx.subscribe_in(&prefix_timeout, window, |_, state, event: &InputEvent, window, cx| {
-            match event {
-                // The field is React-controlled: what it holds is written back at once.
-                InputEvent::Change => {
-                    if let Some(stored) = form::prefix_timeout_field(&state.read(cx).value()) {
-                        state.update(cx, |input, cx| input.set_value(stored, window, cx));
+        let _prefix_timeout_changes = cx.subscribe_in(
+            &prefix_timeout,
+            window,
+            |_, state, event: &InputEvent, window, cx| {
+                match event {
+                    // The field is React-controlled: what it holds is written back at once.
+                    InputEvent::Change => {
+                        if let Some(stored) = form::prefix_timeout_field(&state.read(cx).value()) {
+                            state.update(cx, |input, cx| input.set_value(stored, window, cx));
+                        }
                     }
+                    InputEvent::PressEnter { .. } | InputEvent::Focus | InputEvent::Blur => {}
                 }
-                InputEvent::PressEnter { .. } | InputEvent::Focus | InputEvent::Blur => {}
-            }
-        });
+            },
+        );
         Self {
             font_size,
             max_cols,
@@ -229,8 +242,13 @@ impl SettingsView {
         let mut draft = (**store.read(cx).settings()).clone();
         let inputs = Inputs::new(Texts::from_settings(&draft), window, cx);
         let profiles = InstanceList::new(std::mem::take(&mut draft.terminal.instances), window, cx);
-        let harnesses = InstanceList::new(std::mem::take(&mut draft.ai_harness.instances), window, cx);
-        let runners = InstanceList::new(std::mem::take(&mut draft.custom_runner.instances), window, cx);
+        let harnesses =
+            InstanceList::new(std::mem::take(&mut draft.ai_harness.instances), window, cx);
+        let runners = InstanceList::new(
+            std::mem::take(&mut draft.custom_runner.instances),
+            window,
+            cx,
+        );
         let web_apps = InstanceList::new(std::mem::take(&mut draft.web_app.instances), window, cx);
         let browsers = InstanceList::new(std::mem::take(&mut draft.browser.instances), window, cx);
         Self {
@@ -286,14 +304,20 @@ impl SettingsView {
                 return;
             }
         };
-        let saved = self.store.update(cx, |store, cx| store.save(move |current| form::apply_owned(edited, current), cx));
+        let saved = self.store.update(cx, |store, cx| {
+            store.save(move |current| form::apply_owned(edited, current), cx)
+        });
         let wait = cx.spawn_in(window, async move |view, cx| {
-            let outcome = saved.await.unwrap_or_else(|_| Err("settings store closed".to_owned()));
+            let outcome = saved
+                .await
+                .unwrap_or_else(|_| Err("settings store closed".to_owned()));
             match view.update_in(cx, |view, window, cx| {
                 view.saving = Saving::Idle;
                 match outcome {
                     Ok(()) => window.close_dialog(cx),
-                    Err(error) => view.error = Some(format!("Could not save settings: {error}").into()),
+                    Err(error) => {
+                        view.error = Some(format!("Could not save settings: {error}").into())
+                    }
                 }
                 cx.notify();
             }) {
@@ -315,7 +339,11 @@ impl SettingsView {
     /// Only the keys the shortcuts claim come before it: Electron's prefix handler runs in
     /// the capture phase, so recording the current prefix key takes a second press.
     fn toggle_recording(&mut self, target: Recording, cx: &mut Context<Self>) {
-        self.recording = if self.recording == Some(target) { None } else { Some(target) };
+        self.recording = if self.recording == Some(target) {
+            None
+        } else {
+            Some(target)
+        };
         self.intercept = self.recording.map(|_| {
             let (view, keybindings) = (cx.entity().downgrade(), self.keybindings.clone());
             cx.intercept_keystrokes(move |event, window, cx| {
@@ -336,7 +364,12 @@ impl SettingsView {
 
     /// `handleKeyDown`: a key pressed while recording becomes the binding. Returns whether
     /// it was taken.
-    fn record_key(&mut self, keystroke: &gpui_kit::Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    fn record_key(
+        &mut self,
+        keystroke: &gpui_kit::Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(target) = self.recording.take() else {
             return false;
         };
@@ -344,9 +377,15 @@ impl SettingsView {
         let (state, value) = match target {
             Recording::Prefix => {
                 let m = keystroke.modifiers;
-                (&self.inputs.prefix_key, form::recorded_prefix_key(&key, m.platform || m.control, m.alt, m.shift))
+                (
+                    &self.inputs.prefix_key,
+                    form::recorded_prefix_key(&key, m.platform || m.control, m.alt, m.shift),
+                )
             }
-            Recording::Action(index) => (&self.inputs.action_keys[index], form::recorded_action_key(&key)),
+            Recording::Action(index) => (
+                &self.inputs.action_keys[index],
+                form::recorded_action_key(&key),
+            ),
         };
         state.update(cx, |input, cx| input.set_value(value, window, cx));
         self.intercept = None;
@@ -365,11 +404,16 @@ impl SettingsView {
             self.focus_seen = None;
             return;
         };
-        if self.focus_seen.as_ref().is_some_and(|seen| *seen == focused) {
+        if self
+            .focus_seen
+            .as_ref()
+            .is_some_and(|seen| *seen == focused)
+        {
             return;
         }
         self.focus_seen = Some(focused.downgrade());
-        let Some(control) = ui::FocusedControl::bounds_of(&focused, cx).or_else(|| input_bounds(&focused, window, cx))
+        let Some(control) = ui::FocusedControl::bounds_of(&focused, cx)
+            .or_else(|| input_bounds(&focused, window, cx))
         else {
             return; // the focus is outside the panel
         };
@@ -379,7 +423,8 @@ impl SettingsView {
         let top = -f32::from(self.scroll.offset().y);
         let max = f32::from(self.scroll.max_offset().y);
         if let Some(scrolled) = ui::reveal_scroll_top(control, self.scroll.bounds(), top, max) {
-            self.scroll.set_offset(point(self.scroll.offset().x, px(-scrolled)));
+            self.scroll
+                .set_offset(point(self.scroll.offset().x, px(-scrolled)));
             cx.notify();
         }
     }
@@ -388,7 +433,8 @@ impl SettingsView {
     /// of 13px text with 10px 16px padding, the active one bg-active.
     fn sidebar(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let c = colors(cx);
-        let (active_bg, hover_bg, primary, secondary) = (c.bg_active, c.bg_hover, c.text_primary, c.text_secondary);
+        let (active_bg, hover_bg, primary, secondary) =
+            (c.bg_active, c.bg_hover, c.text_primary, c.text_secondary);
         let mut list = div()
             .flex()
             .flex_col()
@@ -409,7 +455,10 @@ impl SettingsView {
                     .line_height(px(15.5))
                     .cursor_pointer()
                     .when(active, |item| item.bg(active_bg).text_color(primary))
-                    .when(!active, |item| item.text_color(secondary).hover(move |s| s.bg(hover_bg).text_color(primary)))
+                    .when(!active, |item| {
+                        item.text_color(secondary)
+                            .hover(move |s| s.bg(hover_bg).text_color(primary))
+                    })
                     .child(section.label())
                     .on_click(cx.listener(move |view, _, _, cx| {
                         view.section.set(section);
@@ -426,13 +475,37 @@ impl Render for SettingsView {
         let body = match self.section.get() {
             Section::General => self.render_general(window, cx),
             Section::Terminal => self.render_terminal(window, cx),
-            Section::TerminalProfiles => {
-                instance_list::render(&self.profiles, |v| &mut v.profiles, self.sandbox, window, cx)
+            Section::TerminalProfiles => instance_list::render(
+                &self.profiles,
+                |v| &mut v.profiles,
+                self.sandbox,
+                window,
+                cx,
+            ),
+            Section::AiHarness => instance_list::render(
+                &self.harnesses,
+                |v| &mut v.harnesses,
+                self.sandbox,
+                window,
+                cx,
+            ),
+            Section::CustomRunners => {
+                instance_list::render(&self.runners, |v| &mut v.runners, self.sandbox, window, cx)
             }
-            Section::AiHarness => instance_list::render(&self.harnesses, |v| &mut v.harnesses, self.sandbox, window, cx),
-            Section::CustomRunners => instance_list::render(&self.runners, |v| &mut v.runners, self.sandbox, window, cx),
-            Section::WebApps => instance_list::render(&self.web_apps, |v| &mut v.web_apps, self.sandbox, window, cx),
-            Section::Browsers => instance_list::render(&self.browsers, |v| &mut v.browsers, self.sandbox, window, cx),
+            Section::WebApps => instance_list::render(
+                &self.web_apps,
+                |v| &mut v.web_apps,
+                self.sandbox,
+                window,
+                cx,
+            ),
+            Section::Browsers => instance_list::render(
+                &self.browsers,
+                |v| &mut v.browsers,
+                self.sandbox,
+                window,
+                cx,
+            ),
             Section::Llm => self.render_llm(window, cx),
             Section::Sandbox => self.render_sandbox(window, cx),
             Section::Appearance => self.render_appearance(window, cx),
@@ -479,41 +552,71 @@ impl Render for SettingsView {
         let error = colors(cx).error;
         let header = ui::dialog_key_header("Settings", "×", colors(cx).text_primary, window, cx);
         let sidebar = self.sidebar(window, cx);
-        let cancel = ui::dialog_key_button("cancel-settings", "Cancel", ui::ButtonKind::Secondary, false, window, cx)
-            .on_click(|_, window, cx| window.close_dialog(cx));
-        let save = ui::dialog_key_button("save-settings", "Save", ui::ButtonKind::Primary, false, window, cx)
-            .on_click(cx.listener(|view, _, window, cx| view.save(window, cx)));
+        let cancel = ui::dialog_key_button(
+            "cancel-settings",
+            "Cancel",
+            ui::ButtonKind::Secondary,
+            false,
+            window,
+            cx,
+        )
+        .on_click(|_, window, cx| window.close_dialog(cx));
+        let save = ui::dialog_key_button(
+            "save-settings",
+            "Save",
+            ui::ButtonKind::Primary,
+            false,
+            window,
+            cx,
+        )
+        .on_click(cx.listener(|view, _, window, cx| view.save(window, cx)));
         ui::dialog_root(cx)
             .track_focus(&self.focus)
             .child(header)
             .child(
-                div().flex().w_full().h(px(content_height)).overflow_hidden().child(sidebar).child(
-                    div()
-                        .relative()
-                        .flex_1()
-                        // Without a zero minimum, wide inputs and long help lines size the
-                        // panel past the dialog's edge.
-                        .min_w_0()
-                        .h_full()
-                        .child(
-                            div()
-                                .id("settings-panel")
-                                .size_full()
-                                .overflow_y_scroll()
-                                .track_scroll(&self.scroll)
-                                .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
-                                .pl(px(20.))
-                                // The scrollbar's 10px gutter when the section overflows.
-                                .pr(px(if overflows { 30. } else { 20. }))
-                                .py(px(16.))
-                                .child(
-                                    div().relative().child(forget_focused).child(body).child(measure).child(reveal),
-                                ),
-                        )
-                        .when(overflows, |panel| {
-                            panel.child(ui::scrollbar_thumb(&self.scroll, content_height, natural, cx))
-                        }),
-                ),
+                div()
+                    .flex()
+                    .w_full()
+                    .h(px(content_height))
+                    .overflow_hidden()
+                    .child(sidebar)
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            // Without a zero minimum, wide inputs and long help lines size the
+                            // panel past the dialog's edge.
+                            .min_w_0()
+                            .h_full()
+                            .child(
+                                div()
+                                    .id("settings-panel")
+                                    .size_full()
+                                    .overflow_y_scroll()
+                                    .track_scroll(&self.scroll)
+                                    .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
+                                    .pl(px(20.))
+                                    // The scrollbar's 10px gutter when the section overflows.
+                                    .pr(px(if overflows { 30. } else { 20. }))
+                                    .py(px(16.))
+                                    .child(
+                                        div()
+                                            .relative()
+                                            .child(forget_focused)
+                                            .child(body)
+                                            .child(measure)
+                                            .child(reveal),
+                                    ),
+                            )
+                            .when(overflows, |panel| {
+                                panel.child(ui::scrollbar_thumb(
+                                    &self.scroll,
+                                    content_height,
+                                    natural,
+                                    cx,
+                                ))
+                            }),
+                    ),
             )
             .child(
                 ui::dialog_actions(cx)
@@ -537,10 +640,18 @@ impl Render for SettingsView {
 
 /// Where the GPUI Kit text field or textarea `focused` focuses has its text, if it has the
 /// focus (the Kit's inputs take no [`ui::FocusedControl`] probe).
-fn input_bounds(focused: &FocusHandle, window: &mut Window, cx: &mut App) -> Option<Bounds<Pixels>> {
+fn input_bounds(
+    focused: &FocusHandle,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<Bounds<Pixels>> {
     match window.focused_input(cx)? {
-        AnyInputState::Input(state) => (state.focus_handle(cx) == *focused).then(|| state.read(cx).input_bounds()),
-        AnyInputState::Textarea(state) => (state.focus_handle(cx) == *focused).then(|| state.read(cx).input_bounds()),
+        AnyInputState::Input(state) => {
+            (state.focus_handle(cx) == *focused).then(|| state.read(cx).input_bounds())
+        }
+        AnyInputState::Textarea(state) => {
+            (state.focus_handle(cx) == *focused).then(|| state.read(cx).input_bounds())
+        }
         AnyInputState::Editor(_) | AnyInputState::Otp(_) => None,
     }
 }
@@ -558,7 +669,10 @@ pub struct SettingsDialog {
 impl Default for SettingsDialog {
     fn default() -> Self {
         // Electron's first opens on Terminal.
-        Self { open: WeakEntity::new_invalid(), section: Rc::new(Cell::new(Section::Terminal)) }
+        Self {
+            open: WeakEntity::new_invalid(),
+            section: Rc::new(Cell::new(Section::Terminal)),
+        }
     }
 }
 
@@ -584,7 +698,9 @@ impl SettingsDialog {
         window.open_dialog(cx, move |dialog, _window, cx| {
             // Electron's has no Escape handler: Escape would close it and drop the edits
             // unasked. The backdrop, × and Cancel close it.
-            ui::dialog_frame(dialog, 600., cx).keyboard(false).child(view.clone())
+            ui::dialog_frame(dialog, 600., cx)
+                .keyboard(false)
+                .child(view.clone())
         });
     }
 
@@ -613,7 +729,13 @@ mod tests {
     }
 
     /// The dialog over a window whose keystrokes pass the shortcuts first, as `main` sets up.
-    fn dialog(cx: &mut TestAppContext) -> (&mut VisualTestContext, Entity<KeybindingStore>, Entity<SettingsView>) {
+    fn dialog(
+        cx: &mut TestAppContext,
+    ) -> (
+        &mut VisualTestContext,
+        Entity<KeybindingStore>,
+        Entity<SettingsView>,
+    ) {
         dialog_in(WindowOptions::default(), cx)
     }
 
@@ -621,7 +743,11 @@ mod tests {
     fn dialog_in(
         options: WindowOptions,
         cx: &mut TestAppContext,
-    ) -> (&mut VisualTestContext, Entity<KeybindingStore>, Entity<SettingsView>) {
+    ) -> (
+        &mut VisualTestContext,
+        Entity<KeybindingStore>,
+        Entity<SettingsView>,
+    ) {
         let (cx, store, keybindings) = settings_window(options, cx);
         let mut dialog = SettingsDialog::default();
         let view = open(&mut dialog, &store, &keybindings, cx);
@@ -633,20 +759,30 @@ mod tests {
     fn settings_window(
         options: WindowOptions,
         cx: &mut TestAppContext,
-    ) -> (&mut VisualTestContext, Entity<SettingsStore>, Entity<KeybindingStore>) {
+    ) -> (
+        &mut VisualTestContext,
+        Entity<SettingsStore>,
+        Entity<KeybindingStore>,
+    ) {
         let window = cx.update(|cx| {
             gpui_kit::init(cx);
             crate::theme::install(cx);
             ui::bind_keys(cx);
-            gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| Empty)).expect("open a window").0
+            gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| Empty))
+                .expect("open a window")
+                .0
         });
         let cx = VisualTestContext::from_window(window, cx).into_mut();
-        let keybindings = cx.update(|_, cx| cx.new(|_| KeybindingStore::new(KeybindingSettings::default())));
+        let keybindings =
+            cx.update(|_, cx| cx.new(|_| KeybindingStore::new(KeybindingSettings::default())));
         let shortcuts = keybindings.clone();
         cx.update(|_, cx| {
             cx.intercept_keystrokes(move |event, _, cx| {
                 let press = crate::key_press(&event.keystroke);
-                if !matches!(shortcuts.update(cx, |kb, cx| kb.handle_key(&press, cx)), KeyOutcome::PassThrough) {
+                if !matches!(
+                    shortcuts.update(cx, |kb, cx| kb.handle_key(&press, cx)),
+                    KeyOutcome::PassThrough
+                ) {
                     cx.stop_propagation();
                 }
             })
@@ -689,7 +825,11 @@ mod tests {
 
         cx.simulate_keystrokes("ctrl-b");
         assert_eq!(mode(cx, &keybindings), PrefixMode::Active);
-        assert_eq!(recording(cx, &view), Some(Recording::Prefix), "still recording");
+        assert_eq!(
+            recording(cx, &view),
+            Some(Recording::Prefix),
+            "still recording"
+        );
         assert_eq!(texts(cx, &view).prefix_key, "Control+B");
 
         cx.simulate_keystrokes("ctrl-b");
@@ -712,7 +852,8 @@ mod tests {
         cx.run_until_parked();
         let field = cx.update(|_, cx| view.read(cx).inputs.prefix_timeout.clone());
         cx.update(|window, cx| field.update(cx, |input, cx| input.focus(window, cx)));
-        let text = |cx: &mut VisualTestContext| cx.update(|_, cx| field.read(cx).value().to_string());
+        let text =
+            |cx: &mut VisualTestContext| cx.update(|_, cx| field.read(cx).value().to_string());
 
         cx.simulate_keystrokes("up");
         assert_eq!(text(cx), "1600");
@@ -723,7 +864,9 @@ mod tests {
         cx.update(|window, cx| field.update(cx, |input, cx| input.replace_all("", window, cx)));
         cx.run_until_parked();
         assert_eq!(text(cx), "1500");
-        cx.update(|window, cx| field.update(cx, |input, cx| input.replace_all("1500.7", window, cx)));
+        cx.update(|window, cx| {
+            field.update(cx, |input, cx| input.replace_all("1500.7", window, cx))
+        });
         cx.run_until_parked();
         assert_eq!(text(cx), "1500");
         // Typed values are not clamped; stepping brings them back in range.
@@ -737,7 +880,12 @@ mod tests {
     }
 
     /// What `field` holds once it is focused holding `text` and `keys` are pressed.
-    fn stepped(cx: &mut VisualTestContext, field: &Entity<InputState>, text: &str, keys: &str) -> String {
+    fn stepped(
+        cx: &mut VisualTestContext,
+        field: &Entity<InputState>,
+        text: &str,
+        keys: &str,
+    ) -> String {
         let text = text.to_owned();
         cx.update(|window, cx| {
             field.update(cx, |input, cx| {
@@ -755,7 +903,13 @@ mod tests {
     #[gpui_kit::test]
     fn the_number_fields_step_within_their_bounds(cx: &mut TestAppContext) {
         let (cx, _, view) = dialog(cx);
-        let [font_size, max_cols, buffer_lines, idle_debounce, idle_debounce_unread] = cx.update(|_, cx| {
+        let [
+            font_size,
+            max_cols,
+            buffer_lines,
+            idle_debounce,
+            idle_debounce_unread,
+        ] = cx.update(|_, cx| {
             let inputs = &view.read(cx).inputs;
             [
                 &inputs.font_size,
@@ -796,7 +950,11 @@ mod tests {
     #[gpui_kit::test]
     fn action_keys_in_prefix_mode_are_not_recorded(cx: &mut TestAppContext) {
         let (cx, keybindings, view) = dialog(cx);
-        cx.update(|_, cx| view.update(cx, |view, cx| view.toggle_recording(Recording::Action(1), cx)));
+        cx.update(|_, cx| {
+            view.update(cx, |view, cx| {
+                view.toggle_recording(Recording::Action(1), cx)
+            })
+        });
 
         cx.simulate_keystrokes("ctrl-b c");
         assert_eq!(mode(cx, &keybindings), PrefixMode::Idle);
@@ -824,14 +982,18 @@ mod tests {
     fn focused_control(cx: &mut VisualTestContext) -> String {
         cx.update(|window, cx| {
             window.draw(cx).clear(cx);
-            let mut focused = test_support::snapshots(window).into_iter().filter_map(|control| {
-                let name = match control.role()? {
-                    Role::Button | Role::CheckBox => control.path().last()?.to_string(),
-                    Role::TextInput | Role::MultilineTextInput | Role::PasswordInput => "text field".to_owned(),
-                    _ => return None,
-                };
-                (control.focused() == Some(true)).then_some(name)
-            });
+            let mut focused = test_support::snapshots(window)
+                .into_iter()
+                .filter_map(|control| {
+                    let name = match control.role()? {
+                        Role::Button | Role::CheckBox => control.path().last()?.to_string(),
+                        Role::TextInput | Role::MultilineTextInput | Role::PasswordInput => {
+                            "text field".to_owned()
+                        }
+                        _ => return None,
+                    };
+                    (control.focused() == Some(true)).then_some(name)
+                });
             let control = focused.next().unwrap_or_default();
             assert_eq!(focused.next(), None, "one control has the focus");
             control
@@ -840,8 +1002,14 @@ mod tests {
 
     /// Press and release `key`: a focused button or checkbox acts on the release.
     fn press(key: &str, cx: &mut VisualTestContext) {
-        let keystroke = cx.update(|_, cx| gpui_kit::Keystroke::parse_with_os(key, cx.platform_info().os).expect("a key"));
-        let down = gpui_kit::KeyDownEvent { keystroke: keystroke.clone(), is_held: false, prefer_character_input: false };
+        let keystroke = cx.update(|_, cx| {
+            gpui_kit::Keystroke::parse_with_os(key, cx.platform_info().os).expect("a key")
+        });
+        let down = gpui_kit::KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        };
         cx.simulate_event(down);
         cx.simulate_event(gpui_kit::KeyUpEvent { keystroke });
     }
@@ -880,7 +1048,15 @@ mod tests {
         let mut expected = vec!["dialog-close"];
         expected.extend(Section::ALL.map(Section::label));
         // Font Size, Max Columns, Font Family, the Cursor Style select, the checkboxes.
-        expected.extend(["text field", "text field", "text field", "", "cursor-blink", "osc52", "show-raw-chars"]);
+        expected.extend([
+            "text field",
+            "text field",
+            "text field",
+            "",
+            "cursor-blink",
+            "osc52",
+            "show-raw-chars",
+        ]);
         expected.extend(["cancel-settings", "save-settings", "dialog-close"]);
         let mut reached = Vec::new();
         for _ in &expected {
@@ -904,10 +1080,14 @@ mod tests {
         assert_eq!(focused_control(cx), "cancel-settings");
 
         show(Section::Llm, cx, &view);
-        let [working, next] = cx.update(|_, cx| [0, 1].map(|i| view.read(cx).inputs.criteria[i].clone()));
+        let [working, next] =
+            cx.update(|_, cx| [0, 1].map(|i| view.read(cx).inputs.criteria[i].clone()));
         focus_field(&working, cx);
         cx.simulate_keystrokes("tab");
-        assert!(is_focused(&next, cx), "the default criterion's reset is skipped");
+        assert!(
+            is_focused(&next, cx),
+            "the default criterion's reset is skipped"
+        );
         focus_field(&working, cx);
         cx.simulate_input("!");
         cx.simulate_keystrokes("tab");
@@ -918,7 +1098,9 @@ mod tests {
     #[gpui_kit::test]
     fn space_toggles_a_focused_checkbox_and_enter_does_not(cx: &mut TestAppContext) {
         let (cx, _, view) = dialog(cx);
-        let blink = |cx: &mut VisualTestContext| cx.update(|_, cx| view.read(cx).draft.terminal.cursor_blink);
+        let blink = |cx: &mut VisualTestContext| {
+            cx.update(|_, cx| view.read(cx).draft.terminal.cursor_blink)
+        };
         let before = blink(cx);
         tab_to("cursor-blink", cx);
         press("space", cx);
@@ -941,7 +1123,9 @@ mod tests {
         press("enter", cx);
         assert_eq!(section(cx), Section::TerminalProfiles);
 
-        let profiles = |cx: &mut VisualTestContext| cx.update(|_, cx| view.read(cx).profiles.current(cx).len());
+        let profiles = |cx: &mut VisualTestContext| {
+            cx.update(|_, cx| view.read(cx).profiles.current(cx).len())
+        };
         let before = profiles(cx);
         tab_to("term-add", cx);
         press("space", cx);
@@ -954,7 +1138,10 @@ mod tests {
         tab_to("dialog-close", cx);
         press("enter", cx);
         cx.run_until_parked();
-        assert!(!cx.update(|window, cx| window.has_active_dialog(cx)), "the dialog closed");
+        assert!(
+            !cx.update(|window, cx| window.has_active_dialog(cx)),
+            "the dialog closed"
+        );
     }
 
     /// A focused select opens its menu on Space, ArrowDown or ArrowUp (as on macOS), not on
@@ -976,13 +1163,23 @@ mod tests {
             cx.simulate_keystrokes("escape");
             assert!(!menu_open(cx), "Escape closes it");
         }
-        assert!(cx.update(|window, cx| window.has_active_dialog(cx)), "and not the dialog");
+        assert!(
+            cx.update(|window, cx| window.has_active_dialog(cx)),
+            "and not the dialog"
+        );
 
         cx.simulate_keystrokes("space down down enter");
         assert!(!menu_open(cx));
-        assert_eq!(cx.update(|_, cx| view.read(cx).draft.terminal.cursor_style), CursorStyle::Underline);
+        assert_eq!(
+            cx.update(|_, cx| view.read(cx).draft.terminal.cursor_style),
+            CursorStyle::Underline
+        );
         cx.simulate_keystrokes("tab");
-        assert_eq!(focused_control(cx), "cursor-blink", "the select had the focus back");
+        assert_eq!(
+            focused_control(cx),
+            "cursor-blink",
+            "the select had the focus back"
+        );
     }
 
     /// Tab in a textarea moves the focus on, and Shift+Tab back, without typing anything, as in
@@ -992,7 +1189,8 @@ mod tests {
         let (cx, _, view) = dialog(cx);
         show(Section::Llm, cx, &view);
         let prompt = cx.update(|_, cx| view.read(cx).inputs.analyzer_system_prompt.clone());
-        let text = |cx: &mut VisualTestContext| cx.update(|_, cx| prompt.read(cx).value().to_string());
+        let text =
+            |cx: &mut VisualTestContext| cx.update(|_, cx| prompt.read(cx).value().to_string());
         let before = text(cx);
         focus_field(&prompt, cx);
         cx.simulate_keystrokes("tab");
@@ -1008,8 +1206,14 @@ mod tests {
     /// (without opening it), a criterion's state its textarea, "Title Model" its field.
     #[gpui_kit::test]
     fn a_click_on_a_linked_label_focuses_its_control(cx: &mut TestAppContext) {
-        let tall = gpui_kit::Bounds::new(gpui_kit::point(px(0.), px(0.)), gpui_kit::size(px(1000.), px(4000.)));
-        let options = WindowOptions { window_bounds: Some(gpui_kit::WindowBounds::Windowed(tall)), ..Default::default() };
+        let tall = gpui_kit::Bounds::new(
+            gpui_kit::point(px(0.), px(0.)),
+            gpui_kit::size(px(1000.), px(4000.)),
+        );
+        let options = WindowOptions {
+            window_bounds: Some(gpui_kit::WindowBounds::Windowed(tall)),
+            ..Default::default()
+        };
         let (cx, _, view) = dialog_in(options, cx);
         show(Section::Llm, cx, &view);
         let click = |selector: &'static str, cx: &mut VisualTestContext| {
@@ -1018,11 +1222,17 @@ mod tests {
                 cx.update(|window, cx| window.draw(cx).clear(cx));
                 cx.run_until_parked();
             }
-            let bounds = cx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} is drawn"));
+            let bounds = cx
+                .debug_bounds(selector)
+                .unwrap_or_else(|| panic!("{selector} is drawn"));
             cx.simulate_click(bounds.center(), gpui_kit::Modifiers::default());
         };
-        let (title_model, criterion) =
-            cx.update(|_, cx| (view.read(cx).inputs.title_model.clone(), view.read(cx).inputs.criteria[2].clone()));
+        let (title_model, criterion) = cx.update(|_, cx| {
+            (
+                view.read(cx).inputs.title_model.clone(),
+                view.read(cx).inputs.criteria[2].clone(),
+            )
+        });
 
         click("title-model-label", cx);
         assert!(is_focused(&title_model, cx));
@@ -1037,10 +1247,16 @@ mod tests {
     /// criterion 2, Title System Prompt 3) and resize from their corner. Electron mounts a
     /// section afresh each time it is shown, so one shown again is back to its rows.
     #[gpui_kit::test]
-    fn the_analyzer_textareas_show_their_rows_and_resize_until_the_section_changes(cx: &mut TestAppContext) {
+    fn the_analyzer_textareas_show_their_rows_and_resize_until_the_section_changes(
+        cx: &mut TestAppContext,
+    ) {
         use gpui_kit::{Modifiers, MouseButton, point};
-        let tall = gpui_kit::Bounds::new(point(px(0.), px(0.)), gpui_kit::size(px(1000.), px(4000.)));
-        let options = WindowOptions { window_bounds: Some(gpui_kit::WindowBounds::Windowed(tall)), ..Default::default() };
+        let tall =
+            gpui_kit::Bounds::new(point(px(0.), px(0.)), gpui_kit::size(px(1000.), px(4000.)));
+        let options = WindowOptions {
+            window_bounds: Some(gpui_kit::WindowBounds::Windowed(tall)),
+            ..Default::default()
+        };
         let (cx, _, view) = dialog_in(options, cx);
         show(Section::Llm, cx, &view);
         let draw = |cx: &mut VisualTestContext| {
@@ -1052,9 +1268,12 @@ mod tests {
         };
         let bounds = |selector: &'static str, cx: &mut VisualTestContext| {
             draw(cx);
-            cx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} is drawn"))
+            cx.debug_bounds(selector)
+                .unwrap_or_else(|| panic!("{selector} is drawn"))
         };
-        let height = |selector: &'static str, cx: &mut VisualTestContext| f32::from(bounds(selector, cx).size.height);
+        let height = |selector: &'static str, cx: &mut VisualTestContext| {
+            f32::from(bounds(selector, cx).size.height)
+        };
         assert_eq!(height("system-prompt", cx), 78.);
         assert_eq!(height("criterion-0", cx), 48.);
         assert_eq!(height("criterion-6", cx), 48.);
@@ -1062,15 +1281,30 @@ mod tests {
 
         let from = bounds("system-prompt", cx).bottom_right() - point(px(5.), px(5.));
         cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
-        cx.simulate_mouse_move(from + point(px(0.), px(10.)), MouseButton::Left, Modifiers::none());
-        cx.simulate_mouse_move(from + point(px(0.), px(40.)), MouseButton::Left, Modifiers::none());
-        cx.simulate_mouse_up(from + point(px(0.), px(40.)), MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(
+            from + point(px(0.), px(10.)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+        cx.simulate_mouse_move(
+            from + point(px(0.), px(40.)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+        cx.simulate_mouse_up(
+            from + point(px(0.), px(40.)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
         assert_eq!(height("system-prompt", cx), 118.);
         assert_eq!(height("criterion-0", cx), 48.);
 
         show(Section::General, cx, &view);
         draw(cx);
-        assert!(cx.debug_bounds("system-prompt").is_none(), "the LLM section is not drawn");
+        assert!(
+            cx.debug_bounds("system-prompt").is_none(),
+            "the LLM section is not drawn"
+        );
         show(Section::Llm, cx, &view);
         assert_eq!(height("system-prompt", cx), 78.);
     }
@@ -1095,13 +1329,30 @@ mod tests {
                 field.label().map(str::to_owned)
             };
             let inputs = &view.read(cx).inputs;
-            assert_eq!(field_name(inputs.analyzer_model.entity_id()).as_deref(), Some("Classifier Model"));
-            assert_eq!(field_name(inputs.title_model.entity_id()).as_deref(), Some("Title Model"));
-            for (index, (state, field)) in ClassifiedState::ALL.iter().zip(&inputs.criteria).enumerate() {
-                assert_eq!(field_name(field.entity_id()), Some(format!("{} criterion", state.as_str())));
-                let reset = test_support::find(window, &[], &ElementId::from(("reset-criterion", index)))
-                    .expect("the reset button is drawn");
-                assert_eq!(reset.label(), Some(format!("Reset {} criterion", state.as_str()).as_str()));
+            assert_eq!(
+                field_name(inputs.analyzer_model.entity_id()).as_deref(),
+                Some("Classifier Model")
+            );
+            assert_eq!(
+                field_name(inputs.title_model.entity_id()).as_deref(),
+                Some("Title Model")
+            );
+            for (index, (state, field)) in ClassifiedState::ALL
+                .iter()
+                .zip(&inputs.criteria)
+                .enumerate()
+            {
+                assert_eq!(
+                    field_name(field.entity_id()),
+                    Some(format!("{} criterion", state.as_str()))
+                );
+                let reset =
+                    test_support::find(window, &[], &ElementId::from(("reset-criterion", index)))
+                        .expect("the reset button is drawn");
+                assert_eq!(
+                    reset.label(),
+                    Some(format!("Reset {} criterion", state.as_str()).as_str())
+                );
             }
 
             let provider = view.read(cx).provider_box(cx).into_element();
@@ -1133,7 +1384,10 @@ mod tests {
         let font_size = cx.update(|_, cx| view.read(cx).inputs.font_size.clone());
         cx.update(|window, cx| font_size.update(cx, |input, cx| input.set_value("20", window, cx)));
 
-        assert!(open(&mut dialog, &store, &keybindings, cx) == view, "the open dialog");
+        assert!(
+            open(&mut dialog, &store, &keybindings, cx) == view,
+            "the open dialog"
+        );
         assert_eq!(cx.update(|window, cx| window.active_dialog_count(cx)), 1);
         assert_eq!(texts(cx, &view).font_size, "20", "with its edits");
 
@@ -1144,7 +1398,10 @@ mod tests {
         assert!(closed.upgrade().is_none(), "released with its dialog");
         let view = open(&mut dialog, &store, &keybindings, cx);
         assert_eq!(cx.update(|window, cx| window.active_dialog_count(cx)), 1);
-        assert_eq!(texts(cx, &view).font_size, Texts::from_settings(&Settings::default()).font_size);
+        assert_eq!(
+            texts(cx, &view).font_size,
+            Texts::from_settings(&Settings::default()).font_size
+        );
     }
 
     /// Settings first opens on Terminal, then on the section shown last, as Electron's
@@ -1164,7 +1421,9 @@ mod tests {
         let view = open(&mut dialog, &store, &keybindings, cx);
         assert_eq!(shown(&view, cx), Section::General);
         let buffer_lines = cx.update(|_, cx| view.read(cx).inputs.buffer_lines.clone());
-        cx.update(|window, cx| buffer_lines.update(cx, |input, cx| input.set_value("", window, cx)));
+        cx.update(|window, cx| {
+            buffer_lines.update(cx, |input, cx| input.set_value("", window, cx))
+        });
         cx.update(|window, cx| view.update(cx, |view, cx| view.save(window, cx)));
         assert_eq!(shown(&view, cx), Section::Llm, "the field to fix");
         drop(view);
@@ -1172,7 +1431,11 @@ mod tests {
 
         let view = open(&mut dialog, &store, &keybindings, cx);
         assert_eq!(shown(&view, cx), Section::Llm);
-        assert_eq!(cx.update(|_, cx| view.read(cx).error().cloned()), None, "the error went with the dialog");
+        assert_eq!(
+            cx.update(|_, cx| view.read(cx).error().cloned()),
+            None,
+            "the error went with the dialog"
+        );
     }
 
     /// Escape leaves Settings open with its edits, wherever the focus is: Electron's dialog
@@ -1187,14 +1450,24 @@ mod tests {
         tab_to("save-settings", cx);
         cx.simulate_keystrokes("escape");
         cx.run_until_parked();
-        assert!(cx.update(|window, cx| window.has_active_dialog(cx)), "still open");
+        assert!(
+            cx.update(|window, cx| window.has_active_dialog(cx)),
+            "still open"
+        );
         assert_eq!(texts(cx, &view).font_size, "20");
 
-        cx.update(|_, cx| view.update(cx, |view, cx| view.toggle_recording(Recording::Action(1), cx)));
+        cx.update(|_, cx| {
+            view.update(cx, |view, cx| {
+                view.toggle_recording(Recording::Action(1), cx)
+            })
+        });
         cx.simulate_keystrokes("escape");
         cx.run_until_parked();
         assert_eq!(texts(cx, &view).action_keys[1], "Escape");
-        assert!(cx.update(|window, cx| window.has_active_dialog(cx)), "still open");
+        assert!(
+            cx.update(|window, cx| window.has_active_dialog(cx)),
+            "still open"
+        );
     }
 
     /// A keybinding button keeps the focus while it records and after, as Electron's does: Tab
@@ -1213,7 +1486,11 @@ mod tests {
         assert_eq!(texts(cx, &view).prefix_key, "CommandOrControl+A");
         assert_eq!(focused_control(cx), "prefix-key");
         cx.simulate_keystrokes("tab");
-        assert_eq!(focused_control(cx), "text field", "the Timeout field, after the button");
+        assert_eq!(
+            focused_control(cx),
+            "text field",
+            "the Timeout field, after the button"
+        );
 
         cx.simulate_keystrokes("tab");
         let new_tab = focused_control(cx);
@@ -1221,7 +1498,11 @@ mod tests {
             press("enter", cx);
             assert_eq!(recording(cx, &view), Some(Recording::Action(0)));
             press(key, cx);
-            assert_eq!(recording(cx, &view), None, "{key} was recorded, not a press");
+            assert_eq!(
+                recording(cx, &view),
+                None,
+                "{key} was recorded, not a press"
+            );
             assert_eq!(focused_control(cx), new_tab);
         }
         assert_eq!(texts(cx, &view).action_keys[0], "Enter");
@@ -1254,9 +1535,14 @@ mod tests {
         let (cx, _, view) = dialog(cx);
         show(Section::Llm, cx, &view);
         settle(cx);
-        let scrolled = |cx: &mut VisualTestContext| cx.update(|_, cx| -f32::from(view.read(cx).scroll.offset().y));
+        let scrolled = |cx: &mut VisualTestContext| {
+            cx.update(|_, cx| -f32::from(view.read(cx).scroll.offset().y))
+        };
         let panel = cx.update(|_, cx| view.read(cx).scroll.bounds());
-        assert!(cx.update(|_, cx| f32::from(view.read(cx).scroll.max_offset().y)) > 100., "the section overflows");
+        assert!(
+            cx.update(|_, cx| f32::from(view.read(cx).scroll.max_offset().y)) > 100.,
+            "the section overflows"
+        );
         let in_view = |cx: &mut VisualTestContext| {
             let control = focused_bounds(cx);
             control.top() >= panel.top() - px(0.5) && control.bottom() <= panel.bottom() + px(0.5)
@@ -1281,8 +1567,12 @@ mod tests {
         assert_eq!(scrolled(cx), bottom, "the last control showed already");
 
         // Back up from Safe Paths to Base URL, the first field.
-        let (safe_paths, base_url) =
-            cx.update(|_, cx| (view.read(cx).inputs.safe_paths.clone(), view.read(cx).inputs.llm_base_url.clone()));
+        let (safe_paths, base_url) = cx.update(|_, cx| {
+            (
+                view.read(cx).inputs.safe_paths.clone(),
+                view.read(cx).inputs.llm_base_url.clone(),
+            )
+        });
         focus_field(&safe_paths, cx);
         settle(cx);
         while !is_focused(&base_url, cx) {

@@ -129,7 +129,11 @@ impl Document {
                 Token::AttributeValue => {
                     if let Some(name) = pending_attribute.take() {
                         let value = scanner.token_text().to_owned();
-                        if let Some((_, slot)) = nodes[current].attributes.iter_mut().find(|(seen, _)| *seen == name) {
+                        if let Some((_, slot)) = nodes[current]
+                            .attributes
+                            .iter_mut()
+                            .find(|(seen, _)| *seen == name)
+                        {
                             *slot = Some(value);
                         }
                     }
@@ -166,7 +170,10 @@ impl Document {
             if offset <= found.start {
                 return node;
             }
-            let last_ends_with_it = found.children.last().is_some_and(|&last| self.nodes[last].end == found.end);
+            let last_ends_with_it = found
+                .children
+                .last()
+                .is_some_and(|&last| self.nodes[last].end == found.end);
             if offset < found.end || last_ends_with_it {
                 node = child;
                 continue;
@@ -182,7 +189,11 @@ impl Document {
             let children = &self.nodes[node].children;
             let index = self.first(children, |child| offset <= child.start);
             match index.checked_sub(1).and_then(|index| children.get(index)) {
-                Some(&child) if offset > self.nodes[child].start && offset <= self.nodes[child].end => node = child,
+                Some(&child)
+                    if offset > self.nodes[child].start && offset <= self.nodes[child].end =>
+                {
+                    node = child
+                }
                 Some(_) | None => return node,
             }
         }
@@ -207,37 +218,63 @@ mod tests {
         let document = Document::parse(text);
         document.nodes[1..]
             .iter()
-            .map(|node| (node.tag.clone().unwrap_or_default(), node.start..node.end, node.closed))
+            .map(|node| {
+                (
+                    node.tag.clone().unwrap_or_default(),
+                    node.start..node.end,
+                    node.closed,
+                )
+            })
             .collect()
     }
 
-    fn element(tag: &str, range: std::ops::Range<usize>, closed: bool) -> (String, std::ops::Range<usize>, bool) {
+    fn element(
+        tag: &str,
+        range: std::ops::Range<usize>,
+        closed: bool,
+    ) -> (String, std::ops::Range<usize>, bool) {
         (tag.to_owned(), range, closed)
     }
 
     #[test]
     fn elements_end_at_their_end_tag_or_where_an_outer_one_ends() {
-        assert_eq!(elements("<div><p>a</div>"), [element("div", 0..15, true), element("p", 5..9, false)]);
-        assert_eq!(elements("<br><img/><P></p>"), [
-            element("br", 0..4, true),
-            element("img", 4..10, true),
-            element("P", 10..17, true),
-        ]);
+        assert_eq!(
+            elements("<div><p>a</div>"),
+            [element("div", 0..15, true), element("p", 5..9, false)]
+        );
+        assert_eq!(
+            elements("<br><img/><P></p>"),
+            [
+                element("br", 0..4, true),
+                element("img", 4..10, true),
+                element("P", 10..17, true),
+            ]
+        );
         // Unclosed to the end; a stray end tag closes nothing.
-        assert_eq!(elements("<ul><li></b>"), [element("ul", 0..12, false), element("li", 4..12, false)]);
+        assert_eq!(
+            elements("<ul><li></b>"),
+            [element("ul", 0..12, false), element("li", 4..12, false)]
+        );
         // A start tag cut short by another.
-        assert_eq!(elements("<a <b>"), [element("a", 0..3, false), element("b", 3..6, false)]);
+        assert_eq!(
+            elements("<a <b>"),
+            [element("a", 0..3, false), element("b", 3..6, false)]
+        );
     }
 
     #[test]
     fn attributes_keep_their_first_place_and_last_value() {
         let document = Document::parse("<a href=x title b='1' href>");
-        let attribute = |name: &str, value: Option<&str>| (name.to_owned(), value.map(str::to_owned));
-        assert_eq!(document.nodes[1].attributes, [
-            attribute("href", None),
-            attribute("title", None),
-            attribute("b", Some("'1'")),
-        ]);
+        let attribute =
+            |name: &str, value: Option<&str>| (name.to_owned(), value.map(str::to_owned));
+        assert_eq!(
+            document.nodes[1].attributes,
+            [
+                attribute("href", None),
+                attribute("title", None),
+                attribute("b", Some("'1'")),
+            ]
+        );
     }
 
     #[test]

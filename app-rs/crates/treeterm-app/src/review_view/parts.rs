@@ -2,7 +2,10 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, AnyView, App, Div, ElementId, Hsla, SharedString, Stateful, Window, div, px, rgb, rgba};
+use gpui_kit::{
+    AnyElement, AnyView, App, Div, ElementId, Hsla, SharedString, Stateful, Window, div, px, rgb,
+    rgba,
+};
 use treeterm_core::git::{FileChangeStats, FileChangeStatus};
 
 use crate::theme::colors;
@@ -50,9 +53,18 @@ pub fn title(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) ->
 pub fn change_stats(id: impl Into<ElementId>, stats: FileChangeStats, cx: &App) -> Vec<AnyElement> {
     let secondary = colors(cx).text_secondary;
     match stats {
-        FileChangeStats::Text { additions, deletions } => vec![
-            div().text_color(rgb(ADDED)).child(format!("+{additions}")).into_any_element(),
-            div().text_color(rgb(DELETED)).child(format!("-{deletions}")).into_any_element(),
+        FileChangeStats::Text {
+            additions,
+            deletions,
+        } => vec![
+            div()
+                .text_color(rgb(ADDED))
+                .child(format!("+{additions}"))
+                .into_any_element(),
+            div()
+                .text_color(rgb(DELETED))
+                .child(format!("-{deletions}"))
+                .into_any_element(),
         ],
         FileChangeStats::Binary { byte_change } => {
             let color: Hsla = match byte_change.signum() {
@@ -61,7 +73,12 @@ pub fn change_stats(id: impl Into<ElementId>, stats: FileChangeStats, cx: &App) 
                 _ => secondary,
             };
             let sign = if byte_change > 0 { "+" } else { "" };
-            vec![div().text_color(color).child(format!("{sign}{byte_change} bytes")).into_any_element()]
+            vec![
+                div()
+                    .text_color(color)
+                    .child(format!("{sign}{byte_change} bytes"))
+                    .into_any_element(),
+            ]
         }
         FileChangeStats::Unknown => vec![
             div()
@@ -77,8 +94,14 @@ pub fn change_stats(id: impl Into<ElementId>, stats: FileChangeStats, cx: &App) 
 /// `+N` `-N` of a directory or a summary.
 pub fn totals(additions: u64, deletions: u64) -> Vec<AnyElement> {
     vec![
-        div().text_color(rgb(ADDED)).child(format!("+{additions}")).into_any_element(),
-        div().text_color(rgb(DELETED)).child(format!("-{deletions}")).into_any_element(),
+        div()
+            .text_color(rgb(ADDED))
+            .child(format!("+{additions}"))
+            .into_any_element(),
+        div()
+            .text_color(rgb(DELETED))
+            .child(format!("-{deletions}"))
+            .into_any_element(),
     ]
 }
 
@@ -106,7 +129,8 @@ pub fn toolbar_button(
     cx: &App,
 ) -> Stateful<Div> {
     let c = colors(cx);
-    let (hover, primary, accent, secondary) = (c.bg_hover, c.text_primary, c.accent, c.text_secondary);
+    let (hover, primary, accent, secondary) =
+        (c.bg_hover, c.text_primary, c.accent, c.text_secondary);
     div()
         .id(id)
         .size(px(24.))
@@ -118,7 +142,10 @@ pub fn toolbar_button(
         .text_color(if active { accent } else { secondary })
         .when(active, |d| d.bg(hover))
         .when(!enabled, |d| d.opacity(0.3))
-        .when(enabled, |d| d.cursor_pointer().hover(move |d| d.bg(hover).text_color(primary)))
+        .when(enabled, |d| {
+            d.cursor_pointer()
+                .hover(move |d| d.bg(hover).text_color(primary))
+        })
         .child(plain_icon(name, 14.))
         .tooltip(title(tip))
 }
@@ -130,7 +157,14 @@ pub fn plain_icon(name: IconName, size: f32) -> gpui_kit::component::Icon {
 
 /// A bordered text button: `.diff-file-action`, `.file-diff-stage-btn`, `.diff-action-btn`.
 /// Secondary text on transparent; hover fills and brightens.
-pub fn outline_button(id: impl Into<ElementId>, font: f32, pad: (f32, f32), radius: f32, enabled: bool, cx: &App) -> Stateful<Div> {
+pub fn outline_button(
+    id: impl Into<ElementId>,
+    font: f32,
+    pad: (f32, f32),
+    radius: f32,
+    enabled: bool,
+    cx: &App,
+) -> Stateful<Div> {
     let c = colors(cx);
     let (hover, primary) = (c.bg_hover, c.text_primary);
     div()
@@ -147,11 +181,20 @@ pub fn outline_button(id: impl Into<ElementId>, font: f32, pad: (f32, f32), radi
         .text_color(c.text_secondary)
         .whitespace_nowrap()
         .when(!enabled, |d| d.opacity(0.5))
-        .when(enabled, |d| d.cursor_pointer().hover(move |d| d.bg(hover).text_color(primary)))
+        .when(enabled, |d| {
+            d.cursor_pointer()
+                .hover(move |d| d.bg(hover).text_color(primary))
+        })
 }
 
 /// `.review-action-btn`: 4px 12px, 12px text, rounded 4, no border; `bg` with `hover`.
-pub fn action_button(id: impl Into<ElementId>, bg: Hsla, hover: Hsla, fg: Hsla, enabled: bool) -> Stateful<Div> {
+pub fn action_button(
+    id: impl Into<ElementId>,
+    bg: Hsla,
+    hover: Hsla,
+    fg: Hsla,
+    enabled: bool,
+) -> Stateful<Div> {
     div()
         .id(id)
         .flex_shrink_0()
@@ -179,13 +222,26 @@ pub fn checkbox(checked: bool, cx: &App) -> Div {
         .items_center()
         .justify_center()
         .rounded(px(2.))
-        .when(checked, |d| d.bg(accent).child(icon(IconName::Check, 11., gpui_kit::white())))
-        .when(!checked, |d| d.bg(gpui_kit::white()).border_1().border_color(rgb(0x767676)))
+        .when(checked, |d| {
+            d.bg(accent)
+                .child(icon(IconName::Check, 11., gpui_kit::white()))
+        })
+        .when(!checked, |d| {
+            d.bg(gpui_kit::white())
+                .border_1()
+                .border_color(rgb(0x767676))
+        })
 }
 
 /// A disabled, unchecked Chromium checkbox: its white fill at 60%, its grey border at 30%.
 pub fn disabled_checkbox() -> Div {
-    div().size(px(13.)).flex_shrink_0().rounded(px(2.)).bg(rgba(0xffffff99)).border_1().border_color(rgba(0x7676764d))
+    div()
+        .size(px(13.))
+        .flex_shrink_0()
+        .rounded(px(2.))
+        .bg(rgba(0xffffff99))
+        .border_1()
+        .border_color(rgba(0x7676764d))
 }
 
 /// A text `<input>`: a `height`-tall bordered box (`pad` left and right) on the primary
@@ -224,31 +280,28 @@ pub fn framed_input(
 /// Chromium's focus ring on a box with a 1px border: 2px of macOS orange over the border
 /// edge, a 1px white halo outside it.
 pub fn focus_ring(input: Div, radius: f32) -> Div {
-    input
-        .relative()
-        .border_color(rgb(0xe59700))
-        .child(
-            div()
-                .absolute()
-                .top(px(-2.))
-                .left(px(-2.))
-                .right(px(-2.))
-                .bottom(px(-2.))
-                .rounded(px(radius + 2.))
-                .border_1()
-                .border_color(gpui_kit::white())
-                .child(
-                    div()
-                        .absolute()
-                        .top(px(0.))
-                        .left(px(0.))
-                        .right(px(0.))
-                        .bottom(px(0.))
-                        .rounded(px(radius + 1.))
-                        .border_1()
-                        .border_color(rgb(0xe59700)),
-                ),
-        )
+    input.relative().border_color(rgb(0xe59700)).child(
+        div()
+            .absolute()
+            .top(px(-2.))
+            .left(px(-2.))
+            .right(px(-2.))
+            .bottom(px(-2.))
+            .rounded(px(radius + 2.))
+            .border_1()
+            .border_color(gpui_kit::white())
+            .child(
+                div()
+                    .absolute()
+                    .top(px(0.))
+                    .left(px(0.))
+                    .right(px(0.))
+                    .bottom(px(0.))
+                    .rounded(px(radius + 1.))
+                    .border_1()
+                    .border_color(rgb(0xe59700)),
+            ),
+    )
 }
 
 /// A spinning `LoaderCircle` (`.spinning`).

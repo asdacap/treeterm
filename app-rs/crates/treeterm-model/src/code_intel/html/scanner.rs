@@ -70,7 +70,8 @@ static SCRIPT_TOKEN: LazyLock<Regex> =
 /// `/<\/style/i`.
 static STYLE_END: LazyLock<Regex> = LazyLock::new(|| regex(r"</(?-u:(?i)style)"));
 /// `/^[^\s"'`=<>]+/`: an unquoted attribute value.
-static UNQUOTED_VALUE: LazyLock<Regex> = LazyLock::new(|| regex(&format!(r#"^[^{JS_SPACE}"'`=<>]+"#)));
+static UNQUOTED_VALUE: LazyLock<Regex> =
+    LazyLock::new(|| regex(&format!(r#"^[^{JS_SPACE}"'`=<>]+"#)));
 
 /// The scanner (`createScanner`).
 pub(crate) struct Scanner<'a> {
@@ -88,7 +89,12 @@ pub(crate) struct Scanner<'a> {
 }
 
 impl<'a> Scanner<'a> {
-    pub(crate) fn new(text: &'a str, offset: usize, state: State, emit_pseudo_close_tags: bool) -> Self {
+    pub(crate) fn new(
+        text: &'a str,
+        offset: usize,
+        state: State,
+        emit_pseudo_close_tags: bool,
+    ) -> Self {
         Self {
             text,
             pos: offset,
@@ -127,8 +133,8 @@ impl<'a> Scanner<'a> {
     pub(crate) fn scan(&mut self) -> Token {
         let offset = self.pos;
         let token = self.internal_scan();
-        let pseudo_close =
-            self.emit_pseudo_close_tags && matches!(token, Token::StartTagClose | Token::EndTagClose);
+        let pseudo_close = self.emit_pseudo_close_tags
+            && matches!(token, Token::StartTagClose | Token::EndTagClose);
         if token != Token::Eos && offset == self.pos && !pseudo_close {
             self.advance_char();
             return self.finish(offset, Token::Unknown);
@@ -183,7 +189,11 @@ impl<'a> Scanner<'a> {
 
     /// Spaces, tabs, line breaks and form feeds (`skipWhitespace`).
     fn skip_whitespace(&mut self) -> bool {
-        let skipped = self.rest().bytes().take_while(|byte| matches!(byte, b' ' | b'\t' | b'\n' | b'\x0C' | b'\r')).count();
+        let skipped = self
+            .rest()
+            .bytes()
+            .take_while(|byte| matches!(byte, b' ' | b'\t' | b'\n' | b'\x0C' | b'\r'))
+            .count();
         self.pos += skipped;
         skipped > 0
     }
@@ -194,7 +204,10 @@ impl<'a> Scanner<'a> {
         let name_byte = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b':';
         let length = match bytes.first() {
             Some(&byte) if name_byte(byte) => {
-                1 + bytes[1..].iter().take_while(|&&byte| name_byte(byte) || byte == b'-' || byte == b'.').count()
+                1 + bytes[1..]
+                    .iter()
+                    .take_while(|&&byte| name_byte(byte) || byte == b'-' || byte == b'.')
+                    .count()
             }
             Some(_) | None => 0,
         };
@@ -206,7 +219,9 @@ impl<'a> Scanner<'a> {
     /// `/^[^\s"'></=\x00-\x0F\x7F\x80-\x9F]*/`, lower-cased.
     fn next_attribute_name(&mut self) -> String {
         let ends = |c: char| {
-            is_js_space(c) || "\"'></=".contains(c) || matches!(c, '\0'..='\x0F' | '\x7F' | '\u{80}'..='\u{9F}')
+            is_js_space(c)
+                || "\"'></=".contains(c)
+                || matches!(c, '\0'..='\x0F' | '\x7F' | '\u{80}'..='\u{9F}')
         };
         let length = self.rest().find(ends).unwrap_or(self.rest().len());
         let name = self.rest()[..length].to_lowercase();
@@ -243,7 +258,11 @@ impl<'a> Scanner<'a> {
                             self.state = State::WithinComment;
                             return self.finish(offset, Token::StartCommentTag);
                         }
-                        if self.rest().get(..8).is_some_and(|word| word.eq_ignore_ascii_case("!doctype")) {
+                        if self
+                            .rest()
+                            .get(..8)
+                            .is_some_and(|word| word.eq_ignore_ascii_case("!doctype"))
+                        {
                             self.pos += 8;
                             self.state = State::WithinDoctype;
                             return self.finish(offset, Token::StartDoctypeTag);
@@ -329,7 +348,9 @@ impl<'a> Scanner<'a> {
                 if self.advance_if(">") {
                     self.state = match self.last_tag.as_str() {
                         "script" => match self.last_type_value.as_deref() {
-                            Some("text/x-handlebars-template" | "text/html") => State::WithinContent,
+                            Some("text/x-handlebars-template" | "text/html") => {
+                                State::WithinContent
+                            }
                             Some(_) | None => State::WithinScriptContent,
                         },
                         "style" => State::WithinStyleContent,
@@ -434,7 +455,9 @@ impl<'a> Scanner<'a> {
                 self.internal_scan()
             }
             State::WithinStyleContent => {
-                self.pos = STYLE_END.find(self.rest()).map_or(self.text.len(), |found| self.pos + found.start());
+                self.pos = STYLE_END
+                    .find(self.rest())
+                    .map_or(self.text.len(), |found| self.pos + found.start());
                 self.state = State::WithinContent;
                 if offset < self.pos {
                     return self.finish(offset, Token::Styles);
@@ -462,30 +485,36 @@ mod tests {
     #[test]
     fn tags_attributes_and_values_are_read() {
         use Token::*;
-        assert_eq!(tokens("<A href=x title='y' hidden/>"), [
-            (StartTagOpen, "<"),
-            (StartTag, "A"),
-            (Whitespace, " "),
-            (AttributeName, "href"),
-            (DelimiterAssign, "="),
-            (AttributeValue, "x"),
-            (Whitespace, " "),
-            (AttributeName, "title"),
-            (DelimiterAssign, "="),
-            (AttributeValue, "'y'"),
-            (Whitespace, " "),
-            (AttributeName, "hidden"),
-            (StartTagSelfClose, "/>"),
-        ]);
-        assert_eq!(tokens("<a href=x/>"), [
-            (StartTagOpen, "<"),
-            (StartTag, "a"),
-            (Whitespace, " "),
-            (AttributeName, "href"),
-            (DelimiterAssign, "="),
-            (AttributeValue, "x"),
-            (StartTagSelfClose, "/>"),
-        ]);
+        assert_eq!(
+            tokens("<A href=x title='y' hidden/>"),
+            [
+                (StartTagOpen, "<"),
+                (StartTag, "A"),
+                (Whitespace, " "),
+                (AttributeName, "href"),
+                (DelimiterAssign, "="),
+                (AttributeValue, "x"),
+                (Whitespace, " "),
+                (AttributeName, "title"),
+                (DelimiterAssign, "="),
+                (AttributeValue, "'y'"),
+                (Whitespace, " "),
+                (AttributeName, "hidden"),
+                (StartTagSelfClose, "/>"),
+            ]
+        );
+        assert_eq!(
+            tokens("<a href=x/>"),
+            [
+                (StartTagOpen, "<"),
+                (StartTag, "a"),
+                (Whitespace, " "),
+                (AttributeName, "href"),
+                (DelimiterAssign, "="),
+                (AttributeValue, "x"),
+                (StartTagSelfClose, "/>"),
+            ]
+        );
         // No attribute right after the tag name or a value.
         assert_eq!(tokens("<a\u{a0}b>")[2], (Unknown, "\u{a0}"));
         assert_eq!(tokens("<a b=\"c\"d>")[6], (Unknown, "d"));
@@ -494,37 +523,46 @@ mod tests {
     #[test]
     fn comments_doctypes_and_end_tags_are_read() {
         use Token::*;
-        assert_eq!(tokens("<!DOCTYPE html><!-- a --></p >"), [
-            (StartDoctypeTag, "<!DOCTYPE"),
-            (Doctype, " html"),
-            (EndDoctypeTag, ">"),
-            (StartCommentTag, "<!--"),
-            (Comment, " a "),
-            (EndCommentTag, "-->"),
-            (EndTagOpen, "</"),
-            (EndTag, "p"),
-            (Whitespace, " "),
-            (EndTagClose, ">"),
-        ]);
+        assert_eq!(
+            tokens("<!DOCTYPE html><!-- a --></p >"),
+            [
+                (StartDoctypeTag, "<!DOCTYPE"),
+                (Doctype, " html"),
+                (EndDoctypeTag, ">"),
+                (StartCommentTag, "<!--"),
+                (Comment, " a "),
+                (EndCommentTag, "-->"),
+                (EndTagOpen, "</"),
+                (EndTag, "p"),
+                (Whitespace, " "),
+                (EndTagClose, ">"),
+            ]
+        );
     }
 
     #[test]
     fn script_and_style_hold_text_up_to_their_end_tag() {
         use Token::*;
         let script = "<script>a < b; '</scrip'</SCRIPT >";
-        assert_eq!(tokens(script)[3..], [
-            (Script, "a < b; '</scrip'"),
-            (EndTagOpen, "</"),
-            (EndTag, "SCRIPT"),
-            (Whitespace, " "),
-            (EndTagClose, ">"),
-        ]);
+        assert_eq!(
+            tokens(script)[3..],
+            [
+                (Script, "a < b; '</scrip'"),
+                (EndTagOpen, "</"),
+                (EndTag, "SCRIPT"),
+                (Whitespace, " "),
+                (EndTagClose, ">"),
+            ]
+        );
         // `<!-- <script>` hides an end tag.
         let hidden = "<script><!-- <script></script> --></script>";
         assert_eq!(tokens(hidden)[3], (Script, "<!-- <script></script> -->"));
         assert_eq!(tokens("<style>a { }</style>")[3], (Styles, "a { }"));
         // A handlebars template is HTML.
-        assert_eq!(tokens("<script type=\"text/html\"><b>")[7], (StartTagOpen, "<"));
+        assert_eq!(
+            tokens("<script type=\"text/html\"><b>")[7],
+            (StartTagOpen, "<")
+        );
         // `ſ` is not `s` in ASCII case.
         assert_eq!(tokens("<script>x</ſcript>").len(), 4);
     }
@@ -532,15 +570,20 @@ mod tests {
     #[test]
     fn pseudo_close_tags_close_a_tag_cut_short_by_a_bracket() {
         let mut scanner = Scanner::new("<a <b>", 0, State::WithinContent, true);
-        let found: Vec<Token> = std::iter::from_fn(|| Some(scanner.scan()).filter(|token| *token != Token::Eos)).collect();
-        assert_eq!(found, [
-            Token::StartTagOpen,
-            Token::StartTag,
-            Token::Whitespace,
-            Token::StartTagClose,
-            Token::StartTagOpen,
-            Token::StartTag,
-            Token::StartTagClose,
-        ]);
+        let found: Vec<Token> =
+            std::iter::from_fn(|| Some(scanner.scan()).filter(|token| *token != Token::Eos))
+                .collect();
+        assert_eq!(
+            found,
+            [
+                Token::StartTagOpen,
+                Token::StartTag,
+                Token::Whitespace,
+                Token::StartTagClose,
+                Token::StartTagOpen,
+                Token::StartTag,
+                Token::StartTagClose,
+            ]
+        );
     }
 }

@@ -194,8 +194,13 @@ pub fn call(
     };
     let socket = h.daemon.socket_path().to_owned();
     let mut answer = h.rt.run(async move {
-        let channel = connect_unix(&socket).await.map_err(|error| error.to_string())?;
-        let reply = daemon_client(channel).call_app(call).await.map_err(|status| status.message().to_owned())?;
+        let channel = connect_unix(&socket)
+            .await
+            .map_err(|error| error.to_string())?;
+        let reply = daemon_client(channel)
+            .call_app(call)
+            .await
+            .map_err(|status| status.message().to_owned())?;
         Ok(serde_json::from_slice(&reply.into_inner().body).expect("a JSON answer"))
     });
     for _ in 0..3000 {

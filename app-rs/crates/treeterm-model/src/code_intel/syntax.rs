@@ -24,7 +24,9 @@ impl Grammar {
     /// The grammar of a file at `path` of Monaco's `language`; `None` for a language the
     /// TypeScript worker does not read.
     pub fn for_file(language: &str, path: &str) -> Option<Self> {
-        let tsx = path.rsplit_once('.').is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("tsx"));
+        let tsx = path
+            .rsplit_once('.')
+            .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("tsx"));
         match language {
             "typescript" if tsx => Some(Self::Tsx),
             "typescript" => Some(Self::TypeScript),
@@ -71,16 +73,28 @@ pub fn problems(grammar: Grammar, text: &str) -> Vec<Problem> {
     loop {
         let node = cursor.node();
         let found = if node.is_missing() {
-            Some(Problem { range: node.start_byte()..node.start_byte(), severity: Severity::Error, message: missing_message(node) })
+            Some(Problem {
+                range: node.start_byte()..node.start_byte(),
+                severity: Severity::Error,
+                message: missing_message(node),
+            })
         } else if node.is_error() {
             let range = node.byte_range();
-            let end = text[range.clone()].find(['\n', '\r']).map_or(range.end, |line_end| range.start + line_end);
-            Some(Problem { range: range.start..end, severity: Severity::Error, message: "Unexpected token.".to_owned() })
+            let end = text[range.clone()]
+                .find(['\n', '\r'])
+                .map_or(range.end, |line_end| range.start + line_end);
+            Some(Problem {
+                range: range.start..end,
+                severity: Severity::Error,
+                message: "Unexpected token.".to_owned(),
+            })
         } else {
             None
         };
         if let Some(problem) = found
-            && problems.last().is_none_or(|last| last.range.start != problem.range.start)
+            && problems
+                .last()
+                .is_none_or(|last| last.range.start != problem.range.start)
         {
             problems.push(problem);
         }
@@ -102,7 +116,10 @@ pub fn problems(grammar: Grammar, text: &str) -> Vec<Problem> {
 /// with) reads it: the token types Monaco's quick suggestions keep quiet in. The code of an
 /// interpolation inside a string (`${…}`, `#{…}`, `$(…)`) is not in the string.
 pub fn in_comment_or_string(grammar: &tree_sitter::Language, text: &str, offset: usize) -> bool {
-    let Some(typed) = text.get(..offset).and_then(|before| before.chars().next_back()) else {
+    let Some(typed) = text
+        .get(..offset)
+        .and_then(|before| before.chars().next_back())
+    else {
         return false;
     };
     let mut parser = tree_sitter::Parser::new();
@@ -118,7 +135,10 @@ pub fn in_comment_or_string(grammar: &tree_sitter::Language, text: &str, offset:
     let mut node = tree.root_node().descendant_for_byte_range(start, offset);
     while let Some(at) = node {
         let kind = at.kind();
-        if ["interpolation", "substitution", "expansion"].iter().any(|code| kind.contains(code)) {
+        if ["interpolation", "substitution", "expansion"]
+            .iter()
+            .any(|code| kind.contains(code))
+        {
             return false;
         }
         if kind.contains("comment") || kind.contains("string") || kind.ends_with("quote_scalar") {
@@ -135,15 +155,31 @@ mod tests {
 
     /// Whether the character before `|` in `text` is in a comment or string.
     fn quiet_at(grammar: Grammar, text: &str) -> bool {
-        in_comment_or_string(&grammar.language(), &text.replace('|', ""), text.find('|').unwrap())
+        in_comment_or_string(
+            &grammar.language(),
+            &text.replace('|', ""),
+            text.find('|').unwrap(),
+        )
     }
 
     #[test]
     fn comments_and_strings_are_told_from_code() {
-        for text in ["// a comm|ent\nlet x;", "/* blo|ck */", "let s = 'te|xt';", "let s = \"te|", "let t = `te|xt ${a}`;"] {
+        for text in [
+            "// a comm|ent\nlet x;",
+            "/* blo|ck */",
+            "let s = 'te|xt';",
+            "let s = \"te|",
+            "let t = `te|xt ${a}`;",
+        ] {
             assert!(quiet_at(Grammar::TypeScript, text), "{text}");
         }
-        for text in ["let fo|o = 1;", "let t = `a ${fo|o} b`;", "f(\"a\", b|)", "|", "x|"] {
+        for text in [
+            "let fo|o = 1;",
+            "let t = `a ${fo|o} b`;",
+            "f(\"a\", b|)",
+            "|",
+            "x|",
+        ] {
             assert!(!quiet_at(Grammar::TypeScript, text), "{text}");
         }
         assert!(quiet_at(Grammar::JavaScript, "const re = 1; // é|"));
@@ -152,7 +188,10 @@ mod tests {
 
     /// The problems as `(text marked, message)`, by start.
     fn marked(grammar: Grammar, text: &str) -> Vec<(String, String)> {
-        problems(grammar, text).into_iter().map(|problem| (text[problem.range].to_owned(), problem.message)).collect()
+        problems(grammar, text)
+            .into_iter()
+            .map(|problem| (text[problem.range].to_owned(), problem.message))
+            .collect()
     }
 
     fn mark(at: &str, message: &str) -> (String, String) {
@@ -167,25 +206,49 @@ mod tests {
             abstract class Q implements I { private readonly x?: number; constructor(public y: number) { super(); } }\n\
             let v = a?.b ?? (c as string);\n";
         assert_eq!(marked(Grammar::TypeScript, typescript), []);
-        assert_eq!(marked(Grammar::Tsx, "const el = <div className=\"x\">{a}</div>;\n"), []);
-        assert_eq!(marked(Grammar::JavaScript, "const el = <div>hi</div>;\nasync function* g() { yield await 1; }\n"), []);
+        assert_eq!(
+            marked(Grammar::Tsx, "const el = <div className=\"x\">{a}</div>;\n"),
+            []
+        );
+        assert_eq!(
+            marked(
+                Grammar::JavaScript,
+                "const el = <div>hi</div>;\nasync function* g() { yield await 1; }\n"
+            ),
+            []
+        );
     }
 
     #[test]
     fn skipped_text_is_an_unexpected_token() {
-        assert_eq!(marked(Grammar::TypeScript, "const x = ;"), [mark("=", "Unexpected token.")]);
-        assert_eq!(marked(Grammar::TypeScript, "let x = 1 +;"), [mark("+", "Unexpected token.")]);
+        assert_eq!(
+            marked(Grammar::TypeScript, "const x = ;"),
+            [mark("=", "Unexpected token.")]
+        );
+        assert_eq!(
+            marked(Grammar::TypeScript, "let x = 1 +;"),
+            [mark("+", "Unexpected token.")]
+        );
         // Marked on the line it starts on.
-        assert_eq!(marked(Grammar::JavaScript, "function f( {\n  return 1\n"), [mark("function f( {", "Unexpected token.")]);
+        assert_eq!(
+            marked(Grammar::JavaScript, "function f( {\n  return 1\n"),
+            [mark("function f( {", "Unexpected token.")]
+        );
     }
 
     #[test]
     fn a_missing_token_is_expected_where_it_is_missing() {
         // An empty range here; `code_intel::problems` marks the word or character there.
-        assert_eq!(marked(Grammar::TypeScript, "if (x { y() }"), [mark("", "')' expected.")]);
+        assert_eq!(
+            marked(Grammar::TypeScript, "if (x { y() }"),
+            [mark("", "')' expected.")]
+        );
         let found = problems(Grammar::TypeScript, "if (x { y() }");
         assert_eq!(found[0].range, 5..5);
-        assert_eq!(marked(Grammar::TypeScript, "class A { m() { }"), [mark("", "'}' expected.")]);
+        assert_eq!(
+            marked(Grammar::TypeScript, "class A { m() { }"),
+            [mark("", "'}' expected.")]
+        );
     }
 
     #[test]
@@ -198,9 +261,18 @@ mod tests {
 
     #[test]
     fn the_grammar_follows_the_language_and_extension() {
-        assert_eq!(Grammar::for_file("typescript", "/w/a.ts"), Some(Grammar::TypeScript));
-        assert_eq!(Grammar::for_file("typescript", "/w/a.TSX"), Some(Grammar::Tsx));
-        assert_eq!(Grammar::for_file("javascript", "/w/a.jsx"), Some(Grammar::JavaScript));
+        assert_eq!(
+            Grammar::for_file("typescript", "/w/a.ts"),
+            Some(Grammar::TypeScript)
+        );
+        assert_eq!(
+            Grammar::for_file("typescript", "/w/a.TSX"),
+            Some(Grammar::Tsx)
+        );
+        assert_eq!(
+            Grammar::for_file("javascript", "/w/a.jsx"),
+            Some(Grammar::JavaScript)
+        );
         assert_eq!(Grammar::for_file("css", "/w/a.css"), None);
     }
 }

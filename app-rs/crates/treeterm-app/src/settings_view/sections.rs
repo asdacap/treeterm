@@ -4,30 +4,39 @@ use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Context, Div, Stateful, Window, div, px, rgb, rgba};
 use treeterm_core::keybinding::{Os, PrefixAction};
 use treeterm_core::settings::{
-    ClassifiedState, ClassifierCriteria, ClassifierProvider, CursorStyle, DEFAULT_ANALYZER_SYSTEM_PROMPT,
-    DEFAULT_TITLE_SYSTEM_PROMPT, ReasoningEffort, Settings, Theme,
+    ClassifiedState, ClassifierCriteria, ClassifierProvider, CursorStyle,
+    DEFAULT_ANALYZER_SYSTEM_PROMPT, DEFAULT_TITLE_SYSTEM_PROMPT, ReasoningEffort, Settings, Theme,
 };
 
 use super::widgets::{
-    divider, group, heading, hint, hint_with_code, label, label_for, labelled, option_label, reset_button, section,
-    select, select_from, select_menu, toggle, unlabeled,
+    divider, group, heading, hint, hint_with_code, label, label_for, labelled, option_label,
+    reset_button, section, select, select_from, select_menu, toggle, unlabeled,
 };
 use super::{Recording, SettingsView, form};
 use crate::number_field::NumberField;
 use crate::theme::colors;
 use crate::ui;
 
-const CURSOR_STYLES: &[(CursorStyle, &str)] =
-    &[(CursorStyle::Block, "Block"), (CursorStyle::Underline, "Underline"), (CursorStyle::Bar, "Bar")];
-const PROVIDERS: &[(ClassifierProvider, &str)] =
-    &[(ClassifierProvider::ChatCompletions, "Chat Completions"), (ClassifierProvider::Classifier, "Classifier")];
+const CURSOR_STYLES: &[(CursorStyle, &str)] = &[
+    (CursorStyle::Block, "Block"),
+    (CursorStyle::Underline, "Underline"),
+    (CursorStyle::Bar, "Bar"),
+];
+const PROVIDERS: &[(ClassifierProvider, &str)] = &[
+    (ClassifierProvider::ChatCompletions, "Chat Completions"),
+    (ClassifierProvider::Classifier, "Classifier"),
+];
 const REASONING: &[(ReasoningEffort, &str)] = &[
     (ReasoningEffort::Off, "Off"),
     (ReasoningEffort::Low, "Low"),
     (ReasoningEffort::Medium, "Medium"),
     (ReasoningEffort::High, "High"),
 ];
-const THEMES: &[(Theme, &str)] = &[(Theme::Dark, "Dark"), (Theme::Light, "Light"), (Theme::System, "System")];
+const THEMES: &[(Theme, &str)] = &[
+    (Theme::Dark, "Dark"),
+    (Theme::Light, "Light"),
+    (Theme::System, "System"),
+];
 /// The provider select's `<label>`, which also names it.
 const PROVIDER_LABEL: &str = "Classifier Provider";
 /// The title model input's `<label>`, which also names it.
@@ -42,22 +51,27 @@ impl SettingsView {
         let current = form::default_app_label(&options, &selected);
         let view = cx.entity().downgrade();
         let focus = ui::keyed_focus("default-app", window, cx);
-        let picker = select_menu(ui::key_select_box("default-app", current, &focus, cx), move |mut menu| {
-            for option in &options {
-                let (view, id) = (view.clone(), option.id.clone());
-                menu = menu.item(ui::menu_item(option.label.clone()).checked(option.id == selected).on_click(
-                    move |_, _, cx| {
-                        if let Err(error) = view.update(cx, |view, cx| {
-                            view.draft.global_default_application_id = id.clone();
-                            cx.notify();
-                        }) {
-                            tracing::debug!(%error, "settings closed");
-                        }
-                    },
-                ));
-            }
-            menu
-        });
+        let picker = select_menu(
+            ui::key_select_box("default-app", current, &focus, cx),
+            move |mut menu| {
+                for option in &options {
+                    let (view, id) = (view.clone(), option.id.clone());
+                    menu = menu.item(
+                        ui::menu_item(option.label.clone())
+                            .checked(option.id == selected)
+                            .on_click(move |_, _, cx| {
+                                if let Err(error) = view.update(cx, |view, cx| {
+                                    view.draft.global_default_application_id = id.clone();
+                                    cx.notify();
+                                }) {
+                                    tracing::debug!(%error, "settings closed");
+                                }
+                            }),
+                    );
+                }
+                menu
+            },
+        );
         let desktop = toggle(
             "desktop-notifications",
             "Desktop Notifications",
@@ -85,11 +99,21 @@ impl SettingsView {
             .into_any_element()
     }
 
-    pub(super) fn render_terminal(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_terminal(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let t = &self.draft.terminal;
         let focus = ui::keyed_focus("cursor-style", window, cx);
-        let cursor =
-            select("cursor-style", CURSOR_STYLES, t.cursor_style, |s, style| s.terminal.cursor_style = style, &focus, cx);
+        let cursor = select(
+            "cursor-style",
+            CURSOR_STYLES,
+            t.cursor_style,
+            |s, style| s.terminal.cursor_style = style,
+            &focus,
+            cx,
+        );
         let blink = toggle(
             "cursor-blink",
             "Cursor Blink",
@@ -167,19 +191,39 @@ impl SettingsView {
             .when_some(self.sandbox.warning(), |section, warning| {
                 section.child(div().text_size(px(16.)).child(warning))
             })
-            .child(unlabeled(enabled, Some("New workspaces will have sandboxing enabled automatically"), cx))
-            .child(unlabeled(network, Some("Sandboxed terminals will have network access by default"), cx))
+            .child(unlabeled(
+                enabled,
+                Some("New workspaces will have sandboxing enabled automatically"),
+                cx,
+            ))
+            .child(unlabeled(
+                network,
+                Some("Sandboxed terminals will have network access by default"),
+                cx,
+            ))
             .into_any_element()
     }
 
     pub(super) fn render_llm(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let a = &self.draft.terminal_analyzer;
         let set_provider = |s: &mut Settings, provider| s.terminal_analyzer.provider = provider;
-        let provider = select_from(self.provider_box(cx), PROVIDERS, a.provider, set_provider, cx);
+        let provider = select_from(
+            self.provider_box(cx),
+            PROVIDERS,
+            a.provider,
+            set_provider,
+            cx,
+        );
         // `<label htmlFor="classifier-provider">`: a click on it focuses the select.
         let provider_focus = self.provider_focus.clone();
-        let focus_provider = move |window: &mut Window, cx: &mut App| window.focus(&provider_focus, cx);
-        let provider_label = label_for("classifier-provider-label", PROVIDER_LABEL, focus_provider, cx);
+        let focus_provider =
+            move |window: &mut Window, cx: &mut App| window.focus(&provider_focus, cx);
+        let provider_label = label_for(
+            "classifier-provider-label",
+            PROVIDER_LABEL,
+            focus_provider,
+            cx,
+        );
         // `<label htmlFor="title-model">`.
         let title_model = self.inputs.title_model.clone();
         let title_model_label = label_for(
@@ -189,28 +233,41 @@ impl SettingsView {
             cx,
         );
         let reasoning = plain_select(a.reasoning_effort, window, cx);
-        let reset_prompt = reset_button("reset-system-prompt", "Reset to default", false, window, cx).on_click(
-            cx.listener(|view, _, window, cx| {
-                view.inputs.analyzer_system_prompt.update(cx, |state, cx| {
-                    state.set_value(DEFAULT_ANALYZER_SYSTEM_PROMPT, window, cx)
-                });
-                cx.notify();
-            }),
-        );
-        let reset_title_prompt = reset_button("reset-title-prompt", "Reset to default", false, window, cx).on_click(
-            cx.listener(|view, _, window, cx| {
-                view.inputs.title_system_prompt.update(cx, |state, cx| {
-                    state.set_value(DEFAULT_TITLE_SYSTEM_PROMPT, window, cx)
-                });
-                cx.notify();
-            }),
-        );
+        let reset_prompt =
+            reset_button("reset-system-prompt", "Reset to default", false, window, cx).on_click(
+                cx.listener(|view, _, window, cx| {
+                    view.inputs.analyzer_system_prompt.update(cx, |state, cx| {
+                        state.set_value(DEFAULT_ANALYZER_SYSTEM_PROMPT, window, cx)
+                    });
+                    cx.notify();
+                }),
+            );
+        let reset_title_prompt =
+            reset_button("reset-title-prompt", "Reset to default", false, window, cx).on_click(
+                cx.listener(|view, _, window, cx| {
+                    view.inputs.title_system_prompt.update(cx, |state, cx| {
+                        state.set_value(DEFAULT_TITLE_SYSTEM_PROMPT, window, cx)
+                    });
+                    cx.notify();
+                }),
+            );
         // `rows={4}` and `rows={3}`, `resize: vertical`.
         let system_prompt = ui::text_area(&self.inputs.analyzer_system_prompt, cx);
-        let system_prompt = ui::tabbing_text_area(ui::rows_text_area("system-prompt", system_prompt, 4, window, cx));
+        let system_prompt = ui::tabbing_text_area(ui::rows_text_area(
+            "system-prompt",
+            system_prompt,
+            4,
+            window,
+            cx,
+        ));
         let title_system_prompt = ui::text_area(&self.inputs.title_system_prompt, cx);
-        let title_system_prompt =
-            ui::tabbing_text_area(ui::rows_text_area("title-system-prompt", title_system_prompt, 3, window, cx));
+        let title_system_prompt = ui::tabbing_text_area(ui::rows_text_area(
+            "title-system-prompt",
+            title_system_prompt,
+            3,
+            window,
+            cx,
+        ));
         section()
             .child(group(
                 "Base URL",
@@ -322,7 +379,8 @@ impl SettingsView {
     /// The Classifier Provider select's box, named by its `<label>`.
     pub(super) fn provider_box(&self, cx: &App) -> Stateful<Div> {
         let current = option_label(PROVIDERS, &self.draft.terminal_analyzer.provider);
-        ui::key_select_box("classifier-provider", current, &self.provider_focus, cx).aria_label(PROVIDER_LABEL)
+        ui::key_select_box("classifier-provider", current, &self.provider_focus, cx)
+            .aria_label(PROVIDER_LABEL)
     }
 
     /// "State Criteria": one text per classified state, each resettable.
@@ -333,15 +391,27 @@ impl SettingsView {
              {{safe_paths}} template variables.",
             cx,
         ));
-        for (index, (state, input)) in ClassifiedState::ALL.iter().copied().zip(&self.inputs.criteria).enumerate() {
+        for (index, (state, input)) in ClassifiedState::ALL
+            .iter()
+            .copied()
+            .zip(&self.inputs.criteria)
+            .enumerate()
+        {
             let is_default = input.read(cx).value().as_ref() == defaults.get(state);
-            let reset = reset_button(("reset-criterion", index), "Reset to default", is_default, window, cx)
-                .accessibility_label(format!("Reset {} criterion", state.as_str()))
-                .on_click(cx.listener(move |view, _, window, cx| {
-                    let default = ClassifierCriteria::default().get(state).to_owned();
-                    view.inputs.criteria[index].update(cx, |input, cx| input.set_value(default, window, cx));
-                    cx.notify();
-                }));
+            let reset = reset_button(
+                ("reset-criterion", index),
+                "Reset to default",
+                is_default,
+                window,
+                cx,
+            )
+            .accessibility_label(format!("Reset {} criterion", state.as_str()))
+            .on_click(cx.listener(move |view, _, window, cx| {
+                let default = ClassifierCriteria::default().get(state).to_owned();
+                view.inputs.criteria[index]
+                    .update(cx, |input, cx| input.set_value(default, window, cx));
+                cx.notify();
+            }));
             // `<label htmlFor="criterion-<state>">`: a click on it focuses the textarea, which
             // its `aria-label` names.
             let area = input.clone();
@@ -367,35 +437,64 @@ impl SettingsView {
                     .child(reset),
             );
         }
-        let reset_all = reset_button("reset-all-criteria", "Reset all criteria", false, window, cx).on_click(cx.listener(
-            |view, _, window, cx| {
-                let defaults = ClassifierCriteria::default();
-                for (state, input) in ClassifiedState::ALL.iter().zip(&view.inputs.criteria) {
-                    let default = defaults.get(*state).to_owned();
-                    input.update(cx, |input, cx| input.set_value(default, window, cx));
-                }
-                cx.notify();
-            },
-        ));
+        let reset_all = reset_button(
+            "reset-all-criteria",
+            "Reset all criteria",
+            false,
+            window,
+            cx,
+        )
+        .on_click(cx.listener(|view, _, window, cx| {
+            let defaults = ClassifierCriteria::default();
+            for (state, input) in ClassifiedState::ALL.iter().zip(&view.inputs.criteria) {
+                let default = defaults.get(*state).to_owned();
+                input.update(cx, |input, cx| input.set_value(default, window, cx));
+            }
+            cx.notify();
+        }));
         list.child(reset_all).into_any_element()
     }
 
-    pub(super) fn render_appearance(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_appearance(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let focus = ui::keyed_focus("theme", window, cx);
         let set_theme = |s: &mut Settings, theme| s.appearance.theme = theme;
-        let theme = select("theme", THEMES, self.draft.appearance.theme, set_theme, &focus, cx);
-        section().child(group("Theme", theme, None, cx)).into_any_element()
+        let theme = select(
+            "theme",
+            THEMES,
+            self.draft.appearance.theme,
+            set_theme,
+            &focus,
+            cx,
+        );
+        section()
+            .child(group("Theme", theme, None, cx))
+            .into_any_element()
     }
 
-    pub(super) fn render_keybindings(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_keybindings(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let prefix_text = self.inputs.prefix_key.read(cx).value().to_string();
         let prefix_label = match self.recording {
             Some(Recording::Prefix) => "Press keys...".to_owned(),
             _ => form::format_prefix_key(&prefix_text, Os::host()),
         };
         let recording_prefix = self.recording == Some(Recording::Prefix);
-        let prefix = keybinding_button("prefix-key", prefix_label, recording_prefix, false, window, cx)
-            .on_click(cx.listener(|view, _, _, cx| view.toggle_recording(Recording::Prefix, cx)));
+        let prefix = keybinding_button(
+            "prefix-key",
+            prefix_label,
+            recording_prefix,
+            false,
+            window,
+            cx,
+        )
+        .on_click(cx.listener(|view, _, _, cx| view.toggle_recording(Recording::Prefix, cx)));
         let mut list = section()
             .child(group(
                 "Prefix Key",
@@ -410,14 +509,31 @@ impl SettingsView {
                 cx,
             ))
             .child(divider(cx));
-        for (index, (action, input)) in PrefixAction::ALL.iter().zip(&self.inputs.action_keys).enumerate() {
+        for (index, (action, input)) in PrefixAction::ALL
+            .iter()
+            .zip(&self.inputs.action_keys)
+            .enumerate()
+        {
             let recording = self.recording == Some(Recording::Action(index));
-            let text = if recording { "Press key...".to_owned() } else { input.read(cx).value().to_uppercase() };
-            let button = keybinding_button(("action-key", index), text, recording, true, window, cx).on_click(cx.listener(
-                move |view, _, _, cx| view.toggle_recording(Recording::Action(index), cx),
-            ));
+            let text = if recording {
+                "Press key...".to_owned()
+            } else {
+                input.read(cx).value().to_uppercase()
+            };
+            let button =
+                keybinding_button(("action-key", index), text, recording, true, window, cx)
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.toggle_recording(Recording::Action(index), cx)
+                    }));
             // `.keybinding-row`: label and button 8px apart.
-            list = list.child(div().flex().flex_col().gap(px(8.)).child(label(action_label(*action), cx)).child(button));
+            list = list.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .child(label(action_label(*action), cx))
+                    .child(button),
+            );
         }
         list.child(hint(
             "Click a keybinding to record a new key. Press the prefix key first, then the action key shown here.",
@@ -513,8 +629,17 @@ fn keybinding_button(
         .line_height(px(15.))
         .font_family("Menlo")
         .cursor_pointer()
-        .when(recording, |d| d.border_color(c.accent).bg(rgba(0x0078d41a)).text_color(c.accent))
-        .when(!recording, |d| d.border_color(c.border).bg(c.bg_tertiary).text_color(c.text_primary).hover(move |d| d.bg(hover)))
+        .when(recording, |d| {
+            d.border_color(c.accent)
+                .bg(rgba(0x0078d41a))
+                .text_color(c.accent)
+        })
+        .when(!recording, |d| {
+            d.border_color(c.border)
+                .bg(c.bg_tertiary)
+                .text_color(c.text_primary)
+                .hover(move |d| d.bg(hover))
+        })
         .child(text)
 }
 
@@ -545,7 +670,17 @@ fn plain_select(
         .text_color(rgb(0x000000))
         .cursor_pointer()
         .child(current)
-        .child(ui::icon(gpui_kit::assets::IconName::ChevronDown, 10., rgb(0x000000)));
+        .child(ui::icon(
+            gpui_kit::assets::IconName::ChevronDown,
+            10.,
+            rgb(0x000000),
+        ));
     let boxed = ui::with_focus_ring(ui::key_select(boxed, &focus), &focus, 3., window);
-    select_from(boxed, REASONING, selected, |s, effort| s.terminal_analyzer.reasoning_effort = effort, cx)
+    select_from(
+        boxed,
+        REASONING,
+        selected,
+        |s, effort| s.terminal_analyzer.reasoning_effort = effort,
+        cx,
+    )
 }

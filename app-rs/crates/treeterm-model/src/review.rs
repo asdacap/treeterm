@@ -16,18 +16,21 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
-use gpui_kit::{App, BackgroundExecutor, Context, Entity, EventEmitter, Subscription, Task, WeakEntity};
+use gpui_kit::{
+    App, BackgroundExecutor, Context, Entity, EventEmitter, Subscription, Task, WeakEntity,
+};
 use indexmap::{IndexMap, IndexSet};
 use serde_json::{Value, json};
 use treeterm_core::exec::{ExecClient, ExecRequest, ExecTimeout};
 use treeterm_core::git::{
-    ConflictInfo, DiffFile, DiffResult, FileChangeStats, FileChangeStatus, GitApi, GitLogCommit, LogScope, PathOrigin,
-    Staging, UncommittedChanges, UncommittedFile,
+    ConflictInfo, DiffFile, DiffResult, FileChangeStats, FileChangeStatus, GitApi, GitLogCommit,
+    LogScope, PathOrigin, Staging, UncommittedChanges, UncommittedFile,
 };
 use treeterm_core::review::{
-    CommitAnchor, MetadataError, NewReviewComment, REVIEW_COMMENTS_KEY, REVIEW_VIEWED_FILES_KEY, Resolution,
-    ReviewComment, ReviewCommentStore, ReviewComments, Side, ViewedFile, ViewedFileStats, ViewedFiles,
-    ViewedFilesStore, build_prompt_for_comments, generate_review_prompt,
+    CommitAnchor, MetadataError, NewReviewComment, REVIEW_COMMENTS_KEY, REVIEW_VIEWED_FILES_KEY,
+    Resolution, ReviewComment, ReviewCommentStore, ReviewComments, Side, ViewedFile,
+    ViewedFileStats, ViewedFiles, ViewedFilesStore, build_prompt_for_comments,
+    generate_review_prompt,
 };
 
 use treeterm_core::files::{FavouriteFile, is_image_path};
@@ -35,9 +38,11 @@ use treeterm_core::search::{Whitespace, ignore_whitespace_in_patch};
 
 use crate::file_browser::FileBrowser;
 use crate::review_find::{DiffLayout, DiffMatch, find_in_patch, in_file_first};
-use crate::review_patch::{FileDiff, FileDiffs};
-use crate::search_panel::{RepoResults, SearchRow, count_label, push_repo_section, spawn_repo_search};
 use crate::review_metadata::{Blame, Later, Now};
+use crate::review_patch::{FileDiff, FileDiffs};
+use crate::search_panel::{
+    RepoResults, SearchRow, count_label, push_repo_section, spawn_repo_search,
+};
 use crate::session_store::AfterMerge;
 use crate::workspace_store::{MergeState, WorkspaceStore};
 
@@ -101,7 +106,10 @@ pub struct Uncommitted {
 
 impl Uncommitted {
     pub fn has_staged(&self) -> bool {
-        self.changes.files.iter().any(|f| f.entry.staged == Staging::Staged)
+        self.changes
+            .files
+            .iter()
+            .any(|f| f.entry.staged == Staging::Staged)
     }
 }
 
@@ -217,10 +225,16 @@ pub enum ReviewEvent {
     /// "Cancel" / "Close": close this Review tab.
     CloseRequested,
     /// The merge buttons: merge this workspace's branch into its parent.
-    MergeRequested { squash: bool, after: AfterMerge },
+    MergeRequested {
+        squash: bool,
+        after: AfterMerge,
+    },
     /// A merge that removes this workspace would commit its `files` uncommitted files: the
     /// view asks first, and a yes is [`ReviewModel::confirm_merge`].
-    ConfirmMerge { squash: bool, files: usize },
+    ConfirmMerge {
+        squash: bool,
+        files: usize,
+    },
     /// "Close and Clean": remove this (detached) workspace, keeping its branch.
     CloseAndCleanRequested,
     /// Electron's `alert()`: the view shows the message until it is dismissed.
@@ -272,7 +286,10 @@ pub struct CommentDraft {
 #[derive(Clone)]
 pub enum FavouriteSelection {
     None,
-    Selected { file: FavouriteFile, viewer: Entity<FileBrowser> },
+    Selected {
+        file: FavouriteFile,
+        viewer: Entity<FileBrowser>,
+    },
 }
 
 impl FavouriteSelection {
@@ -289,7 +306,9 @@ impl FavouriteSelection {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DiffFind {
     /// The last query stays for the next Cmd/Ctrl+F.
-    Closed { query: String },
+    Closed {
+        query: String,
+    },
     Open(FindState),
 }
 
@@ -361,7 +380,11 @@ pub enum ConflictCheck {
 impl Default for Conflicts {
     fn default() -> Self {
         Self {
-            last: ConflictInfo { has_conflicts: false, conflicted_files: Vec::new(), messages: Vec::new() },
+            last: ConflictInfo {
+                has_conflicts: false,
+                conflicted_files: Vec::new(),
+                messages: Vec::new(),
+            },
             parent_has_new_commits: false,
             check: ConflictCheck::Idle,
         }
@@ -557,7 +580,10 @@ pub fn unviewed_from<'a>(
 
 /// The tab state names a parent workspace (`parentWorkspaceId`, Electron's `hasParent`).
 fn names_parent(state: &Value) -> bool {
-    state.get("parentWorkspaceId").and_then(Value::as_str).is_some_and(|id| !id.is_empty())
+    state
+        .get("parentWorkspaceId")
+        .and_then(Value::as_str)
+        .is_some_and(|id| !id.is_empty())
 }
 
 /// The file Electron ends up making active when the diff's top band goes from `previous`
@@ -641,12 +667,15 @@ impl ReviewModel {
         workspace: &Entity<WorkspaceStore>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let requested = ReviewMode::parse(state.get("viewMode").and_then(Value::as_str).unwrap_or(""));
+        let requested =
+            ReviewMode::parse(state.get("viewMode").and_then(Value::as_str).unwrap_or(""));
         let has_parent = names_parent(state);
         // No base: nothing to diff the branch against (Uncommitted shows until there is one);
         // Commits lists the whole history.
         let (mode, fallback) = match (&base, requested) {
-            (ReviewBase::None, ReviewMode::Committed) => (ReviewMode::Uncommitted, ModeFallback::NoBaseForCommitted),
+            (ReviewBase::None, ReviewMode::Committed) => {
+                (ReviewMode::Uncommitted, ModeFallback::NoBaseForCommitted)
+            }
             (_, mode) => (mode, ModeFallback::Asked),
         };
         // Comments and viewed marks are read from the metadata whenever shown; favourites
@@ -686,11 +715,17 @@ impl ReviewModel {
             active_file: None,
             scroll_band: Vec::new(),
             // A Review opened again comes back to the file last clicked in Committed.
-            scroll_request: state.get("selectedFilePath").and_then(Value::as_str).filter(|p| !p.is_empty()).map(str::to_owned),
+            scroll_request: state
+                .get("selectedFilePath")
+                .and_then(Value::as_str)
+                .filter(|p| !p.is_empty())
+                .map(str::to_owned),
             favourites: crate::file_browser::Favourites::Empty,
             favourite_paths: Vec::new(),
             favourite: FavouriteSelection::None,
-            find: DiffFind::Closed { query: String::new() },
+            find: DiffFind::Closed {
+                query: String::new(),
+            },
             find_seq: 0,
             _find: None,
             _favourites: None,
@@ -728,16 +763,18 @@ impl ReviewModel {
     /// What the current view shows.
     pub fn content(&self) -> ReviewContent {
         match (self.mode, &self.base) {
-            (ReviewMode::Committed, ReviewBase::Branch(_)) => {
-                self.committed.content(|committed| ReviewContent::Committed(committed.clone()))
-            }
+            (ReviewMode::Committed, ReviewBase::Branch(_)) => self
+                .committed
+                .content(|committed| ReviewContent::Committed(committed.clone())),
             (ReviewMode::Committed, ReviewBase::None) => {
                 ReviewContent::Failed("This workspace has no parent to compare against".to_owned())
             }
-            (ReviewMode::Uncommitted, _) => {
-                self.uncommitted.content(|uncommitted| ReviewContent::Uncommitted(uncommitted.clone()))
-            }
-            (ReviewMode::Commits, _) => self.commits.content(|list| ReviewContent::Commits(list.commits.clone())),
+            (ReviewMode::Uncommitted, _) => self
+                .uncommitted
+                .content(|uncommitted| ReviewContent::Uncommitted(uncommitted.clone())),
+            (ReviewMode::Commits, _) => self
+                .commits
+                .content(|list| ReviewContent::Commits(list.commits.clone())),
         }
     }
 
@@ -775,8 +812,14 @@ impl ReviewModel {
             Slot::NotLoaded | Slot::Loading | Slot::Failed(_) => (0, false),
         };
         Overview {
-            committed: self.committed.ready().map_or(0, |committed| committed.files.len()),
-            uncommitted: self.uncommitted.ready().map_or(0, |uncommitted| uncommitted.changes.files.len()),
+            committed: self
+                .committed
+                .ready()
+                .map_or(0, |committed| committed.files.len()),
+            uncommitted: self
+                .uncommitted
+                .ready()
+                .map_or(0, |uncommitted| uncommitted.changes.files.len()),
             commits,
             more_commits,
         }
@@ -801,7 +844,10 @@ impl ReviewModel {
         match self.mode {
             ReviewMode::Committed => Some(DiffList::Committed),
             ReviewMode::Uncommitted => Some(DiffList::Uncommitted),
-            ReviewMode::Commits => self.selected_commit.as_ref().map(|s| DiffList::Commit(s.commit.hash.clone())),
+            ReviewMode::Commits => self
+                .selected_commit
+                .as_ref()
+                .map(|s| DiffList::Commit(s.commit.hash.clone())),
         }
     }
 
@@ -853,7 +899,9 @@ impl ReviewModel {
         };
         // Choosing the default clears the override, so the tab follows the parent again.
         match branch.filter(|branch| parent.as_ref() != Some(branch)) {
-            Some(branch) => cx.emit(ReviewEvent::StateChanged(json!({ "baseBranchOverride": branch }))),
+            Some(branch) => cx.emit(ReviewEvent::StateChanged(
+                json!({ "baseBranchOverride": branch }),
+            )),
             None => cx.emit(ReviewEvent::StateRemoved("baseBranchOverride")),
         }
         self.compare_against(base, cx);
@@ -922,7 +970,10 @@ impl ReviewModel {
         self.branches = Loaded::Loading;
         cx.notify();
         self._branches = Some(cx.spawn(async move |this, cx| {
-            let (local, remote) = futures::join!(git.list_local_branches(&path), git.list_remote_branches(&path));
+            let (local, remote) = futures::join!(
+                git.list_local_branches(&path),
+                git.list_remote_branches(&path)
+            );
             let branches = match (local, remote) {
                 (Ok(local), Ok(remote)) => {
                     let all: IndexSet<String> = local.into_iter().chain(remote).collect();
@@ -942,7 +993,11 @@ impl ReviewModel {
     /// The whitespace toggle: the patches are read again, lines equal once trimmed
     /// unchanged or not.
     pub fn set_ignore_whitespace(&mut self, ignore: bool, cx: &mut Context<Self>) {
-        let whitespace = if ignore { Whitespace::Ignore } else { Whitespace::Compare };
+        let whitespace = if ignore {
+            Whitespace::Ignore
+        } else {
+            Whitespace::Compare
+        };
         if self.whitespace == whitespace {
             return;
         }
@@ -962,7 +1017,10 @@ impl ReviewModel {
         let Some(commit) = list.commits.iter().find(|c| c.hash == hash).cloned() else {
             return;
         };
-        self.selected_commit = Some(SelectedCommit { commit, diff: Loaded::Loading });
+        self.selected_commit = Some(SelectedCommit {
+            commit,
+            diff: Loaded::Loading,
+        });
         // Another commit's files: the band is watched afresh.
         self.active_file = None;
         self.scroll_band.clear();
@@ -978,14 +1036,20 @@ impl ReviewModel {
         let Some(selected) = &self.selected_commit else {
             return;
         };
-        let (git, path, hash) = (self.git.clone(), self.path.clone(), selected.commit.hash.clone());
+        let (git, path, hash) = (
+            self.git.clone(),
+            self.path.clone(),
+            selected.commit.hash.clone(),
+        );
         let patches = self.patch_reader(cx);
         self._commit = Some(cx.spawn(async move |this, cx| {
             let files = match git.get_commit_diff(&path, &hash).await {
                 Ok(files) => files,
                 Err(error) => {
                     let failed = Loaded::Failed(format!("Failed to load commit diff: {error}"));
-                    match this.update(cx, |model, cx| model.commit_diff_read(&hash, failed, true, cx)) {
+                    match this.update(cx, |model, cx| {
+                        model.commit_diff_read(&hash, failed, true, cx)
+                    }) {
                         Ok(()) | Err(_) => {} // Err: tab closed
                     }
                     return;
@@ -994,8 +1058,15 @@ impl ReviewModel {
             let list = DiffList::Commit(hash.clone());
             let listed = FileDiffs::not_loaded(files.iter().map(|file| file.path.as_str()));
             let reads = match this.update(cx, |model, cx| {
-                if model.selected_commit.as_ref().is_some_and(|s| !matches!(s.diff, Loaded::Ready(_))) {
-                    let diff = Loaded::Ready(CommitDiff { files: files.clone(), diffs: listed.clone() });
+                if model
+                    .selected_commit
+                    .as_ref()
+                    .is_some_and(|s| !matches!(s.diff, Loaded::Ready(_)))
+                {
+                    let diff = Loaded::Ready(CommitDiff {
+                        files: files.clone(),
+                        diffs: listed.clone(),
+                    });
                     model.commit_diff_read(&hash, diff, true, cx);
                     return None;
                 }
@@ -1008,7 +1079,12 @@ impl ReviewModel {
             let diffs = read_files(&patches, listed, reads).await;
             match this.update(cx, |model, cx| {
                 let show = |model: &mut Self, diffs, cx: &mut Context<Self>| {
-                    model.commit_diff_read(&hash, Loaded::Ready(CommitDiff { files, diffs }), true, cx);
+                    model.commit_diff_read(
+                        &hash,
+                        Loaded::Ready(CommitDiff { files, diffs }),
+                        true,
+                        cx,
+                    );
                 };
                 model.reloaded(&list, diffs, show, cx);
             }) {
@@ -1019,7 +1095,13 @@ impl ReviewModel {
 
     /// The picked commit `hash`'s changes as read (another commit picked since: dropped);
     /// `listed`: other files than shown, whose images load.
-    fn commit_diff_read(&mut self, hash: &str, diff: Loaded<CommitDiff>, listed: bool, cx: &mut Context<Self>) {
+    fn commit_diff_read(
+        &mut self,
+        hash: &str,
+        diff: Loaded<CommitDiff>,
+        listed: bool,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(selected) = &mut self.selected_commit
             && selected.commit.hash == hash
         {
@@ -1039,7 +1121,14 @@ impl ReviewModel {
     /// (a reload reads every file asked for at once), the deleted file then showing no section
     /// and the added one no lines.
     fn show_request(&self, hash: &str, paths: &[&str]) -> ExecRequest {
-        let mut args = vec!["show", "--no-color", "--no-renames", FULL_CONTEXT, "--format=", hash];
+        let mut args = vec![
+            "show",
+            "--no-color",
+            "--no-renames",
+            FULL_CONTEXT,
+            "--format=",
+            hash,
+        ];
         args.extend_from_slice(paths);
         self.git_request(&args)
     }
@@ -1052,7 +1141,12 @@ impl ReviewModel {
         if !list.has_more || self._more.is_some() || self.commits_load.is_some() {
             return;
         }
-        let (git, path, scope, skip) = (self.git.clone(), self.path.clone(), log_scope(&self.base), list.commits.len());
+        let (git, path, scope, skip) = (
+            self.git.clone(),
+            self.path.clone(),
+            log_scope(&self.base),
+            list.commits.len(),
+        );
         self._more = Some(cx.spawn(async move |this, cx| {
             let log = git.get_log(&path, scope, skip, COMMITS_PAGE).await;
             match this.update(cx, |model, cx| {
@@ -1063,7 +1157,9 @@ impl ReviewModel {
                         list.has_more = log.has_more;
                     }
                     (Ok(_), _) => {} // the list was reloaded meanwhile
-                    (Err(error), _) => model.notice = Notice::Error(format!("Failed to load commits: {error}")),
+                    (Err(error), _) => {
+                        model.notice = Notice::Error(format!("Failed to load commits: {error}"))
+                    }
                 }
                 cx.notify();
             }) {
@@ -1089,7 +1185,13 @@ impl ReviewModel {
         let result = self.with_metadata(cx, |metadata| {
             let store = ViewedFilesStore::new(metadata);
             if viewed {
-                let files: Vec<ViewedFile<'_>> = files.iter().map(|(path, stats)| ViewedFile { path, stats: *stats }).collect();
+                let files: Vec<ViewedFile<'_>> = files
+                    .iter()
+                    .map(|(path, stats)| ViewedFile {
+                        path,
+                        stats: *stats,
+                    })
+                    .collect();
                 store.mark_files_viewed(&files).map_err(|e| e.to_string())
             } else {
                 let paths: Vec<&str> = files.iter().map(|(path, _)| path.as_str()).collect();
@@ -1154,14 +1256,21 @@ impl ReviewModel {
     /// The merge passed its conflict check.
     fn merge_checked(&mut self, squash: bool, after: AfterMerge, cx: &mut Context<Self>) {
         match (after, self.overview().uncommitted) {
-            (AfterMerge::Remove, files @ 1..) => cx.emit(ReviewEvent::ConfirmMerge { squash, files }),
-            (AfterMerge::Remove, 0) | (AfterMerge::Keep, _) => cx.emit(ReviewEvent::MergeRequested { squash, after }),
+            (AfterMerge::Remove, files @ 1..) => {
+                cx.emit(ReviewEvent::ConfirmMerge { squash, files })
+            }
+            (AfterMerge::Remove, 0) | (AfterMerge::Keep, _) => {
+                cx.emit(ReviewEvent::MergeRequested { squash, after })
+            }
         }
     }
 
     /// Yes to [`ReviewEvent::ConfirmMerge`]: merge, committing the uncommitted files first.
     pub fn confirm_merge(&mut self, squash: bool, cx: &mut Context<Self>) {
-        cx.emit(ReviewEvent::MergeRequested { squash, after: AfterMerge::Remove });
+        cx.emit(ReviewEvent::MergeRequested {
+            squash,
+            after: AfterMerge::Remove,
+        });
     }
 
     /// This workspace's merge into its parent, running or finished (`mergeOutput`).
@@ -1175,7 +1284,10 @@ impl ReviewModel {
             return Processing::Idle;
         };
         let workspace = workspace.read(cx);
-        if workspace.merge_output().is_some_and(|o| o.state == MergeState::Running) {
+        if workspace
+            .merge_output()
+            .is_some_and(|o| o.state == MergeState::Running)
+        {
             Processing::Merging
         } else if workspace.is_removing() {
             Processing::Removing
@@ -1208,7 +1320,11 @@ impl ReviewModel {
     pub fn prompt_rebase(&mut self, cx: &mut Context<Self>) {
         let header = self.header(cx);
         if let Some(parent) = header.parent_branch {
-            self.prompt_harness(&format!("rebase local branch {} onto {parent}", header.branch), Vec::new(), cx);
+            self.prompt_harness(
+                &format!("rebase local branch {} onto {parent}", header.branch),
+                Vec::new(),
+                cx,
+            );
         }
     }
 
@@ -1216,7 +1332,11 @@ impl ReviewModel {
     pub fn prompt_update_from_parent(&mut self, cx: &mut Context<Self>) {
         let header = self.header(cx);
         if let Some(parent) = header.parent_branch {
-            self.prompt_harness(&format!("merge {parent} into local branch {}", header.branch), Vec::new(), cx);
+            self.prompt_harness(
+                &format!("merge {parent} into local branch {}", header.branch),
+                Vec::new(),
+                cx,
+            );
         }
     }
 
@@ -1237,7 +1357,10 @@ impl ReviewModel {
                     .stage_file(&path, file)
                     .await
                     .map_err(|e| format!("Failed to stage {file}: {e}")),
-                StageTarget::All => git.stage_all(&path).await.map_err(|e| format!("Failed to stage all files: {e}")),
+                StageTarget::All => git
+                    .stage_all(&path)
+                    .await
+                    .map_err(|e| format!("Failed to stage all files: {e}")),
             };
             Self::finish_staging(this, result, cx).await;
         }));
@@ -1257,16 +1380,21 @@ impl ReviewModel {
                     .unstage_file(&path, file)
                     .await
                     .map_err(|e| format!("Failed to unstage {file}: {e}")),
-                StageTarget::All => {
-                    git.unstage_all(&path).await.map_err(|e| format!("Failed to unstage all files: {e}"))
-                }
+                StageTarget::All => git
+                    .unstage_all(&path)
+                    .await
+                    .map_err(|e| format!("Failed to unstage all files: {e}")),
             };
             Self::finish_staging(this, result, cx).await;
         }));
         cx.notify();
     }
 
-    async fn finish_staging(this: gpui_kit::WeakEntity<Self>, result: Result<(), String>, cx: &mut gpui_kit::AsyncApp) {
+    async fn finish_staging(
+        this: gpui_kit::WeakEntity<Self>,
+        result: Result<(), String>,
+        cx: &mut gpui_kit::AsyncApp,
+    ) {
         match this.update(cx, |model, cx| {
             match result {
                 Ok(()) => {
@@ -1307,7 +1435,9 @@ impl ReviewModel {
                         model.load_uncommitted(cx);
                         model.load_committed(cx);
                     }
-                    Err(error) => model.commit = GitOp::Failed(format!("Failed to commit: {error}")),
+                    Err(error) => {
+                        model.commit = GitOp::Failed(format!("Failed to commit: {error}"))
+                    }
                 }
                 cx.notify();
             }) {
@@ -1320,10 +1450,13 @@ impl ReviewModel {
     pub fn set_mode(&mut self, mode: ReviewMode, cx: &mut Context<Self>) {
         // A view picked stays once a base arrives; picking the Uncommitted shown in
         // Committed's place saves it (Electron persists every click).
-        let stood_in = std::mem::replace(&mut self.fallback, ModeFallback::Asked) == ModeFallback::NoBaseForCommitted;
+        let stood_in = std::mem::replace(&mut self.fallback, ModeFallback::Asked)
+            == ModeFallback::NoBaseForCommitted;
         if self.mode == mode {
             if stood_in {
-                cx.emit(ReviewEvent::StateChanged(json!({ "viewMode": mode.as_str() })));
+                cx.emit(ReviewEvent::StateChanged(
+                    json!({ "viewMode": mode.as_str() }),
+                ));
             }
             return;
         }
@@ -1331,11 +1464,15 @@ impl ReviewModel {
         // Another view, another diff (Electron's find bar goes with its list, and the new
         // list's band is watched afresh). The comment being written stays, as Electron's
         // `commentInput`, and so does a file still to scroll to (`scrollToFile`).
-        self.find = DiffFind::Closed { query: String::new() };
+        self.find = DiffFind::Closed {
+            query: String::new(),
+        };
         self._find = None;
         self.active_file = None;
         self.scroll_band.clear();
-        cx.emit(ReviewEvent::StateChanged(json!({ "viewMode": mode.as_str() })));
+        cx.emit(ReviewEvent::StateChanged(
+            json!({ "viewMode": mode.as_str() }),
+        ));
         // The views keep what they loaded; the commits load when first shown (and again
         // while none are listed: `commits.length === 0`).
         let listed = matches!(&self.commits, Slot::Ready(list) if !list.commits.is_empty());
@@ -1378,7 +1515,11 @@ impl ReviewModel {
     /// a session is made and loaded when the session connects, and a view first shows it
     /// later (Electron mounts it, and so loads it, when its workspace is shown).
     pub fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
-        let next = if visible { Visibility::Shown } else { Visibility::Hidden };
+        let next = if visible {
+            Visibility::Shown
+        } else {
+            Visibility::Hidden
+        };
         let stale = match std::mem::replace(&mut self.visibility, next) {
             Visibility::Hidden => true,
             Visibility::Unknown => !self.is_loading(),
@@ -1397,7 +1538,9 @@ impl ReviewModel {
     /// A file's diff is being read, in the list shown: its section shows "Loading diff..." and
     /// its header's refresh button spins, disabled.
     pub fn is_file_loading(&self, path: &str) -> bool {
-        self.diff_list().and_then(|list| self.diffs(&list)).is_some_and(|diffs| diffs.is_loading(path))
+        self.diff_list()
+            .and_then(|list| self.diffs(&list))
+            .is_some_and(|diffs| diffs.is_loading(path))
     }
 
     /// A file header's refresh (`onRefresh`): that file's diff alone (and an image's sides) is
@@ -1407,7 +1550,9 @@ impl ReviewModel {
         let Some(list) = self.diff_list() else {
             return;
         };
-        if self.diffs(&list).is_none_or(|diffs| diffs.is_loading(path)) || !self.read_file(list, path, cx) {
+        if self.diffs(&list).is_none_or(|diffs| diffs.is_loading(path))
+            || !self.read_file(list, path, cx)
+        {
             return;
         }
         // An image's sides are read again too.
@@ -1427,8 +1572,11 @@ impl ReviewModel {
         let Some(diffs) = self.diffs(&list) else {
             return;
         };
-        let wanted: Vec<String> =
-            paths.iter().filter(|path| matches!(diffs.get(path), Some(FileDiff::NotLoaded))).cloned().collect();
+        let wanted: Vec<String> = paths
+            .iter()
+            .filter(|path| matches!(diffs.get(path), Some(FileDiff::NotLoaded)))
+            .cloned()
+            .collect();
         for path in &wanted {
             self.read_file(list.clone(), path, cx);
         }
@@ -1441,7 +1589,8 @@ impl ReviewModel {
     /// meanwhile. Whether it is read (not listed: it is not). A whole load of the list started
     /// later drops it and reads the file itself.
     fn read_file(&mut self, list: DiffList, path: &str, cx: &mut Context<Self>) -> bool {
-        let Some(FileRead { request, read, .. }) = self.file_reads(&list, &[path.to_owned()]).pop() else {
+        let Some(FileRead { request, read, .. }) = self.file_reads(&list, &[path.to_owned()]).pop()
+        else {
             return false;
         };
         if let Some(diffs) = self.diffs_mut(&list) {
@@ -1471,7 +1620,9 @@ impl ReviewModel {
     fn file_reads(&self, list: &DiffList, paths: &[String]) -> Vec<FileRead> {
         match list {
             DiffList::Committed => match (&self.base, self.committed.ready()) {
-                (ReviewBase::Branch(branch), Some(committed)) => self.range_reads(branch, &committed.files, paths),
+                (ReviewBase::Branch(branch), Some(committed)) => {
+                    self.range_reads(branch, &committed.files, paths)
+                }
                 (ReviewBase::Branch(_), None) | (ReviewBase::None, _) => Vec::new(),
             },
             DiffList::Uncommitted => match self.uncommitted.ready() {
@@ -1479,9 +1630,10 @@ impl ReviewModel {
                 None => Vec::new(),
             },
             DiffList::Commit(hash) => match &self.selected_commit {
-                Some(SelectedCommit { commit, diff: Loaded::Ready(diff) }) if commit.hash == *hash => {
-                    self.commit_reads(hash, &diff.files, paths)
-                }
+                Some(SelectedCommit {
+                    commit,
+                    diff: Loaded::Ready(diff),
+                }) if commit.hash == *hash => self.commit_reads(hash, &diff.files, paths),
                 Some(_) | None => Vec::new(),
             },
         }
@@ -1490,7 +1642,9 @@ impl ReviewModel {
     /// The `git diff` of the branch against `branch` reading `paths` of its `files`.
     fn range_reads(&self, branch: &str, files: &[DiffFile], paths: &[String]) -> Vec<FileRead> {
         let range = format!("{branch}...HEAD");
-        listed_reads(files, paths, |spec| self.diff_request(&[&[range.as_str()][..], spec].concat()))
+        listed_reads(files, paths, |spec| {
+            self.diff_request(&[&[range.as_str()][..], spec].concat())
+        })
     }
 
     /// The `git show` of commit `hash` reading `paths` of its `files`.
@@ -1504,17 +1658,23 @@ impl ReviewModel {
     fn uncommitted_reads(&self, changes: &UncommittedChanges, paths: &[String]) -> Vec<FileRead> {
         let mut listed: HashMap<(&str, Staging), &UncommittedFile> = HashMap::new();
         for file in &changes.files {
-            listed.entry((file.entry.path.as_str(), file.entry.staged)).or_insert(file);
+            listed
+                .entry((file.entry.path.as_str(), file.entry.staged))
+                .or_insert(file);
         }
         let (mut staged, mut unstaged, mut reads) = (Vec::new(), Vec::new(), Vec::new());
         for path in paths {
-            match (listed.get(&(path.as_str(), Staging::Staged)), listed.get(&(path.as_str(), Staging::Unstaged))) {
+            match (
+                listed.get(&(path.as_str(), Staging::Staged)),
+                listed.get(&(path.as_str(), Staging::Unstaged)),
+            ) {
                 (Some(file), _) => staged.push(*file),
-                (None, Some(file)) if file.entry.status == FileChangeStatus::Untracked => reads.push(FileRead {
-                    paths: vec![path.clone()],
-                    request: untracked_request(&self.path, path),
-                    read: untracked_patch,
-                }),
+                (None, Some(file)) if file.entry.status == FileChangeStatus::Untracked => reads
+                    .push(FileRead {
+                        paths: vec![path.clone()],
+                        request: untracked_request(&self.path, path),
+                        read: untracked_patch,
+                    }),
                 (None, Some(file)) => unstaged.push(*file),
                 (None, None) => {}
             }
@@ -1523,7 +1683,11 @@ impl ReviewModel {
             if files.is_empty() {
                 continue;
             }
-            let spec = pathspec(files.iter().map(|file| (file.entry.path.as_str(), &file.entry.origin)));
+            let spec = pathspec(
+                files
+                    .iter()
+                    .map(|file| (file.entry.path.as_str(), &file.entry.origin)),
+            );
             reads.push(FileRead {
                 paths: files.iter().map(|file| file.entry.path.clone()).collect(),
                 request: self.diff_request(&[options, &spec].concat()),
@@ -1544,7 +1708,12 @@ impl ReviewModel {
         listed
             .iter()
             .map(|(path, _)| path)
-            .filter(|path| asked.contains(path) && !self.file_loads.contains_key(&(list.clone(), (*path).to_owned())))
+            .filter(|path| {
+                asked.contains(path)
+                    && !self
+                        .file_loads
+                        .contains_key(&(list.clone(), (*path).to_owned()))
+            })
             .map(str::to_owned)
             .collect()
     }
@@ -1553,9 +1722,15 @@ impl ReviewModel {
     fn diffs(&self, list: &DiffList) -> Option<&FileDiffs> {
         match list {
             DiffList::Committed => self.committed.ready().map(|committed| &committed.diffs),
-            DiffList::Uncommitted => self.uncommitted.ready().map(|uncommitted| &uncommitted.diffs),
+            DiffList::Uncommitted => self
+                .uncommitted
+                .ready()
+                .map(|uncommitted| &uncommitted.diffs),
             DiffList::Commit(hash) => match &self.selected_commit {
-                Some(SelectedCommit { commit, diff: Loaded::Ready(diff) }) if commit.hash == *hash => Some(&diff.diffs),
+                Some(SelectedCommit {
+                    commit,
+                    diff: Loaded::Ready(diff),
+                }) if commit.hash == *hash => Some(&diff.diffs),
                 Some(_) | None => None,
             },
         }
@@ -1563,10 +1738,19 @@ impl ReviewModel {
 
     fn diffs_mut(&mut self, list: &DiffList) -> Option<&mut FileDiffs> {
         match list {
-            DiffList::Committed => self.committed.ready_mut().map(|committed| &mut committed.diffs),
-            DiffList::Uncommitted => self.uncommitted.ready_mut().map(|uncommitted| &mut uncommitted.diffs),
+            DiffList::Committed => self
+                .committed
+                .ready_mut()
+                .map(|committed| &mut committed.diffs),
+            DiffList::Uncommitted => self
+                .uncommitted
+                .ready_mut()
+                .map(|uncommitted| &mut uncommitted.diffs),
             DiffList::Commit(hash) => match &mut self.selected_commit {
-                Some(SelectedCommit { commit, diff: Loaded::Ready(diff) }) if commit.hash == *hash => Some(&mut diff.diffs),
+                Some(SelectedCommit {
+                    commit,
+                    diff: Loaded::Ready(diff),
+                }) if commit.hash == *hash => Some(&mut diff.diffs),
                 Some(_) | None => None,
             },
         }
@@ -1594,7 +1778,11 @@ impl ReviewModel {
             Some(shown) => diffs.keep_asked_since(shown).into_iter().collect(),
             None => IndexSet::new(),
         };
-        for (_, path) in self.file_loads.keys().filter(|(loading, _)| loading == list) {
+        for (_, path) in self
+            .file_loads
+            .keys()
+            .filter(|(loading, _)| loading == list)
+        {
             diffs.set(path, FileDiff::Loading);
             own.insert(path.clone());
         }
@@ -1618,7 +1806,9 @@ impl ReviewModel {
 
     /// The command reading `path` of `list` on its own, as shown (none: not listed).
     fn file_request(&self, list: &DiffList, path: &str) -> Option<ExecRequest> {
-        self.file_reads(list, &[path.to_owned()]).pop().map(|read| read.request)
+        self.file_reads(list, &[path.to_owned()])
+            .pop()
+            .map(|read| read.request)
     }
 
     /// Something is being read from git for the views: a view's data, `HEAD` or the
@@ -1708,7 +1898,10 @@ impl ReviewModel {
             let files = viewed_entries(diff.files.iter().map(ViewedFile::from));
             let listed = FileDiffs::not_loaded(diff.files.iter().map(|file| file.path.as_str()));
             let reads = match this.update(cx, |model, cx| {
-                if model.committed.show_listed(|| committed(&diff, listed.clone())) {
+                if model
+                    .committed
+                    .show_listed(|| committed(&diff, listed.clone()))
+                {
                     model.committed_load = None;
                     model.listed(ReviewMode::Committed, &files, cx);
                     return None;
@@ -1747,7 +1940,8 @@ impl ReviewModel {
                 Err(error) => {
                     match this.update(cx, |model, cx| {
                         model.uncommitted_load = None;
-                        model.uncommitted = Slot::Failed(format!("Failed to load uncommitted changes: {error}"));
+                        model.uncommitted =
+                            Slot::Failed(format!("Failed to load uncommitted changes: {error}"));
                         model.view_loaded(ReviewMode::Uncommitted, cx);
                     }) {
                         Ok(()) | Err(_) => {} // Err: tab closed
@@ -1756,9 +1950,13 @@ impl ReviewModel {
                 }
             };
             let files = viewed_entries(changes.files.iter().map(ViewedFile::from));
-            let listed = FileDiffs::not_loaded(changes.files.iter().map(|file| file.entry.path.as_str()));
+            let listed =
+                FileDiffs::not_loaded(changes.files.iter().map(|file| file.entry.path.as_str()));
             let reads = match this.update(cx, |model, cx| {
-                if model.uncommitted.show_listed(|| Uncommitted { changes: changes.clone(), diffs: listed.clone() }) {
+                if model.uncommitted.show_listed(|| Uncommitted {
+                    changes: changes.clone(),
+                    diffs: listed.clone(),
+                }) {
                     model.uncommitted_load = None;
                     model.listed(ReviewMode::Uncommitted, &files, cx);
                     return None;
@@ -1785,7 +1983,12 @@ impl ReviewModel {
 
     /// `mode`'s list of files (`files`, as the viewed marks key them) shows: its viewed marks
     /// are reconciled with it.
-    fn listed(&mut self, mode: ReviewMode, files: &[(String, FileChangeStats)], cx: &mut Context<Self>) {
+    fn listed(
+        &mut self,
+        mode: ReviewMode,
+        files: &[(String, FileChangeStats)],
+        cx: &mut Context<Self>,
+    ) {
         self.reconcile_viewed(files, cx);
         self.view_loaded(mode, cx);
     }
@@ -1797,7 +2000,9 @@ impl ReviewModel {
         // === 0`); a list keeps showing until the new one arrives.
         match &self.commits {
             Slot::Ready(list) if list.commits.is_empty() => self.commits = Slot::Loading,
-            Slot::NotLoaded | Slot::Loading | Slot::Ready(_) | Slot::Failed(_) => self.commits.start(),
+            Slot::NotLoaded | Slot::Loading | Slot::Ready(_) | Slot::Failed(_) => {
+                self.commits.start()
+            }
         }
         self._more = None;
         let (git, path, scope) = (self.git.clone(), self.path.clone(), log_scope(&self.base));
@@ -1805,16 +2010,22 @@ impl ReviewModel {
             let log = git.get_log(&path, scope, 0, count).await;
             match this.update(cx, |model, cx| {
                 model.commits_load = None;
-                model.commits = match log {
-                    Ok(log) => {
-                        if model.selected_commit.as_ref().is_some_and(|s| !log.commits.iter().any(|c| c.hash == s.commit.hash)) {
-                            model.selected_commit = None;
-                            model._commit = None;
+                model.commits =
+                    match log {
+                        Ok(log) => {
+                            if model.selected_commit.as_ref().is_some_and(|s| {
+                                !log.commits.iter().any(|c| c.hash == s.commit.hash)
+                            }) {
+                                model.selected_commit = None;
+                                model._commit = None;
+                            }
+                            Slot::Ready(CommitList {
+                                commits: log.commits,
+                                has_more: log.has_more,
+                            })
                         }
-                        Slot::Ready(CommitList { commits: log.commits, has_more: log.has_more })
-                    }
-                    Err(error) => Slot::Failed(format!("Failed to load commits: {error}")),
-                };
+                        Err(error) => Slot::Failed(format!("Failed to load commits: {error}")),
+                    };
                 model.settle_refresh();
                 cx.notify();
             }) {
@@ -1842,7 +2053,11 @@ impl ReviewModel {
 
     /// How the views' patches are read now.
     fn patch_reader(&self, cx: &App) -> PatchReader {
-        PatchReader { exec: self.exec.clone(), whitespace: self.whitespace, executor: cx.background_executor().clone() }
+        PatchReader {
+            exec: self.exec.clone(),
+            whitespace: self.whitespace,
+            executor: cx.background_executor().clone(),
+        }
     }
 
     /// The workspace's favourite files, shown above the changed files.
@@ -1867,7 +2082,9 @@ impl ReviewModel {
         };
         let viewer = workspace.update(cx, |w, cx| w.file_viewer(&file.path, cx));
         self.favourite = FavouriteSelection::Selected { file, viewer };
-        self.find = DiffFind::Closed { query: String::new() };
+        self.find = DiffFind::Closed {
+            query: String::new(),
+        };
         self._find = None;
         cx.notify();
     }
@@ -1907,10 +2124,11 @@ impl ReviewModel {
             if paths.is_empty() {
                 return;
             }
-            let favourites = match treeterm_core::files::resolve_favourite_files(&path, &paths, &fs).await {
-                Ok(files) => crate::file_browser::Favourites::Ready(files),
-                Err(error) => crate::file_browser::Favourites::Failed(error.to_string()),
-            };
+            let favourites =
+                match treeterm_core::files::resolve_favourite_files(&path, &paths, &fs).await {
+                    Ok(files) => crate::file_browser::Favourites::Ready(files),
+                    Err(error) => crate::file_browser::Favourites::Failed(error.to_string()),
+                };
             match this.update(cx, |model, cx| {
                 // Never select one here; only drop a selection whose file no longer resolves.
                 if let (crate::file_browser::Favourites::Ready(files), Some(selected)) =
@@ -1962,7 +2180,10 @@ impl ReviewModel {
             );
             match this.update(cx, |model, cx| {
                 model.conflicts_load = None;
-                model.conflicts.apply(conflicts.map_err(|e| e.to_string()), merged.map_err(|e| e.to_string()));
+                model.conflicts.apply(
+                    conflicts.map_err(|e| e.to_string()),
+                    merged.map_err(|e| e.to_string()),
+                );
                 model.settle_refresh();
                 cx.notify();
             }) {
@@ -2007,7 +2228,10 @@ impl ReviewModel {
     }
 
     fn blame(&self) -> Blame {
-        Blame { git: self.git.clone(), path: self.path.clone() }
+        Blame {
+            git: self.git.clone(),
+            path: self.path.clone(),
+        }
     }
 
     /// Run a store operation that finishes now; a failure becomes the tab's notice.
@@ -2050,7 +2274,12 @@ impl ReviewModel {
                 Slot::NotLoaded | Slot::Loading | Slot::Failed(_) => Vec::new(),
             },
             ReviewMode::Uncommitted => match &self.uncommitted {
-                Slot::Ready(uncommitted) => uncommitted.changes.files.iter().map(ViewedFile::from).collect(),
+                Slot::Ready(uncommitted) => uncommitted
+                    .changes
+                    .files
+                    .iter()
+                    .map(ViewedFile::from)
+                    .collect(),
                 Slot::NotLoaded | Slot::Loading | Slot::Failed(_) => Vec::new(),
             },
             ReviewMode::Commits => match self.selected_commit.as_ref().map(|s| &s.diff) {
@@ -2067,7 +2296,12 @@ impl ReviewModel {
             (ReviewMode::Uncommitted, Slot::Ready(uncommitted)) => {
                 for side in [Staging::Staged, Staging::Unstaged] {
                     order.extend(
-                        uncommitted.changes.files.iter().filter(|f| f.entry.staged == side).map(|f| f.entry.path.clone()),
+                        uncommitted
+                            .changes
+                            .files
+                            .iter()
+                            .filter(|f| f.entry.staged == side)
+                            .map(|f| f.entry.path.clone()),
                     );
                 }
             }
@@ -2080,15 +2314,27 @@ impl ReviewModel {
     }
 
     /// Every viewed mark, from the workspace metadata.
-    pub fn viewed_files(&self, cx: &App) -> Result<IndexMap<String, ViewedFileStats>, MetadataError> {
-        Ok(ViewedFiles::parse(self.metadata_value(REVIEW_VIEWED_FILES_KEY, cx).as_deref())?.stats())
+    pub fn viewed_files(
+        &self,
+        cx: &App,
+    ) -> Result<IndexMap<String, ViewedFileStats>, MetadataError> {
+        Ok(
+            ViewedFiles::parse(self.metadata_value(REVIEW_VIEWED_FILES_KEY, cx).as_deref())?
+                .stats(),
+        )
     }
 
     /// Viewed and total files of what is shown.
     pub fn viewed_count(&self, cx: &App) -> Result<(usize, usize), MetadataError> {
         let viewed = self.viewed_files(cx)?;
         let order = self.file_order();
-        Ok((order.iter().filter(|path| viewed.contains_key(path.as_str())).count(), order.len()))
+        Ok((
+            order
+                .iter()
+                .filter(|path| viewed.contains_key(path.as_str()))
+                .count(),
+            order.len(),
+        ))
     }
 
     /// Drop marks whose file changed since it was marked (`reconcileViewedFiles`): `files`
@@ -2099,8 +2345,16 @@ impl ReviewModel {
             return;
         }
         let result = self.with_metadata(cx, |metadata| {
-            let files: Vec<ViewedFile<'_>> = files.iter().map(|(path, stats)| ViewedFile { path, stats: *stats }).collect();
-            ViewedFilesStore::new(metadata).reconcile_viewed_files(&files).map_err(|e| e.to_string())
+            let files: Vec<ViewedFile<'_>> = files
+                .iter()
+                .map(|(path, stats)| ViewedFile {
+                    path,
+                    stats: *stats,
+                })
+                .collect();
+            ViewedFilesStore::new(metadata)
+                .reconcile_viewed_files(&files)
+                .map_err(|e| e.to_string())
         });
         match result {
             Some(()) | None => {} // None: the failure is the notice
@@ -2109,7 +2363,12 @@ impl ReviewModel {
 
     /// Mark a shown file viewed, or unmark it.
     pub fn toggle_viewed(&mut self, path: &str, cx: &mut Context<Self>) {
-        let Some(stats) = self.shown_files().iter().find(|file| file.path == path).map(|file| file.stats) else {
+        let Some(stats) = self
+            .shown_files()
+            .iter()
+            .find(|file| file.path == path)
+            .map(|file| file.stats)
+        else {
             return;
         };
         let result = self.with_metadata(cx, |metadata| {
@@ -2134,7 +2393,9 @@ impl ReviewModel {
     /// A click in the Committed tree is kept in the tab state (`selectedFilePath`): the
     /// Review opened from it again (after a restart, or for a new parent) comes back there.
     pub fn remember_selected_file(&mut self, path: &str, cx: &mut Context<Self>) {
-        cx.emit(ReviewEvent::StateChanged(json!({ "selectedFilePath": path })));
+        cx.emit(ReviewEvent::StateChanged(
+            json!({ "selectedFilePath": path }),
+        ));
     }
 
     /// The file to scroll to, for the list being shown: it scrolls there when it lists the
@@ -2170,8 +2431,12 @@ impl ReviewModel {
 
     /// Load both sides of every image file shown (`isImagePath`), once per load.
     fn load_images(&mut self, cx: &mut Context<Self>) {
-        let paths: Vec<String> =
-            self.shown_files().iter().map(|file| file.path.to_owned()).filter(|path| is_image_path(path)).collect();
+        let paths: Vec<String> = self
+            .shown_files()
+            .iter()
+            .map(|file| file.path.to_owned())
+            .filter(|path| is_image_path(path))
+            .collect();
         self.images.clear();
         self._images.clear();
         for path in paths {
@@ -2205,29 +2470,49 @@ impl ReviewModel {
     fn image_sides(&self, path: &str) -> impl std::future::Future<Output = ImageSides> + use<> {
         use treeterm_core::git::FileDiffContents;
         let staged = match (self.mode, &self.uncommitted) {
-            (ReviewMode::Uncommitted, Slot::Ready(u)) => {
-                u.changes.files.iter().find(|f| f.entry.path == path).map(|f| f.entry.staged)
-            }
+            (ReviewMode::Uncommitted, Slot::Ready(u)) => u
+                .changes
+                .files
+                .iter()
+                .find(|f| f.entry.path == path)
+                .map(|f| f.entry.staged),
             (ReviewMode::Uncommitted, Slot::NotLoaded | Slot::Loading | Slot::Failed(_))
             | (ReviewMode::Committed | ReviewMode::Commits, _) => None,
         };
-        let (git, repo, base, mode, file) = (self.git.clone(), self.path.clone(), self.base.clone(), self.mode, path.to_owned());
+        let (git, repo, base, mode, file) = (
+            self.git.clone(),
+            self.path.clone(),
+            self.base.clone(),
+            self.mode,
+            path.to_owned(),
+        );
         let commit = self.selected_commit.as_ref().map(|s| s.commit.hash.clone());
         async move {
             let contents = match (mode, base, staged, commit) {
                 (ReviewMode::Uncommitted, _, staging, _) => {
-                    git.get_uncommitted_file_contents_for_diff(&repo, &file, staging.unwrap_or(Staging::Unstaged)).await
+                    git.get_uncommitted_file_contents_for_diff(
+                        &repo,
+                        &file,
+                        staging.unwrap_or(Staging::Unstaged),
+                    )
+                    .await
                 }
-                (ReviewMode::Commits, _, _, Some(hash)) => git.get_commit_file_diff(&repo, &hash, &file).await,
+                (ReviewMode::Commits, _, _, Some(hash)) => {
+                    git.get_commit_file_diff(&repo, &hash, &file).await
+                }
                 (ReviewMode::Committed | ReviewMode::Commits, ReviewBase::Branch(branch), _, _) => {
                     git.get_file_contents_for_diff(&repo, &branch, &file).await
                 }
                 (ReviewMode::Committed | ReviewMode::Commits, ReviewBase::None, _, _) => {
-                    git.get_uncommitted_file_contents_for_diff(&repo, &file, Staging::Unstaged).await
+                    git.get_uncommitted_file_contents_for_diff(&repo, &file, Staging::Unstaged)
+                        .await
                 }
             };
             match contents {
-                Ok(FileDiffContents::Image { original_base64, modified_base64 }) => {
+                Ok(FileDiffContents::Image {
+                    original_base64,
+                    modified_base64,
+                }) => {
                     let decode = |b64: &str| -> Result<Option<std::sync::Arc<Vec<u8>>>, String> {
                         use base64::Engine as _;
                         if b64.is_empty() {
@@ -2254,7 +2539,12 @@ impl ReviewModel {
     /// "Next / previous unviewed" (`navigateUnviewed`): the next (or previous) file not
     /// viewed yet in `order`, the files as listed (tree order, filtered), from the active
     /// file. It is selected.
-    pub fn jump_unviewed(&mut self, order: &[String], direction: Direction, cx: &mut Context<Self>) -> Option<String> {
+    pub fn jump_unviewed(
+        &mut self,
+        order: &[String],
+        direction: Direction,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
         let viewed = match self.viewed_files(cx) {
             Ok(viewed) => viewed,
             Err(error) => {
@@ -2263,7 +2553,8 @@ impl ReviewModel {
                 return None;
             }
         };
-        let target = unviewed_from(order, &viewed, self.active_file.as_deref(), direction)?.to_owned();
+        let target =
+            unviewed_from(order, &viewed, self.active_file.as_deref(), direction)?.to_owned();
         self.select_file(&target, cx);
         Some(target)
     }
@@ -2335,7 +2626,9 @@ impl ReviewModel {
     /// Escape / the close button: close the bar; its repo search stops.
     pub fn close_find(&mut self, cx: &mut Context<Self>) {
         if let DiffFind::Open(state) = &mut self.find {
-            self.find = DiffFind::Closed { query: std::mem::take(&mut state.query) };
+            self.find = DiffFind::Closed {
+                query: std::mem::take(&mut state.query),
+            };
             self._find = None;
             cx.notify();
         }
@@ -2375,7 +2668,10 @@ impl ReviewModel {
         let Some(diffs) = self.diffs(&list) else {
             return;
         };
-        let reading = diffs.iter().filter(|(_, diff)| matches!(diff, FileDiff::Loading)).count();
+        let reading = diffs
+            .iter()
+            .filter(|(_, diff)| matches!(diff, FileDiff::Loading))
+            .count();
         let next: Vec<String> = diffs
             .iter()
             .filter(|(_, diff)| matches!(diff, FileDiff::NotLoaded))
@@ -2392,7 +2688,11 @@ impl ReviewModel {
 
     /// Find still reads files of the diff (`pendingSearch`): more matches may come.
     pub fn find_pending(&self) -> bool {
-        self.searching() && self.diff_list().and_then(|list| self.diffs(&list)).is_some_and(|diffs| !diffs.is_complete())
+        self.searching()
+            && self
+                .diff_list()
+                .and_then(|list| self.diffs(&list))
+                .is_some_and(|diffs| !diffs.is_complete())
     }
 
     fn start_find_repo_search(&mut self, cx: &mut Context<Self>) {
@@ -2406,11 +2706,22 @@ impl ReviewModel {
         }
         state.repo = RepoResults::Searching { hits: Vec::new() };
         let query = state.query.clone();
-        let exec: std::sync::Arc<dyn treeterm_core::exec::ExecApi> = std::sync::Arc::new(self.exec.clone());
-        self._find = Some(spawn_repo_search(exec, &self.path, &query, cx, Self::apply_find_repo_event));
+        let exec: std::sync::Arc<dyn treeterm_core::exec::ExecApi> =
+            std::sync::Arc::new(self.exec.clone());
+        self._find = Some(spawn_repo_search(
+            exec,
+            &self.path,
+            &query,
+            cx,
+            Self::apply_find_repo_event,
+        ));
     }
 
-    fn apply_find_repo_event(&mut self, event: treeterm_core::search::RepoSearchEvent, cx: &mut Context<Self>) {
+    fn apply_find_repo_event(
+        &mut self,
+        event: treeterm_core::search::RepoSearchEvent,
+        cx: &mut Context<Self>,
+    ) {
         if let DiffFind::Open(state) = &mut self.find {
             state.repo.apply(event);
             cx.notify();
@@ -2419,15 +2730,27 @@ impl ReviewModel {
 
     /// The lines of `patch` the diff shows for `files` (in list order, as laid out) that
     /// match the query: the bar's file first, then the rest of the diff.
-    pub fn find_matches(&self, patch: &str, files: &[String], layout: DiffLayout) -> Vec<DiffMatch> {
+    pub fn find_matches(
+        &self,
+        patch: &str,
+        files: &[String],
+        layout: DiffLayout,
+    ) -> Vec<DiffMatch> {
         let DiffFind::Open(state) = &self.find else {
             return Vec::new();
         };
-        in_file_first(find_in_patch(patch, files, &state.query, layout), &state.file)
+        in_file_first(
+            find_in_patch(patch, files, &state.query, layout),
+            &state.file,
+        )
     }
 
     fn active_index(&self, matches: &[DiffMatch]) -> Option<usize> {
-        let DiffFind::Open(FindState { active: Some(target), .. }) = &self.find else {
+        let DiffFind::Open(FindState {
+            active: Some(target),
+            ..
+        }) = &self.find
+        else {
             return None;
         };
         matches.iter().position(|found| target.is(found))
@@ -2437,9 +2760,12 @@ impl ReviewModel {
     /// `Searching…` until a match is found, then `12 found…`).
     pub fn find_count_label(&self, matches: &[DiffMatch]) -> String {
         match &self.find {
-            DiffFind::Open(state) => {
-                count_label(&state.query, self.active_index(matches), matches.len(), self.find_pending())
-            }
+            DiffFind::Open(state) => count_label(
+                &state.query,
+                self.active_index(matches),
+                matches.len(),
+                self.find_pending(),
+            ),
             DiffFind::Closed { .. } => String::new(),
         }
     }
@@ -2458,8 +2784,11 @@ impl ReviewModel {
         let mut rows = Vec::new();
         for (title, in_file) in [("In this file", true), ("In diff", false)] {
             rows.push(SearchRow::Section(title));
-            let section: Vec<(usize, &DiffMatch)> =
-                matches.iter().enumerate().filter(|(_, found)| (found.path == state.file) == in_file).collect();
+            let section: Vec<(usize, &DiffMatch)> = matches
+                .iter()
+                .enumerate()
+                .filter(|(_, found)| (found.path == state.file) == in_file)
+                .collect();
             if section.is_empty() && !pending {
                 rows.push(SearchRow::Note("No matches".to_owned()));
             }
@@ -2478,12 +2807,19 @@ impl ReviewModel {
                 });
             }
         }
-        push_repo_section(&mut rows, &state.repo, |hit| !files.contains(&hit.file_path));
+        push_repo_section(&mut rows, &state.repo, |hit| {
+            !files.contains(&hit.file_path)
+        });
         rows
     }
 
     /// Select match `index` of `matches`: the view scrolls the diff there and selects it.
-    pub fn select_find_match(&mut self, matches: &[DiffMatch], index: usize, cx: &mut Context<Self>) {
+    pub fn select_find_match(
+        &mut self,
+        matches: &[DiffMatch],
+        index: usize,
+        cx: &mut Context<Self>,
+    ) {
         let Some(found) = matches.get(index) else {
             return;
         };
@@ -2491,7 +2827,12 @@ impl ReviewModel {
             return;
         };
         self.find_seq += 1;
-        state.active = Some(FindTarget { path: found.path.clone(), side: found.side, line: found.line, seq: self.find_seq });
+        state.active = Some(FindTarget {
+            path: found.path.clone(),
+            side: found.side,
+            line: found.line,
+            seq: self.find_seq,
+        });
         cx.notify();
     }
 
@@ -2519,7 +2860,10 @@ impl ReviewModel {
             "selectedPath": treeterm_core::search::to_workspace_absolute(&self.path, &hit.file_path),
             "scrollToLine": hit.line_number,
         });
-        if workspace.update(cx, |w, cx| w.add_tab_with("filesystem", state, cx)).is_none() {
+        if workspace
+            .update(cx, |w, cx| w.add_tab_with("filesystem", state, cx))
+            .is_none()
+        {
             self.notice = Notice::Error("The file browser is not registered".to_owned());
             cx.notify();
         }
@@ -2529,12 +2873,25 @@ impl ReviewModel {
 
     /// Every review comment of the workspace, from its metadata.
     pub fn comments(&self, cx: &App) -> Result<Vec<ReviewComment>, MetadataError> {
-        Ok(ReviewComments::parse(self.metadata_value(REVIEW_COMMENTS_KEY, cx).as_deref())?.comments())
+        Ok(
+            ReviewComments::parse(self.metadata_value(REVIEW_COMMENTS_KEY, cx).as_deref())?
+                .comments(),
+        )
     }
 
     /// Start a comment under a diff line (only one is written at a time).
-    pub fn start_comment(&mut self, file_path: &str, side: Side, line_number: u32, cx: &mut Context<Self>) {
-        self.draft = Some(CommentDraft { file_path: file_path.to_owned(), side, line_number });
+    pub fn start_comment(
+        &mut self,
+        file_path: &str,
+        side: Side,
+        line_number: u32,
+        cx: &mut Context<Self>,
+    ) {
+        self.draft = Some(CommentDraft {
+            file_path: file_path.to_owned(),
+            side,
+            line_number,
+        });
         self.adding = GitOp::Idle;
         cx.notify();
     }
@@ -2603,7 +2960,9 @@ impl ReviewModel {
 
     pub fn delete_comment(&mut self, comment_id: &str, cx: &mut Context<Self>) {
         let result = self.with_metadata(cx, |metadata| {
-            ReviewCommentStore::new(metadata).delete_review_comment(comment_id).map_err(|e| e.to_string())
+            ReviewCommentStore::new(metadata)
+                .delete_review_comment(comment_id)
+                .map_err(|e| e.to_string())
         });
         match result {
             Some(()) | None => {}
@@ -2700,8 +3059,12 @@ impl ReviewModel {
 }
 
 /// A diff's files as the viewed marks key them, owned (reconciled once the model is free).
-fn viewed_entries<'a>(files: impl Iterator<Item = ViewedFile<'a>>) -> Vec<(String, FileChangeStats)> {
-    files.map(|file| (file.path.to_owned(), file.stats)).collect()
+fn viewed_entries<'a>(
+    files: impl Iterator<Item = ViewedFile<'a>>,
+) -> Vec<(String, FileChangeStats)> {
+    files
+        .map(|file| (file.path.to_owned(), file.stats))
+        .collect()
 }
 
 /// The commits the Commits view lists: the branch's since its base, or all of `HEAD`'s.
@@ -2745,14 +3108,20 @@ impl PatchReader {
         let patch = read(self.exec.run(request).await)?;
         Ok(match self.whitespace {
             Whitespace::Compare => patch,
-            Whitespace::Ignore => self.executor.spawn(async move { ignore_whitespace_in_patch(&patch) }).await,
+            Whitespace::Ignore => {
+                self.executor
+                    .spawn(async move { ignore_whitespace_in_patch(&patch) })
+                    .await
+            }
         })
     }
 }
 
 fn patch_of(result: ExecResult) -> Result<String, String> {
     match result {
-        Ok(output) if output.exit_code == 0 => Ok(String::from_utf8_lossy(&output.stdout).into_owned()),
+        Ok(output) if output.exit_code == 0 => {
+            Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+        }
         Ok(output) => Err(String::from_utf8_lossy(&output.stderr).trim().to_owned()),
         Err(error) => Err(error.to_string()),
     }
@@ -2761,7 +3130,9 @@ fn patch_of(result: ExecResult) -> Result<String, String> {
 /// `--no-index` exits 1 when the files differ, which they always do for an untracked file.
 fn untracked_patch(result: ExecResult) -> Result<String, String> {
     match result {
-        Ok(output) if output.exit_code <= 1 => Ok(String::from_utf8_lossy(&output.stdout).into_owned()),
+        Ok(output) if output.exit_code <= 1 => {
+            Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+        }
         other => patch_of(other),
     }
 }
@@ -2771,7 +3142,13 @@ fn untracked_request(cwd: &str, file: &str) -> ExecRequest {
     ExecRequest {
         cwd: cwd.to_owned(),
         command: "git".to_owned(),
-        args: vec!["diff".into(), "--no-color".into(), "--no-index".into(), "/dev/null".into(), file.to_owned()],
+        args: vec![
+            "diff".into(),
+            "--no-color".into(),
+            "--no-index".into(),
+            "/dev/null".into(),
+            file.to_owned(),
+        ],
         env: HashMap::new(),
         timeout: ExecTimeout::After(GIT_TIMEOUT),
     }
@@ -2788,9 +3165,19 @@ struct FileRead {
 }
 
 /// The command (`request`, given the pathspec) reading those of `paths` listed in `files`.
-fn listed_reads(files: &[DiffFile], paths: &[String], request: impl FnOnce(&[&str]) -> ExecRequest) -> Vec<FileRead> {
-    let by_path: HashMap<&str, &DiffFile> = files.iter().map(|file| (file.path.as_str(), file)).collect();
-    let listed: Vec<&DiffFile> = paths.iter().filter_map(|path| by_path.get(path.as_str()).copied()).collect();
+fn listed_reads(
+    files: &[DiffFile],
+    paths: &[String],
+    request: impl FnOnce(&[&str]) -> ExecRequest,
+) -> Vec<FileRead> {
+    let by_path: HashMap<&str, &DiffFile> = files
+        .iter()
+        .map(|file| (file.path.as_str(), file))
+        .collect();
+    let listed: Vec<&DiffFile> = paths
+        .iter()
+        .filter_map(|path| by_path.get(path.as_str()).copied())
+        .collect();
     if listed.is_empty() {
         return Vec::new();
     }
@@ -2817,9 +3204,21 @@ fn pathspec<'a>(files: impl IntoIterator<Item = (&'a str, &'a PathOrigin)>) -> V
 }
 
 /// `diffs` with the files of each of `reads` set to what it read (one command after another).
-async fn read_files(patches: &PatchReader, mut diffs: FileDiffs, reads: Vec<FileRead>) -> FileDiffs {
-    for FileRead { paths, request, read } in reads {
-        diffs.set_read(paths.iter().map(String::as_str), &patches.read(request, read).await);
+async fn read_files(
+    patches: &PatchReader,
+    mut diffs: FileDiffs,
+    reads: Vec<FileRead>,
+) -> FileDiffs {
+    for FileRead {
+        paths,
+        request,
+        read,
+    } in reads
+    {
+        diffs.set_read(
+            paths.iter().map(String::as_str),
+            &patches.read(request, read).await,
+        );
     }
     diffs
 }
@@ -2830,7 +3229,11 @@ mod tests {
 
     #[test]
     fn view_modes_round_trip_and_default_to_committed() {
-        for mode in [ReviewMode::Committed, ReviewMode::Uncommitted, ReviewMode::Commits] {
+        for mode in [
+            ReviewMode::Committed,
+            ReviewMode::Uncommitted,
+            ReviewMode::Commits,
+        ] {
             assert_eq!(ReviewMode::parse(mode.as_str()), mode);
         }
         assert_eq!(ReviewMode::parse("favourites"), ReviewMode::Committed);
@@ -2839,8 +3242,11 @@ mod tests {
     #[test]
     fn unviewed_navigation_follows_the_list_without_wrapping() {
         let order: Vec<String> = ["a", "b", "c", "d"].map(str::to_owned).to_vec();
-        let viewed: IndexMap<String, ViewedFileStats> =
-            [("b".to_owned(), ViewedFileStats::Unknown), ("d".to_owned(), ViewedFileStats::Unknown)].into();
+        let viewed: IndexMap<String, ViewedFileStats> = [
+            ("b".to_owned(), ViewedFileStats::Unknown),
+            ("d".to_owned(), ViewedFileStats::Unknown),
+        ]
+        .into();
         let next = |current| unviewed_from(&order, &viewed, current, Direction::Next);
         let previous = |current| unviewed_from(&order, &viewed, current, Direction::Previous);
         assert_eq!(next(None), Some("a"));
@@ -2862,7 +3268,10 @@ mod tests {
         // (Electron's observer, made again once the upper one is active, settles there).
         assert_eq!(band_active(&band(&["a"]), &band(&["a", "b"])), Some("b"));
         assert_eq!(band_active(&band(&["b"]), &band(&["a", "b"])), Some("b"));
-        assert_eq!(band_active(&band(&["b", "c"]), &band(&["a", "b", "c"])), Some("c"));
+        assert_eq!(
+            band_active(&band(&["b", "c"]), &band(&["a", "b", "c"])),
+            Some("c")
+        );
         // A file leaving: the last one left.
         assert_eq!(band_active(&band(&["a", "b"]), &band(&["b"])), Some("b"));
         assert_eq!(band_active(&band(&["b", "c"]), &band(&["b"])), Some("b"));
@@ -2875,17 +3284,27 @@ mod tests {
     fn a_diff_list_belongs_to_its_view() {
         assert_eq!(DiffList::Committed.mode(), ReviewMode::Committed);
         assert_eq!(DiffList::Uncommitted.mode(), ReviewMode::Uncommitted);
-        assert_eq!(DiffList::Commit("abc".to_owned()).mode(), ReviewMode::Commits);
+        assert_eq!(
+            DiffList::Commit("abc".to_owned()).mode(),
+            ReviewMode::Commits
+        );
     }
 
     #[test]
     fn collapse_all_lasts_for_files_listed_later() {
         use CollapseAll::*;
-        assert_eq!([Untouched, Collapsed, Expanded].map(CollapseAll::label), ["Collapse all", "Expand all", "Collapse all"]);
-        assert_eq!([Untouched, Collapsed, Expanded].map(CollapseAll::toggled), [Collapsed, Expanded, Collapsed]);
+        assert_eq!(
+            [Untouched, Collapsed, Expanded].map(CollapseAll::label),
+            ["Collapse all", "Expand all", "Collapse all"]
+        );
+        assert_eq!(
+            [Untouched, Collapsed, Expanded].map(CollapseAll::toggled),
+            [Collapsed, Expanded, Collapsed]
+        );
         // Untouched: viewed files start collapsed; after a collapse-all or expand-all, every
         // file follows it.
-        let starts = |command: CollapseAll| [false, true].map(|viewed| command.initial_collapsed(viewed));
+        let starts =
+            |command: CollapseAll| [false, true].map(|viewed| command.initial_collapsed(viewed));
         assert_eq!(starts(Untouched), [false, true]);
         assert_eq!(starts(Collapsed), [true, true]);
         assert_eq!(starts(Expanded), [false, false]);
@@ -2904,22 +3323,37 @@ mod tests {
         let mut conflicts = Conflicts::default();
         assert!(!conflicts.has_conflicts());
         conflicts.apply(Ok(conflicted(&["a.txt"])), Ok(false));
-        assert_eq!((conflicts.has_conflicts(), conflicts.parent_has_new_commits), (true, true));
+        assert_eq!(
+            (conflicts.has_conflicts(), conflicts.parent_has_new_commits),
+            (true, true)
+        );
         assert_eq!(conflicts.check, ConflictCheck::Idle);
 
         // The dry-run failed but the ancestry ran: the parent's state is new, the conflicts
         // are the last known ones.
         conflicts.apply(Err("merge-tree failed".into()), Ok(true));
-        assert_eq!((conflicts.has_conflicts(), conflicts.parent_has_new_commits), (true, false));
-        assert_eq!(conflicts.check, ConflictCheck::Failed("merge-tree failed".into()));
+        assert_eq!(
+            (conflicts.has_conflicts(), conflicts.parent_has_new_commits),
+            (true, false)
+        );
+        assert_eq!(
+            conflicts.check,
+            ConflictCheck::Failed("merge-tree failed".into())
+        );
 
         // The ancestry could not run: nothing changes but the error.
         conflicts.apply(Ok(conflicted(&[])), Err("exec lost".into()));
-        assert_eq!((conflicts.has_conflicts(), conflicts.parent_has_new_commits), (true, false));
+        assert_eq!(
+            (conflicts.has_conflicts(), conflicts.parent_has_new_commits),
+            (true, false)
+        );
         assert_eq!(conflicts.check, ConflictCheck::Failed("exec lost".into()));
 
         conflicts.apply(Ok(conflicted(&[])), Ok(true));
-        assert_eq!((conflicts.has_conflicts(), conflicts.parent_has_new_commits), (false, false));
+        assert_eq!(
+            (conflicts.has_conflicts(), conflicts.parent_has_new_commits),
+            (false, false)
+        );
         assert_eq!(conflicts.check, ConflictCheck::Idle);
     }
 }

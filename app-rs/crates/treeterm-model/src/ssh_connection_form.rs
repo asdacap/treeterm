@@ -3,7 +3,9 @@
 //! error. The picker stays mounted in Electron, so all of it outlives closing the dialog.
 
 use treeterm_core::connection::OutdatedDaemon;
-use treeterm_core::settings::{ConnectionLabel, IdentityFile, PortForwardSpec, SshConnectionConfig};
+use treeterm_core::settings::{
+    ConnectionLabel, IdentityFile, PortForwardSpec, SshConnectionConfig,
+};
 
 use crate::session_info::parse_forward_fields;
 
@@ -63,7 +65,11 @@ pub fn build_config(
     }
     let port = match fields.port.trim() {
         "" => 22,
-        text => text.parse::<u16>().ok().filter(|p| *p > 0).ok_or_else(|| format!("Invalid port “{text}”"))?,
+        text => text
+            .parse::<u16>()
+            .ok()
+            .filter(|p| *p > 0)
+            .ok_or_else(|| format!("Invalid port “{text}”"))?,
     };
     let identity = fields.identity_file.trim();
     let label = match fields.label.trim() {
@@ -75,7 +81,11 @@ pub fn build_config(
         host: host.to_owned(),
         user: user.to_owned(),
         port,
-        identity_file: if identity.is_empty() { IdentityFile::SshDefault } else { IdentityFile::Path(identity.to_owned()) },
+        identity_file: if identity.is_empty() {
+            IdentityFile::SshDefault
+        } else {
+            IdentityFile::Path(identity.to_owned())
+        },
         label: ConnectionLabel::Custom(label),
         port_forwards,
         extra: Default::default(),
@@ -136,7 +146,11 @@ impl ConnectionForm {
     /// `handleConnect`: the connection to save and connect to, or `None` with the error to
     /// show. A Connect clears the error and the port forwards (the view resets the fields to
     /// [`ConnectionFields::default`]); the forward inputs and both options stay.
-    pub fn submit(&mut self, fields: &ConnectionFields, now_ms: u128) -> Option<SshConnectionConfig> {
+    pub fn submit(
+        &mut self,
+        fields: &ConnectionFields,
+        now_ms: u128,
+    ) -> Option<SshConnectionConfig> {
         match build_config(fields, self.port_forwards.clone(), now_ms) {
             Ok(config) => {
                 self.error = None;
@@ -189,17 +203,33 @@ mod tests {
     use super::*;
 
     fn fields(host: &str, user: &str, port: &str) -> ConnectionFields {
-        ConnectionFields { host: host.into(), user: user.into(), port: port.into(), ..ConnectionFields::default() }
+        ConnectionFields {
+            host: host.into(),
+            user: user.into(),
+            port: port.into(),
+            ..ConnectionFields::default()
+        }
     }
 
     fn forward(local: u16, host: &str, remote: u16) -> PortForwardSpec {
-        PortForwardSpec { local_port: local, remote_host: host.into(), remote_port: remote, extra: Default::default() }
+        PortForwardSpec {
+            local_port: local,
+            remote_host: host.into(),
+            remote_port: remote,
+            extra: Default::default(),
+        }
     }
 
     #[test]
     fn host_and_user_are_required() {
-        assert_eq!(build_config(&fields("", "me", "22"), vec![], 1).unwrap_err(), "Host and user are required");
-        assert_eq!(build_config(&fields("box", " ", "22"), vec![], 1).unwrap_err(), "Host and user are required");
+        assert_eq!(
+            build_config(&fields("", "me", "22"), vec![], 1).unwrap_err(),
+            "Host and user are required"
+        );
+        assert_eq!(
+            build_config(&fields("box", " ", "22"), vec![], 1).unwrap_err(),
+            "Host and user are required"
+        );
     }
 
     #[test]
@@ -209,15 +239,25 @@ mod tests {
         assert_eq!(config.port, 22);
         assert_eq!(config.identity_file, IdentityFile::SshDefault);
         assert_eq!(config.display_name(), "me@box.lan");
-        assert_eq!(build_config(&fields("box", "me", "70000"), vec![], 1).unwrap_err(), "Invalid port “70000”");
+        assert_eq!(
+            build_config(&fields("box", "me", "70000"), vec![], 1).unwrap_err(),
+            "Invalid port “70000”"
+        );
         assert!(build_config(&fields("box", "me", "0"), vec![], 1).is_err());
-        let typed = ConnectionFields { identity_file: " ~/.ssh/k ".into(), label: " Box ".into(), ..fields("box", "me", "2222") };
+        let typed = ConnectionFields {
+            identity_file: " ~/.ssh/k ".into(),
+            label: " Box ".into(),
+            ..fields("box", "me", "2222")
+        };
         let config = build_config(&typed, vec![], 1).unwrap();
-        assert_eq!((config.port, config.identity_file, config.label), (
-            2222,
-            IdentityFile::Path("~/.ssh/k".into()),
-            ConnectionLabel::Custom("Box".into())
-        ));
+        assert_eq!(
+            (config.port, config.identity_file, config.label),
+            (
+                2222,
+                IdentityFile::Path("~/.ssh/k".into()),
+                ConnectionLabel::Custom("Box".into())
+            )
+        );
     }
 
     /// `label || `${user}@${host}``: settings.json gets the label, so Fill shows it.
@@ -225,7 +265,10 @@ mod tests {
     fn an_empty_label_is_saved_as_user_at_host() {
         let config = build_config(&fields("box.lan", "me", "22"), vec![], 1).unwrap();
         assert_eq!(config.label, ConnectionLabel::Custom("me@box.lan".into()));
-        assert_eq!(serde_json::to_value(&config).unwrap()["label"], "me@box.lan");
+        assert_eq!(
+            serde_json::to_value(&config).unwrap()["label"],
+            "me@box.lan"
+        );
         assert_eq!(ConnectionFields::of_saved(&config).label, "me@box.lan");
     }
 
@@ -240,13 +283,16 @@ mod tests {
             ..build_config(&fields("box", "me", "2222"), vec![], 1).unwrap()
         };
         let filled = form.fill(&saved);
-        assert_eq!(filled, ConnectionFields {
-            host: "box".into(),
-            user: "me".into(),
-            port: "2222".into(),
-            identity_file: "~/.ssh/k".into(),
-            label: String::new(),
-        });
+        assert_eq!(
+            filled,
+            ConnectionFields {
+                host: "box".into(),
+                user: "me".into(),
+                port: "2222".into(),
+                identity_file: "~/.ssh/k".into(),
+                label: String::new(),
+            }
+        );
         assert_eq!(form.port_forwards(), [forward(8080, "localhost", 3000)]);
     }
 
@@ -261,7 +307,9 @@ mod tests {
         assert_eq!(form.error(), Some("Host and user are required"));
         assert_eq!(form.port_forwards().len(), 1);
 
-        let config = form.submit(&fields("box", "me", "22"), 7).expect("connects");
+        let config = form
+            .submit(&fields("box", "me", "22"), 7)
+            .expect("connects");
         assert_eq!(config.port_forwards, [forward(8080, "localhost", 3000)]);
         assert_eq!(form.error(), None);
         assert!(form.port_forwards().is_empty());
@@ -282,10 +330,21 @@ mod tests {
         let mut form = ConnectionForm::default();
         assert!(form.add_forward("80abc", "localhost", "8.5"));
         assert!(form.add_forward(" 8080", " db ", "5432"));
-        for (local, host, remote) in [("0", "h", "1"), ("1", "h", "65536"), ("8080", " ", "3000"), ("x", "h", "1")] {
-            assert!(!form.add_forward(local, host, remote), "{local} {host} {remote}");
+        for (local, host, remote) in [
+            ("0", "h", "1"),
+            ("1", "h", "65536"),
+            ("8080", " ", "3000"),
+            ("x", "h", "1"),
+        ] {
+            assert!(
+                !form.add_forward(local, host, remote),
+                "{local} {host} {remote}"
+            );
         }
-        assert_eq!(form.port_forwards(), [forward(80, "localhost", 8), forward(8080, "db", 5432)]);
+        assert_eq!(
+            form.port_forwards(),
+            [forward(80, "localhost", 8), forward(8080, "db", 5432)]
+        );
         form.remove_forward(0);
         assert_eq!(form.port_forwards(), [forward(8080, "db", 5432)]);
     }

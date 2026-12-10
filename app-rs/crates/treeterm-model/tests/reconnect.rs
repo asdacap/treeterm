@@ -475,9 +475,9 @@ fn a_generation_lost_before_its_session_loads_leaves_the_last_session_as_it_was(
     // is gone and an edit to it is never written.
     let _proxy = Proxy::start(&socket, h.daemon.socket_path());
     wait_until_app(cx, &app, |a, cx| {
-        local(a).session().is_some_and(|s| {
-            *s != unloaded && matches!(s.read(cx).state(), SessionState::Live)
-        })
+        local(a)
+            .session()
+            .is_some_and(|s| *s != unloaded && matches!(s.read(cx).state(), SessionState::Live))
     });
     let next = app.read_with(cx, |a, _| local(a).session().unwrap().clone());
     assert_eq!(active(cx, &next).as_deref(), Some("b"));

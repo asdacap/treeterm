@@ -22,6 +22,7 @@ use std::rc::Rc;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
+use crate::settings_store::{SettingsEvent, SettingsStore};
 use futures::StreamExt;
 use futures::channel::oneshot;
 use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Subscription, Task};
@@ -31,13 +32,16 @@ use treeterm_core::agent_launch::{FirstPrompt, Tools};
 use treeterm_core::attention::workspace_attention;
 use treeterm_core::connection::WatchFailure;
 use treeterm_core::daemon::{ApiError, DaemonConnection};
-use crate::settings_store::{SettingsEvent, SettingsStore};
 use treeterm_core::tree::{self, TreeNode, TreeRow};
 use treeterm_core::wire::stable_json::{self, sha256_hex};
-use treeterm_core::wire::workspace_file::{WorkspaceFile, WorkspaceStatus, WorktreeSettings, parse_workspace_file, stored_json};
+use treeterm_core::wire::workspace_file::{
+    WorkspaceFile, WorkspaceStatus, WorktreeSettings, parse_workspace_file, stored_json,
+};
 use treeterm_core::workspace_io::{BodyWrite, Expected};
 use treeterm_proto::treeterm::file_watch_event::State as FileState;
-use treeterm_proto::treeterm::{FileWatchEvent, Session, SessionLock, SessionWatchEvent, WorkspaceRef};
+use treeterm_proto::treeterm::{
+    FileWatchEvent, Session, SessionLock, SessionWatchEvent, WorkspaceRef,
+};
 
 use crate::apps::AppRegistry;
 use crate::tree_view_state::ChildEdge;
@@ -75,17 +79,29 @@ pub enum ConnectionStatus {
 
 pub enum WorkspaceEntry {
     /// A placeholder until the body arrives (or while a new workspace is being set up).
-    Loading { name: String, message: String, output: Vec<String> },
-    Error { name: String, error: String },
+    Loading {
+        name: String,
+        message: String,
+        output: Vec<String>,
+    },
+    Error {
+        name: String,
+        error: String,
+    },
     Loaded(Entity<WorkspaceStore>),
     /// Loaded, but an operation on it failed; the error is shown until dismissed.
-    OperationError { store: Entity<WorkspaceStore>, error: String },
+    OperationError {
+        store: Entity<WorkspaceStore>,
+        error: String,
+    },
 }
 
 impl WorkspaceEntry {
     pub fn store(&self) -> Option<&Entity<WorkspaceStore>> {
         match self {
-            WorkspaceEntry::Loaded(store) | WorkspaceEntry::OperationError { store, .. } => Some(store),
+            WorkspaceEntry::Loaded(store) | WorkspaceEntry::OperationError { store, .. } => {
+                Some(store)
+            }
             WorkspaceEntry::Loading { .. } | WorkspaceEntry::Error { .. } => None,
         }
     }
@@ -118,7 +134,13 @@ pub enum ChildSource {
 impl ChildSource {
     /// The worktree (and workspace) name: the last path segment of the branch.
     pub fn worktree_name(&self) -> String {
-        let last = |branch: &str| branch.rsplit('/').find(|s| !s.is_empty()).unwrap_or(branch).to_owned();
+        let last = |branch: &str| {
+            branch
+                .rsplit('/')
+                .find(|s| !s.is_empty())
+                .unwrap_or(branch)
+                .to_owned()
+        };
         match self {
             ChildSource::NewBranch { name } => name.clone(),
             ChildSource::ExistingBranch { branch } => last(branch),
@@ -157,7 +179,10 @@ impl ChildSource {
                 }
             }
         }
-        for (key, value) in [("description", &options.description), ("displayName", &options.display_name)] {
+        for (key, value) in [
+            ("description", &options.description),
+            ("displayName", &options.display_name),
+        ] {
             if let Some(value) = value.as_ref().filter(|value| !value.is_empty()) {
                 metadata.insert(key.to_owned(), value.clone());
             }
@@ -196,7 +221,10 @@ pub enum FirstTab {
     #[default]
     Default,
     /// An AI harness's, whose agent begins with a prompt.
-    Harness { application_id: String, prompt: FirstPrompt },
+    Harness {
+        application_id: String,
+        prompt: FirstPrompt,
+    },
 }
 
 /// Whether a new child workspace is shown.
@@ -258,7 +286,9 @@ impl GitCleanup {
         let branch = match mode {
             RemoveMode::KeepWorktreeAndBranch => return GitCleanup::Nothing,
             RemoveMode::KeepBranch => BranchDisposal::Keep,
-            RemoveMode::DeleteWorktreeAndBranch if file.is_detached == Some(true) => BranchDisposal::Keep,
+            RemoveMode::DeleteWorktreeAndBranch if file.is_detached == Some(true) => {
+                BranchDisposal::Keep
+            }
             RemoveMode::DeleteWorktreeAndBranch => BranchDisposal::Delete,
         };
         GitCleanup::RemoveWorktree {
@@ -327,9 +357,13 @@ struct WorkspaceSync {
 enum WatchState {
     #[default]
     Closed,
-    Open { _stream: Task<()> },
+    Open {
+        _stream: Task<()>,
+    },
     /// Waiting to reopen after the stream failed.
-    Retrying { _timer: Task<()> },
+    Retrying {
+        _timer: Task<()>,
+    },
 }
 
 #[derive(Default)]
@@ -357,12 +391,18 @@ struct QueuedSync {
 
 /// An op taken off the queue, with its RPC in flight.
 enum RunningOp {
-    Sync(QueuedSync, Option<(RefSync, treeterm_core::rt::Fut<Result<Session, ApiError>>)>),
+    Sync(
+        QueuedSync,
+        Option<(RefSync, treeterm_core::rt::Fut<Result<Session, ApiError>>)>,
+    ),
     Lock(
         oneshot::Sender<Result<(), String>>,
         treeterm_core::rt::Fut<Result<treeterm_core::daemon::SessionLockResult, ApiError>>,
     ),
-    Unlock(oneshot::Sender<()>, treeterm_core::rt::Fut<Result<Session, ApiError>>),
+    Unlock(
+        oneshot::Sender<()>,
+        treeterm_core::rt::Fut<Result<Session, ApiError>>,
+    ),
 }
 
 /// How long a lock taken for a multi-step operation lives if it is never released.
@@ -401,12 +441,20 @@ fn now_millis() -> i64 {
 
 /// `ws-<millis>-<7 random chars>`, as Electron mints them.
 fn new_workspace_id() -> String {
-    let suffix: String = uuid::Uuid::new_v4().simple().to_string().chars().take(7).collect();
+    let suffix: String = uuid::Uuid::new_v4()
+        .simple()
+        .to_string()
+        .chars()
+        .take(7)
+        .collect();
     format!("ws-{}-{suffix}", now_millis())
 }
 
 fn name_from_path(path: &str) -> String {
-    path.rsplit('/').find(|part| !part.is_empty()).unwrap_or(path).to_owned()
+    path.rsplit('/')
+        .find(|part| !part.is_empty())
+        .unwrap_or(path)
+        .to_owned()
 }
 
 pub struct SessionStore {
@@ -481,7 +529,9 @@ impl SessionStore {
             Ok(client) => client,
             Err(error) => {
                 tracing::error!(%error, "no GitHub client: PR status is off");
-                Arc::new(treeterm_core::github::UnavailableGitHub::new(error.to_string()))
+                Arc::new(treeterm_core::github::UnavailableGitHub::new(
+                    error.to_string(),
+                ))
             }
         };
         let mut events = conn.watch_session(&client_id);
@@ -503,9 +553,13 @@ impl SessionStore {
         });
         let calls = crate::mcp::serve(conn.clone(), cx);
         let registry = Rc::new(AppRegistry::from_settings(settings.read(cx).settings()));
-        let settings_events = cx.subscribe(&settings, |session, _, event: &SettingsEvent, cx| match event {
-            SettingsEvent::Changed => session.on_settings_changed(cx),
-        });
+        let settings_events =
+            cx.subscribe(
+                &settings,
+                |session, _, event: &SettingsEvent, cx| match event {
+                    SettingsEvent::Changed => session.on_settings_changed(cx),
+                },
+            );
         Self {
             conn,
             llm,
@@ -604,7 +658,9 @@ impl SessionStore {
 
     /// The screen of the agent that `command` starts has rules.
     pub fn knows_screen_of(&self, command: &str) -> bool {
-        self.llm.as_ref().is_some_and(|llm| llm.rules().for_command(command).is_some())
+        self.llm
+            .as_ref()
+            .is_some_and(|llm| llm.rules().for_command(command).is_some())
     }
 
     pub fn version(&self) -> u64 {
@@ -637,7 +693,9 @@ impl SessionStore {
     /// loaded or showing an operation's failure over its tabs. One loading or failed to load
     /// has none mounted.
     pub fn mounted_workspace(&self) -> Option<&Entity<WorkspaceStore>> {
-        self.active.as_deref().and_then(|id| self.workspace_store(id))
+        self.active
+            .as_deref()
+            .and_then(|id| self.workspace_store(id))
     }
 
     pub fn workspace_store(&self, id: &str) -> Option<&Entity<WorkspaceStore>> {
@@ -654,7 +712,12 @@ impl SessionStore {
             .filter_map(WorkspaceEntry::store)
             .map(|store| store.read(cx).file())
             .filter(|file| file.is_worktree && file.status == WorkspaceStatus::Active)
-            .map(|file| (file.name.clone(), file.git_branch.clone().filter(|branch| !branch.is_empty())))
+            .map(|file| {
+                (
+                    file.name.clone(),
+                    file.git_branch.clone().filter(|branch| !branch.is_empty()),
+                )
+            })
             .collect()
     }
 
@@ -685,9 +748,10 @@ impl SessionStore {
             .iter()
             .filter_map(|(id, entry)| {
                 let parent = entry.store()?.read(cx).file().parent_id.clone()?;
-                self.entries
-                    .contains_key(&parent)
-                    .then(|| ChildEdge { child: id.clone(), parent })
+                self.entries.contains_key(&parent).then(|| ChildEdge {
+                    child: id.clone(),
+                    parent,
+                })
             })
             .collect()
     }
@@ -714,23 +778,41 @@ impl SessionStore {
         cx.notify();
     }
 
-    fn on_session_event(&mut self, event: Result<SessionWatchEvent, ApiError>, cx: &mut Context<Self>) {
+    fn on_session_event(
+        &mut self,
+        event: Result<SessionWatchEvent, ApiError>,
+        cx: &mut Context<Self>,
+    ) {
         match event.map(|e| e.session) {
             Ok(Some(session)) => self.handle_external_update(session, cx),
             Ok(None) => {
                 let reason = "SessionWatch event without a session";
-                self.fail(reason.to_owned(), WatchFailure::Other(reason.to_owned()), cx);
+                self.fail(
+                    reason.to_owned(),
+                    WatchFailure::Other(reason.to_owned()),
+                    cx,
+                );
             }
-            Err(error) => self.fail(format!("session watch failed: {error}"), WatchFailure::from_api_error(&error), cx),
+            Err(error) => self.fail(
+                format!("session watch failed: {error}"),
+                WatchFailure::from_api_error(&error),
+                cx,
+            ),
         }
     }
 
     /// `handleExternalUpdate`. The first snapshot restores the session; each later one is
     /// logged at debug only, as the daemon sends one every 15 s.
     fn handle_external_update(&mut self, session: Session, cx: &mut Context<Self>) {
-        let (id, version, refs) = (session.id.as_str(), session.version, session.workspace_refs.len());
+        let (id, version, refs) = (
+            session.id.as_str(),
+            session.version,
+            session.workspace_refs.len(),
+        );
         match (&self.state, refs) {
-            (SessionState::Live, _) => tracing::debug!(session = %id, version, "session sync received with {refs} refs"),
+            (SessionState::Live, _) => {
+                tracing::debug!(session = %id, version, "session sync received with {refs} refs")
+            }
             (SessionState::Waiting | SessionState::Failed(_), 0) => {
                 tracing::info!(session = %id, version, "no workspaces to restore");
             }
@@ -759,7 +841,10 @@ impl SessionStore {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis() as i64)
             .unwrap_or(i64::MAX);
-        let unlocked = self.lock.as_ref().is_none_or(|lock| lock.expires_at <= now_ms);
+        let unlocked = self
+            .lock
+            .as_ref()
+            .is_none_or(|lock| lock.expires_at <= now_ms);
         if self.ref_sync_retry_on_next_event && unlocked {
             self.ref_sync_retry_on_next_event = false;
             self.enqueue_sync("retry after lock released", None, cx);
@@ -822,19 +907,25 @@ impl SessionStore {
             .known_refs
             .keys()
             .filter(|id| !incoming.contains(id.as_str()))
-            .filter(|id| self.entries.get(*id).is_some_and(|entry| entry.store().is_none()))
+            .filter(|id| {
+                self.entries
+                    .get(*id)
+                    .is_some_and(|entry| entry.store().is_none())
+            })
             .cloned()
             .collect();
         for id in dropped_placeholders {
             self.syncs.remove(&id);
             // An earlier generation may have loaded it.
-            self.traffic.update(cx, |traffic, _| traffic.remove_workspace(&id));
+            self.traffic
+                .update(cx, |traffic, _| traffic.remove_workspace(&id));
             self.entries.shift_remove(&id);
             self.git_controllers.remove(&id);
             self.forget_active(&id);
             cx.emit(SessionEvent::WorkspaceRemoved(id));
         }
-        self.known_refs.retain(|id, _| incoming.contains(id.as_str()));
+        self.known_refs
+            .retain(|id, _| incoming.contains(id.as_str()));
         for r in refs {
             self.known_refs.insert(r.id.clone(), r.path.clone());
             self.unpublished.remove(&r.id); // the daemon knows it now
@@ -854,7 +945,9 @@ impl SessionStore {
             .entries
             .iter()
             .filter(|(id, entry)| {
-                !incoming.contains(id.as_str()) && !self.unpublished.contains(*id) && entry.store().is_some()
+                !incoming.contains(id.as_str())
+                    && !self.unpublished.contains(*id)
+                    && entry.store().is_some()
             })
             .map(|(id, _)| id.clone())
             .collect();
@@ -876,7 +969,8 @@ impl SessionStore {
         if let Some(controller) = self.git_controllers.remove(id) {
             controller.update(cx, |controller, _| controller.dispose());
         }
-        self.traffic.update(cx, |traffic, _| traffic.remove_workspace(id));
+        self.traffic
+            .update(cx, |traffic, _| traffic.remove_workspace(id));
         self.forget_active(id);
         self.refresh_inherited(cx);
         cx.emit(SessionEvent::WorkspaceRemoved(id.to_owned()));
@@ -900,7 +994,10 @@ impl SessionStore {
     /// Open the content watch for a workspace's body (idempotent). The first event is
     /// the current state.
     fn ensure_watch(&mut self, id: &str, cx: &mut Context<Self>) {
-        if self.disposed || self.data_dir.is_empty() || self.connection != ConnectionStatus::Connected {
+        if self.disposed
+            || self.data_dir.is_empty()
+            || self.connection != ConnectionStatus::Connected
+        {
             return;
         }
         if !matches!(self.sync_state(id).watch, WatchState::Closed) {
@@ -910,7 +1007,10 @@ impl SessionStore {
         let owned = id.to_owned();
         let task = cx.spawn(async move |this, cx| {
             while let Some(event) = events.next().await {
-                if this.update(cx, |store, cx| store.on_file_event(&owned, event, cx)).is_err() {
+                if this
+                    .update(cx, |store, cx| store.on_file_event(&owned, event, cx))
+                    .is_err()
+                {
                     return;
                 }
             }
@@ -923,7 +1023,12 @@ impl SessionStore {
         self.sync_state(id).watch = WatchState::Open { _stream: task };
     }
 
-    fn on_file_event(&mut self, id: &str, event: Result<FileWatchEvent, ApiError>, cx: &mut Context<Self>) {
+    fn on_file_event(
+        &mut self,
+        id: &str,
+        event: Result<FileWatchEvent, ApiError>,
+        cx: &mut Context<Self>,
+    ) {
         if self.disposed || !self.syncs.contains_key(id) {
             return;
         }
@@ -936,7 +1041,11 @@ impl SessionStore {
                 let body = match parse_watched_workspace(&file.content) {
                     Ok(body) => body,
                     Err(error) => {
-                        return self.set_workspace_file_error(id, format!("Invalid workspace file: {error}"), cx);
+                        return self.set_workspace_file_error(
+                            id,
+                            format!("Invalid workspace file: {error}"),
+                            cx,
+                        );
                     }
                 };
                 let sync = self.sync_state(id);
@@ -974,14 +1083,21 @@ impl SessionStore {
 
     /// `reopenWatchAfterError`: reopen with backoff, then give up loudly.
     fn on_watch_failed(&mut self, id: &str, message: String, cx: &mut Context<Self>) {
-        if self.disposed || self.connection != ConnectionStatus::Connected || !self.syncs.contains_key(id) {
+        if self.disposed
+            || self.connection != ConnectionStatus::Connected
+            || !self.syncs.contains_key(id)
+        {
             return;
         }
         let sync = self.sync_state(id);
         sync.watch = WatchState::Closed;
         sync.watch_retries += 1;
         if sync.watch_retries > MAX_WATCH_RETRIES {
-            return self.set_workspace_file_error(id, format!("Workspace file watch failed: {message}"), cx);
+            return self.set_workspace_file_error(
+                id,
+                format!("Workspace file watch failed: {message}"),
+                cx,
+            );
         }
         let delay = WATCH_RETRY_BASE * 2u32.pow(sync.watch_retries - 1);
         let owned = id.to_owned();
@@ -1009,11 +1125,14 @@ impl SessionStore {
         let Some(entry) = self.entries.get_mut(id) else {
             return;
         };
-        *entry = match std::mem::replace(entry, WorkspaceEntry::Loading {
-            name: String::new(),
-            message: String::new(),
-            output: Vec::new(),
-        }) {
+        *entry = match std::mem::replace(
+            entry,
+            WorkspaceEntry::Loading {
+                name: String::new(),
+                message: String::new(),
+                output: Vec::new(),
+            },
+        ) {
             WorkspaceEntry::Loaded(store) | WorkspaceEntry::OperationError { store, .. } => {
                 WorkspaceEntry::OperationError { store, error }
             }
@@ -1034,7 +1153,13 @@ impl SessionStore {
     }
 
     /// Apply body `sha` from another writer, building the workspace on first sight.
-    fn apply_workspace_file(&mut self, id: &str, file: WorkspaceFile, sha: &str, cx: &mut Context<Self>) {
+    fn apply_workspace_file(
+        &mut self,
+        id: &str,
+        file: WorkspaceFile,
+        sha: &str,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(store) = self.entries.get(id).and_then(WorkspaceEntry::store) {
             store.update(cx, |store, cx| store.apply_external(file, sha, cx));
             return;
@@ -1057,7 +1182,8 @@ impl SessionStore {
             self.active = Some(id.to_owned());
         }
         let store = self.new_workspace_store(workspace, cx);
-        self.entries.insert(id.to_owned(), WorkspaceEntry::Loaded(store));
+        self.entries
+            .insert(id.to_owned(), WorkspaceEntry::Loaded(store));
         self.refresh_inherited(cx);
         cx.notify();
     }
@@ -1076,7 +1202,11 @@ impl SessionStore {
             Err(poisoned) => *poisoned.into_inner() = settings.github.clone(),
         }
         self.registry = Rc::new(AppRegistry::from_settings(&settings));
-        let stores: Vec<Entity<WorkspaceStore>> = self.entries.values().filter_map(|e| e.store().cloned()).collect();
+        let stores: Vec<Entity<WorkspaceStore>> = self
+            .entries
+            .values()
+            .filter_map(|e| e.store().cloned())
+            .collect();
         for store in stores {
             let (registry, settings) = (self.registry.clone(), settings.clone());
             store.update(cx, |w, cx| w.apply_settings(registry, settings, cx));
@@ -1084,35 +1214,57 @@ impl SessionStore {
         cx.notify();
     }
 
-    fn new_workspace_store(&mut self, workspace: Workspace, cx: &mut Context<Self>) -> Entity<WorkspaceStore> {
+    fn new_workspace_store(
+        &mut self,
+        workspace: Workspace,
+        cx: &mut Context<Self>,
+    ) -> Entity<WorkspaceStore> {
         let id = workspace.id.clone();
         let conn = self.conn.clone();
         let registry = self.registry.clone();
         let settings = self.settings.read(cx).settings().clone();
         let llm = self.llm.clone();
         let (remote, tools) = (self.remote.clone(), self.tools.clone());
-        let traffic = self.traffic.update(cx, |traffic, cx| traffic.workspace(&id, cx));
+        let traffic = self
+            .traffic
+            .update(cx, |traffic, cx| traffic.workspace(&id, cx));
         let connection = self.connection;
         let images = crate::terminal::ImagePaste::beside_workspaces(&self.data_dir);
         let store = cx.new(|cx| {
-            WorkspaceStore::new(workspace, conn, registry, settings, llm, remote, tools, traffic, connection, images, cx)
+            WorkspaceStore::new(
+                workspace, conn, registry, settings, llm, remote, tools, traffic, connection,
+                images, cx,
+            )
         });
         let owned = id.clone();
-        let subscription = cx.subscribe(&store, move |session, store, event: &WorkspaceEvent, cx| match event {
-            WorkspaceEvent::Changed => session.enqueue_content_sync(&owned, cx),
-            WorkspaceEvent::AttentionRecorded => cx.emit(SessionEvent::AttentionRecorded(owned.clone())),
-            WorkspaceEvent::LabelsChanged => session.save_registry_entry(&owned, cx),
-            WorkspaceEvent::GitRefreshRequested => session.refresh_git_status(&owned, cx),
-            WorkspaceEvent::MergeRequested { squash, after } => session.merge_workspace(&owned, *squash, *after, cx),
-            WorkspaceEvent::CloseAndCleanRequested { tab } => {
-                if let Err(error) = session.close_and_clean_workspace(&owned, cx) {
-                    store.update(cx, |w, cx| w.close_failed(tab, &error, cx));
+        let subscription = cx.subscribe(
+            &store,
+            move |session, store, event: &WorkspaceEvent, cx| match event {
+                WorkspaceEvent::Changed => session.enqueue_content_sync(&owned, cx),
+                WorkspaceEvent::AttentionRecorded => {
+                    cx.emit(SessionEvent::AttentionRecorded(owned.clone()))
                 }
-            }
-        });
+                WorkspaceEvent::LabelsChanged => session.save_registry_entry(&owned, cx),
+                WorkspaceEvent::GitRefreshRequested => session.refresh_git_status(&owned, cx),
+                WorkspaceEvent::MergeRequested { squash, after } => {
+                    session.merge_workspace(&owned, *squash, *after, cx)
+                }
+                WorkspaceEvent::CloseAndCleanRequested { tab } => {
+                    if let Err(error) = session.close_and_clean_workspace(&owned, cx) {
+                        store.update(cx, |w, cx| w.close_failed(tab, &error, cx));
+                    }
+                }
+            },
+        );
         let viewed = self.viewed_workspace() == Some(id.as_str());
-        let (git, session, owned, github) = (self.conn.git(), cx.weak_entity(), id.clone(), self.github.clone());
-        let controller = cx.new(|_| crate::git_controller::GitController::new(owned, session, git, github));
+        let (git, session, owned, github) = (
+            self.conn.git(),
+            cx.weak_entity(),
+            id.clone(),
+            self.github.clone(),
+        );
+        let controller =
+            cx.new(|_| crate::git_controller::GitController::new(owned, session, git, github));
         cx.observe(&controller, |_, _, cx| cx.notify()).detach();
         self.git_controllers.insert(id.clone(), controller);
         // `onLoaded`: every workspace's status (and the tree's PR badge and behind count) is
@@ -1147,7 +1299,9 @@ impl SessionStore {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis() as i64)
             .unwrap_or_default();
-        self.lock.as_ref().is_some_and(|lock| lock.expires_at > now_ms)
+        self.lock
+            .as_ref()
+            .is_some_and(|lock| lock.expires_at > now_ms)
     }
 
     /// Break the session lock (`forceUnlock`), e.g. after a client died holding it.
@@ -1173,7 +1327,10 @@ impl SessionStore {
     }
 
     /// A workspace's git status.
-    pub fn git_controller(&self, id: &str) -> Option<&Entity<crate::git_controller::GitController>> {
+    pub fn git_controller(
+        &self,
+        id: &str,
+    ) -> Option<&Entity<crate::git_controller::GitController>> {
         self.git_controllers.get(id)
     }
 
@@ -1236,15 +1393,25 @@ impl SessionStore {
     /// branch (its Review base) and the favourite paths they list. Runs whenever a workspace
     /// changes, joins or leaves (Electron's `subscribeWorkspaceChanges`).
     fn refresh_inherited(&mut self, cx: &mut Context<Self>) {
-        let stores: Vec<Entity<WorkspaceStore>> = self.entries.values().filter_map(|e| e.store().cloned()).collect();
+        let stores: Vec<Entity<WorkspaceStore>> = self
+            .entries
+            .values()
+            .filter_map(|e| e.store().cloned())
+            .collect();
         let app: &App = cx;
         let lookup = |id: &str| self.workspace_store(id).map(|store| store.read(app).file());
         let inherited: Vec<(Entity<WorkspaceStore>, Option<String>, Vec<String>)> = stores
             .into_iter()
             .map(|store| {
                 let workspace = store.read(app).workspace();
-                let branch = workspace.file.parent_id.as_deref().and_then(lookup).and_then(|parent| parent.git_branch.clone());
-                let favourites = treeterm_core::files::inherited_favourite_paths(&workspace.id, lookup);
+                let branch = workspace
+                    .file
+                    .parent_id
+                    .as_deref()
+                    .and_then(lookup)
+                    .and_then(|parent| parent.git_branch.clone());
+                let favourites =
+                    treeterm_core::files::inherited_favourite_paths(&workspace.id, lookup);
                 (store, branch, favourites)
             })
             .collect();
@@ -1275,13 +1442,17 @@ impl SessionStore {
                 let owned = id.to_owned();
                 let task = cx.spawn(async move |this, cx| {
                     loop {
-                        let Ok(prepared) = this.update(cx, |store, cx| store.prepare_write(&owned, cx)) else {
+                        let Ok(prepared) =
+                            this.update(cx, |store, cx| store.prepare_write(&owned, cx))
+                        else {
                             return;
                         };
                         if let Some((json, sha, guard, write)) = prepared {
                             let result = write.await;
                             if this
-                                .update(cx, |store, cx| store.finish_write(&owned, json, sha, guard, result, cx))
+                                .update(cx, |store, cx| {
+                                    store.finish_write(&owned, json, sha, guard, result, cx)
+                                })
                                 .is_err()
                             {
                                 return;
@@ -1338,7 +1509,12 @@ impl SessionStore {
         &mut self,
         id: &str,
         cx: &mut Context<Self>,
-    ) -> Option<(String, String, String, treeterm_core::rt::Fut<Result<BodyWrite, ApiError>>)> {
+    ) -> Option<(
+        String,
+        String,
+        String,
+        treeterm_core::rt::Fut<Result<BodyWrite, ApiError>>,
+    )> {
         if self.disposed {
             return None;
         }
@@ -1377,9 +1553,12 @@ impl SessionStore {
         } else {
             Expected::Sha(guard.clone())
         };
-        let write = self
-            .conn
-            .write_body(&self.data_dir, &format!("{id}.json"), json.clone(), expected);
+        let write = self.conn.write_body(
+            &self.data_dir,
+            &format!("{id}.json"),
+            json.clone(),
+            expected,
+        );
         Some((json, sha, guard, write))
     }
 
@@ -1441,7 +1620,11 @@ impl SessionStore {
                 // reads healthy it is also a genuine failure.
                 sync.dirty = true;
                 if self.connection == ConnectionStatus::Connected {
-                    self.set_workspace_file_error(id, format!("Failed to save workspace: {error}"), cx);
+                    self.set_workspace_file_error(
+                        id,
+                        format!("Failed to save workspace: {error}"),
+                        cx,
+                    );
                 }
             }
         }
@@ -1471,30 +1654,44 @@ impl SessionStore {
     }
 
     /// Publish the membership; resolves once the sync carrying this request has run.
-    pub fn sync_refs(&mut self, reason: &'static str, cx: &mut Context<Self>) -> oneshot::Receiver<()> {
+    pub fn sync_refs(
+        &mut self,
+        reason: &'static str,
+        cx: &mut Context<Self>,
+    ) -> oneshot::Receiver<()> {
         let (tx, rx) = oneshot::channel();
         self.enqueue_sync(reason, Some(tx), cx);
         rx
     }
 
     /// Queue a membership sync. Requests made before the queued sync starts share it.
-    fn enqueue_sync(&mut self, reason: &'static str, done: Option<oneshot::Sender<()>>, cx: &mut Context<Self>) {
+    fn enqueue_sync(
+        &mut self,
+        reason: &'static str,
+        done: Option<oneshot::Sender<()>>,
+        cx: &mut Context<Self>,
+    ) {
         match self.ops.back_mut() {
             Some(QueuedOp::Sync(pending)) => {
                 pending.reasons.push(reason);
                 pending.done.extend(done);
             }
-            Some(QueuedOp::Lock(_) | QueuedOp::Unlock(_)) | None => self.ops.push_back(QueuedOp::Sync(QueuedSync {
-                reasons: vec![reason],
-                done: done.into_iter().collect(),
-            })),
+            Some(QueuedOp::Lock(_) | QueuedOp::Unlock(_)) | None => {
+                self.ops.push_back(QueuedOp::Sync(QueuedSync {
+                    reasons: vec![reason],
+                    done: done.into_iter().collect(),
+                }))
+            }
         }
         self.ensure_op_runner(cx);
     }
 
     /// Take the session lock for a multi-step operation (`acquireLock`). Resolves with an
     /// error message when another window holds it.
-    pub fn acquire_lock(&mut self, cx: &mut Context<Self>) -> oneshot::Receiver<Result<(), String>> {
+    pub fn acquire_lock(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> oneshot::Receiver<Result<(), String>> {
         let (tx, rx) = oneshot::channel();
         self.ops.push_back(QueuedOp::Lock(tx));
         self.ensure_op_runner(cx);
@@ -1522,7 +1719,8 @@ impl SessionStore {
                         let ok = match call {
                             Some((sync, call)) => {
                                 let result = call.await;
-                                this.update(cx, |store, cx| store.finish_sync(sync, result, cx)).is_ok()
+                                this.update(cx, |store, cx| store.finish_sync(sync, result, cx))
+                                    .is_ok()
                             }
                             None => true,
                         };
@@ -1535,12 +1733,17 @@ impl SessionStore {
                         let result = call.await;
                         let outcome = this.update(cx, |store, cx| store.finish_lock(result, cx));
                         let ok = outcome.is_ok();
-                        done.send(outcome.unwrap_or_else(|_| Err("session store dropped".to_owned()))).ok();
+                        done.send(
+                            outcome.unwrap_or_else(|_| Err("session store dropped".to_owned())),
+                        )
+                        .ok();
                         ok
                     }
                     RunningOp::Unlock(done, call) => {
                         let result = call.await;
-                        let ok = this.update(cx, |store, cx| store.finish_unlock(result, cx)).is_ok();
+                        let ok = this
+                            .update(cx, |store, cx| store.finish_unlock(result, cx))
+                            .is_ok();
                         done.send(()).ok();
                         ok
                     }
@@ -1569,7 +1772,10 @@ impl SessionStore {
 
     fn finish_lock(
         &mut self,
-        result: Result<Result<treeterm_core::daemon::SessionLockResult, ApiError>, treeterm_core::rt::TaskLost>,
+        result: Result<
+            Result<treeterm_core::daemon::SessionLockResult, ApiError>,
+            treeterm_core::rt::TaskLost,
+        >,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         use treeterm_core::daemon::SessionLockResult;
@@ -1591,7 +1797,11 @@ impl SessionStore {
         outcome
     }
 
-    fn finish_unlock(&mut self, result: Result<Result<Session, ApiError>, treeterm_core::rt::TaskLost>, cx: &mut Context<Self>) {
+    fn finish_unlock(
+        &mut self,
+        result: Result<Result<Session, ApiError>, treeterm_core::rt::TaskLost>,
+        cx: &mut Context<Self>,
+    ) {
         match result {
             // The version comes from the daemon's answer, never an optimistic increment.
             Ok(Ok(session)) => {
@@ -1623,7 +1833,9 @@ impl SessionStore {
         // if the call fails outright.
         let previous = std::mem::replace(&mut self.last_synced_refs, json.clone());
         let expected = self.version;
-        let call = self.conn.update_session(refs, Some(expected), &self.client_id);
+        let call = self
+            .conn
+            .update_session(refs, Some(expected), &self.client_id);
         Some((
             RefSync {
                 previous,
@@ -1636,7 +1848,11 @@ impl SessionStore {
 
     fn finish_sync(
         &mut self,
-        RefSync { previous, sent, expected }: RefSync,
+        RefSync {
+            previous,
+            sent,
+            expected,
+        }: RefSync,
         result: Result<Result<Session, ApiError>, treeterm_core::rt::TaskLost>,
         cx: &mut Context<Self>,
     ) {
@@ -1676,7 +1892,11 @@ impl SessionStore {
         } else if version_ok {
             "refs changed under us (content mismatch)".to_owned()
         } else {
-            format!("version mismatch, expected {} got {}", expected + 1, session.version)
+            format!(
+                "version mismatch, expected {} got {}",
+                expected + 1,
+                session.version
+            )
         };
         tracing::warn!(%reason, "ref update rejected; reconciling");
         self.last_synced_refs = returned;
@@ -1684,8 +1904,14 @@ impl SessionStore {
         self.schedule_ref_sync_retry(&reason, locked_by_other, cx);
     }
 
-    fn schedule_ref_sync_retry(&mut self, reason: &str, locked_by_other: bool, cx: &mut Context<Self>) {
-        if self.unpublished.is_empty() && refs_json(&self.current_refs(cx)) == self.last_synced_refs {
+    fn schedule_ref_sync_retry(
+        &mut self,
+        reason: &str,
+        locked_by_other: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.unpublished.is_empty() && refs_json(&self.current_refs(cx)) == self.last_synced_refs
+        {
             return;
         }
         self.ref_sync_attempts += 1;
@@ -1716,7 +1942,12 @@ impl SessionStore {
     /// `settings` are the workspace's own (the Open Workspace dialog's "Default
     /// Application"): its first tab is that application when it is registered, else the
     /// global default; they are saved either way, so its children inherit them.
-    pub fn open_workspace(&mut self, path: String, settings: WorktreeSettings, cx: &mut Context<Self>) -> String {
+    pub fn open_workspace(
+        &mut self,
+        path: String,
+        settings: WorktreeSettings,
+        cx: &mut Context<Self>,
+    ) -> String {
         let id = new_workspace_id();
         let name = name_from_path(&path);
         self.entries.insert(
@@ -1733,7 +1964,9 @@ impl SessionStore {
         let owned = id.clone();
         cx.spawn(async move |this, cx| {
             let info = git.get_info(&path).await;
-            match this.update(cx, |session, cx| session.finish_open_workspace(owned, name, path, info, settings, cx)) {
+            match this.update(cx, |session, cx| {
+                session.finish_open_workspace(owned, name, path, info, settings, cx)
+            }) {
                 Ok(()) | Err(_) => {} // Err: store dropped
             }
         })
@@ -1756,11 +1989,20 @@ impl SessionStore {
         if !matches!(self.entries.get(&id), Some(WorkspaceEntry::Loading { .. })) {
             return;
         }
-        let global_default = self.settings.read(cx).settings().global_default_application_id.clone();
+        let global_default = self
+            .settings
+            .read(cx)
+            .settings()
+            .global_default_application_id
+            .clone();
         let mut app_states = IndexMap::new();
         let mut active_tab_id = None;
-        let own_default = Some(settings.default_application_id.as_str()).filter(|id| !id.is_empty());
-        if let Some(app) = self.registry.default_for_workspace(own_default, &global_default) {
+        let own_default =
+            Some(settings.default_application_id.as_str()).filter(|id| !id.is_empty());
+        if let Some(app) = self
+            .registry
+            .default_for_workspace(own_default, &global_default)
+        {
             let tab_id = crate::workspace_store::new_tab_id();
             app_states.insert(
                 tab_id.clone(),
@@ -1801,13 +2043,21 @@ impl SessionStore {
 
     /// Drag and drop in the tree (`moveWorkspace`): reorder among siblings, or reparent
     /// (`Onto`). Moves that would put a workspace under itself are ignored.
-    pub fn move_workspace(&mut self, drag: &str, target: &str, position: tree::DropPosition, cx: &mut Context<Self>) {
+    pub fn move_workspace(
+        &mut self,
+        drag: &str,
+        target: &str,
+        position: tree::DropPosition,
+        cx: &mut Context<Self>,
+    ) {
         let Some(plan) = tree::plan_move(&self.placements(cx), drag, target, position) else {
             return;
         };
         for placement in plan {
             if let Some(store) = self.workspace_store(&placement.id).cloned() {
-                store.update(cx, |w, cx| w.set_placement(placement.parent_id, placement.sort_order, cx));
+                store.update(cx, |w, cx| {
+                    w.set_placement(placement.parent_id, placement.sort_order, cx)
+                });
             }
         }
         self.refresh_inherited(cx);
@@ -1818,13 +2068,24 @@ impl SessionStore {
     /// would land (`handleDragOver`): both are loaded, they differ, and `Onto` is not offered
     /// over `drag` or below it. Before or after one of its own descendants is offered;
     /// [`Self::move_workspace`] ignores that drop.
-    pub fn can_drop(&self, drag: &str, target: &str, position: tree::DropPosition, cx: &App) -> bool {
-        if drag == target || self.workspace_store(drag).is_none() || self.workspace_store(target).is_none() {
+    pub fn can_drop(
+        &self,
+        drag: &str,
+        target: &str,
+        position: tree::DropPosition,
+        cx: &App,
+    ) -> bool {
+        if drag == target
+            || self.workspace_store(drag).is_none()
+            || self.workspace_store(target).is_none()
+        {
             return false;
         }
         match position {
             tree::DropPosition::Before | tree::DropPosition::After => true,
-            tree::DropPosition::Onto => !tree::is_descendant_or_self(&self.placements(cx), drag, target),
+            tree::DropPosition::Onto => {
+                !tree::is_descendant_or_self(&self.placements(cx), drag, target)
+            }
         }
     }
 
@@ -1874,13 +2135,18 @@ impl SessionStore {
     /// Add a workspace built here (`createWorkspaceFile` + ref sync): write its first body
     /// (must-not-exist CAS), open its watch, then publish it.
     /// Returns a receiver that resolves once the membership including it is published.
-    pub fn add_workspace(&mut self, workspace: Workspace, cx: &mut Context<Self>) -> oneshot::Receiver<()> {
+    pub fn add_workspace(
+        &mut self,
+        workspace: Workspace,
+        cx: &mut Context<Self>,
+    ) -> oneshot::Receiver<()> {
         let (published_tx, published_rx) = oneshot::channel();
         let id = workspace.id.clone();
         self.unpublished.insert(id.clone());
         self.ref_sync_attempts = 0;
         let store = self.new_workspace_store(workspace, cx);
-        self.entries.insert(id.clone(), WorkspaceEntry::Loaded(store.clone()));
+        self.entries
+            .insert(id.clone(), WorkspaceEntry::Loaded(store.clone()));
         self.refresh_inherited(cx);
         self.sync_state(&id);
         self.enqueue_content_sync(&id, cx);
@@ -1923,7 +2189,11 @@ impl SessionStore {
         self.create_child(
             parent_id,
             ChildSource::NewBranch { name },
-            ChildOptions { detached, description, ..ChildOptions::default() },
+            ChildOptions {
+                detached,
+                description,
+                ..ChildOptions::default()
+            },
             cx,
         )
     }
@@ -1945,7 +2215,9 @@ impl SessionStore {
             let ws = parent.read(cx).workspace();
             match (ws.file.is_git_repo, ws.file.git_root_path.clone()) {
                 (true, Some(root)) => (ws.path.clone(), root),
-                (true, None) | (false, _) => return Err("Parent workspace is not a git repository".to_owned()),
+                (true, None) | (false, _) => {
+                    return Err("Parent workspace is not a git repository".to_owned());
+                }
             }
         };
         let name = source.worktree_name();
@@ -1967,7 +2239,9 @@ impl SessionStore {
         let git = self.conn.git();
         let child_id = id.clone();
         cx.spawn(async move |this, cx| {
-            let locked = lock.await.unwrap_or_else(|_| Err("session store dropped".to_owned()));
+            let locked = lock
+                .await
+                .unwrap_or_else(|_| Err("session store dropped".to_owned()));
             if let Err(error) = locked {
                 match this.update(cx, |s, cx| s.fail_child(&child_id, &name, error, cx)) {
                     Ok(()) | Err(_) => {}
@@ -1978,8 +2252,12 @@ impl SessionStore {
             match &source {
                 ChildSource::NewBranch { .. } => {
                     // The parent may have switched branches since it was last read.
-                    if let treeterm_core::git::GitInfo::Repo { branch, .. } = git.get_info(&parent_path).await {
-                        match this.update(cx, |_, cx| parent.update(cx, |p, cx| p.set_git_branch(&branch, cx))) {
+                    if let treeterm_core::git::GitInfo::Repo { branch, .. } =
+                        git.get_info(&parent_path).await
+                    {
+                        match this.update(cx, |_, cx| {
+                            parent.update(cx, |p, cx| p.set_git_branch(&branch, cx))
+                        }) {
                             Ok(()) | Err(_) => {}
                         }
                     }
@@ -2002,7 +2280,10 @@ impl SessionStore {
                 this.update(cx, |_, cx| {
                     cx.spawn(async move |this, cx| {
                         while let Some(line) = lines_rx.next().await {
-                            if this.update(cx, |s, cx| s.append_output(&child_id, line, cx)).is_err() {
+                            if this
+                                .update(cx, |s, cx| s.append_output(&child_id, line, cx))
+                                .is_err()
+                            {
                                 return;
                             }
                         }
@@ -2012,23 +2293,40 @@ impl SessionStore {
             let progress = treeterm_core::git::Progress::Report(&report);
             let created = match &source {
                 ChildSource::NewBranch { name } => {
-                    let base = match this.update(cx, |_, cx| parent.read(cx).file().git_branch.clone()) {
-                        Ok(Some(branch)) => treeterm_core::git::WorktreeBase::Ref(branch),
-                        Ok(None) | Err(_) => treeterm_core::git::WorktreeBase::Head,
-                    };
+                    let base =
+                        match this.update(cx, |_, cx| parent.read(cx).file().git_branch.clone()) {
+                            Ok(Some(branch)) => treeterm_core::git::WorktreeBase::Ref(branch),
+                            Ok(None) | Err(_) => treeterm_core::git::WorktreeBase::Head,
+                        };
                     git.create_worktree(&root_path, name, base, progress).await
                 }
                 ChildSource::ExistingBranch { branch } => {
-                    git.create_worktree_from_branch(&root_path, branch, &source.worktree_name(), progress).await
+                    git.create_worktree_from_branch(
+                        &root_path,
+                        branch,
+                        &source.worktree_name(),
+                        progress,
+                    )
+                    .await
                 }
                 ChildSource::RemoteBranch { remote_branch } => {
-                    git.create_worktree_from_remote(&root_path, remote_branch, &source.worktree_name(), progress)
-                        .await
+                    git.create_worktree_from_remote(
+                        &root_path,
+                        remote_branch,
+                        &source.worktree_name(),
+                        progress,
+                    )
+                    .await
                 }
                 ChildSource::PullRequest { head_ref, .. } => {
                     let remote_branch = format!("origin/{head_ref}");
-                    git.create_worktree_from_remote(&root_path, &remote_branch, &source.worktree_name(), progress)
-                        .await
+                    git.create_worktree_from_remote(
+                        &root_path,
+                        &remote_branch,
+                        &source.worktree_name(),
+                        progress,
+                    )
+                    .await
                 }
             };
             drop(report);
@@ -2036,7 +2334,15 @@ impl SessionStore {
             let published = this.update(cx, |s, cx| match created {
                 Ok(info) => {
                     let metadata = source.metadata(&options);
-                    Some(s.add_child(&child_id, &parent, name.clone(), info, metadata, options, cx))
+                    Some(s.add_child(
+                        &child_id,
+                        &parent,
+                        name.clone(),
+                        info,
+                        metadata,
+                        options,
+                        cx,
+                    ))
                 }
                 Err(error) => {
                     s.fail_child(&child_id, &name, error.to_string(), cx);
@@ -2058,9 +2364,16 @@ impl SessionStore {
     /// branch has yet (three tries). Resolves with the child's id once its placeholder is
     /// added (it then loads as [`Self::add_child_workspace`] does), or why it was not.
     /// Runs to the end even when the receiver is dropped.
-    pub fn quick_fork(&mut self, workspace_id: &str, cx: &mut Context<Self>) -> oneshot::Receiver<Result<String, String>> {
+    pub fn quick_fork(
+        &mut self,
+        workspace_id: &str,
+        cx: &mut Context<Self>,
+    ) -> oneshot::Receiver<Result<String, String>> {
         let (done, result) = oneshot::channel();
-        let root = match self.workspace_store(workspace_id).map(|store| store.read(cx).file().git_root_path.clone()) {
+        let root = match self
+            .workspace_store(workspace_id)
+            .map(|store| store.read(cx).file().git_root_path.clone())
+        {
             Some(Some(root)) => root,
             Some(None) => {
                 report_fork(done, Err("Workspace has no git root path".to_owned()));
@@ -2080,7 +2393,9 @@ impl SessionStore {
                     .find(|candidate| !existing.contains(candidate))
                 {
                     Some(name) => this
-                        .update(cx, |s, cx| s.add_child_workspace(&parent, name, false, None, cx))
+                        .update(cx, |s, cx| {
+                            s.add_child_workspace(&parent, name, false, None, cx)
+                        })
                         .unwrap_or_else(|_| Err("session store dropped".to_owned())),
                     None => Err("Failed to generate unique branch name".to_owned()),
                 },
@@ -2114,16 +2429,23 @@ impl SessionStore {
         let lock = self.acquire_lock(cx);
         let parent_id = parent_id.to_owned();
         cx.spawn(async move |this, cx| {
-            let locked = lock.await.unwrap_or_else(|_| Err("session store dropped".to_owned()));
+            let locked = lock
+                .await
+                .unwrap_or_else(|_| Err("session store dropped".to_owned()));
             if let Err(error) = locked {
                 done.send(Err(error)).ok();
                 return;
             }
-            let metadata = adopted_metadata(options.description.as_deref(), options.display_name.as_deref());
+            let metadata = adopted_metadata(
+                options.description.as_deref(),
+                options.display_name.as_deref(),
+            );
             let name = worktree.branch.clone();
             let own_default = options.default_application_id;
             let added = this
-                .update(cx, |s, cx| s.add_adopted(&parent_id, worktree, name, metadata, own_default, cx))
+                .update(cx, |s, cx| {
+                    s.add_adopted(&parent_id, worktree, name, metadata, own_default, cx)
+                })
                 .unwrap_or_else(|_| Err("session store dropped".to_owned()));
             let outcome = match added {
                 Ok((id, published)) => {
@@ -2143,8 +2465,16 @@ impl SessionStore {
 
     /// `adoptExistingWorktree`'s checks: the parent is loaded and no loaded workspace has
     /// the worktree's path. Returns the parent.
-    fn adoptable(&self, parent_id: &str, path: &str, cx: &App) -> Result<Entity<WorkspaceStore>, String> {
-        let parent = self.workspace_store(parent_id).ok_or("Parent workspace not found")?.clone();
+    fn adoptable(
+        &self,
+        parent_id: &str,
+        path: &str,
+        cx: &App,
+    ) -> Result<Entity<WorkspaceStore>, String> {
+        let parent = self
+            .workspace_store(parent_id)
+            .ok_or("Parent workspace not found")?
+            .clone();
         if self.open_paths(cx).iter().any(|(open, _)| open == path) {
             return Err("This worktree is already open".to_owned());
         }
@@ -2166,7 +2496,10 @@ impl SessionStore {
     ) -> Result<(String, oneshot::Receiver<()>), String> {
         let parent = self.adoptable(parent_id, &worktree.path, cx)?;
         let id = new_workspace_id();
-        let options = ChildOptions { default_application_id: own_default, ..ChildOptions::default() };
+        let options = ChildOptions {
+            default_application_id: own_default,
+            ..ChildOptions::default()
+        };
         let published = self.add_child(&id, &parent, name, worktree, metadata, options, cx);
         self.make_active(id.clone(), cx);
         Ok((id, published))
@@ -2182,7 +2515,13 @@ impl SessionStore {
     /// A child's lock wait or git operation failed: its row shows why, also when it was
     /// dismissed meanwhile (`createChildWithLoading` sets the entry either way).
     fn fail_child(&mut self, id: &str, name: &str, error: String, cx: &mut Context<Self>) {
-        self.entries.insert(id.to_owned(), WorkspaceEntry::Error { name: name.to_owned(), error });
+        self.entries.insert(
+            id.to_owned(),
+            WorkspaceEntry::Error {
+                name: name.to_owned(),
+                error,
+            },
+        );
         cx.notify();
     }
 
@@ -2201,14 +2540,28 @@ impl SessionStore {
         options: ChildOptions,
         cx: &mut Context<Self>,
     ) -> oneshot::Receiver<()> {
-        let ChildOptions { detached, default_application_id: own_default, first_tab, .. } = options;
+        let ChildOptions {
+            detached,
+            default_application_id: own_default,
+            first_tab,
+            ..
+        } = options;
         use treeterm_core::wire::workspace_file::{AppState, WorkspaceStatus};
         let (parent_id, git_root_path, settings) = {
             let ws = parent.read(cx).workspace();
-            (ws.id.clone(), ws.file.git_root_path.clone(), ws.file.settings.clone())
+            (
+                ws.id.clone(),
+                ws.file.git_root_path.clone(),
+                ws.file.settings.clone(),
+            )
         };
         let inherited = self.inherited_default_apps(&parent_id, cx);
-        let global_default = self.settings.read(cx).settings().global_default_application_id.clone();
+        let global_default = self
+            .settings
+            .read(cx)
+            .settings()
+            .global_default_application_id
+            .clone();
         let mut app_states = IndexMap::new();
         let mut active_tab_id = None;
         let candidates = own_default
@@ -2219,7 +2572,9 @@ impl SessionStore {
             .chain(inherited.iter().map(String::as_str));
         // A harness with a prompt is added once its workspace is there.
         if let FirstTab::Default = first_tab
-            && let Some(app) = self.registry.default_for_workspace(candidates, &global_default)
+            && let Some(app) = self
+                .registry
+                .default_for_workspace(candidates, &global_default)
         {
             let tab_id = crate::workspace_store::new_tab_id();
             app_states.insert(
@@ -2232,7 +2587,10 @@ impl SessionStore {
             );
             active_tab_id = Some(tab_id);
         }
-        metadata.insert("sortOrder".to_owned(), self.next_sort_order(Some(&parent_id), cx));
+        metadata.insert(
+            "sortOrder".to_owned(),
+            self.next_sort_order(Some(&parent_id), cx),
+        );
         let now = now_millis();
         let file = WorkspaceFile {
             name,
@@ -2247,7 +2605,9 @@ impl SessionStore {
             active_tab_id,
             metadata,
             settings: match &own_default {
-                Some(id) => treeterm_core::wire::workspace_file::WorktreeSettings { default_application_id: id.clone() },
+                Some(id) => treeterm_core::wire::workspace_file::WorktreeSettings {
+                    default_application_id: id.clone(),
+                },
                 None => Default::default(),
             },
             favourite_paths: Vec::new(),
@@ -2263,8 +2623,16 @@ impl SessionStore {
             },
             cx,
         );
-        if let (FirstTab::Harness { application_id, prompt }, Some(store)) = (first_tab, self.workspace_store(id).cloned())
-            && store.update(cx, |w, cx| w.add_prompted_tab(&application_id, prompt, cx)).is_none()
+        if let (
+            FirstTab::Harness {
+                application_id,
+                prompt,
+            },
+            Some(store),
+        ) = (first_tab, self.workspace_store(id).cloned())
+            && store
+                .update(cx, |w, cx| w.add_prompted_tab(&application_id, prompt, cx))
+                .is_none()
         {
             tracing::warn!(%application_id, "a new workspace's AI harness left the settings meanwhile");
         }
@@ -2296,7 +2664,10 @@ impl SessionStore {
     }
 
     /// Record worktrees in `registry` (tests give it a temporary home).
-    pub fn set_worktree_registry(&mut self, registry: treeterm_core::worktree_registry::WorktreeRegistry) {
+    pub fn set_worktree_registry(
+        &mut self,
+        registry: treeterm_core::worktree_registry::WorktreeRegistry,
+    ) {
         self.registry_api = Some(registry);
     }
 
@@ -2310,7 +2681,8 @@ impl SessionStore {
         if !ws.file.is_worktree {
             return;
         }
-        let entry = treeterm_core::worktree_registry::build_entry_from_workspace(&ws.path, &ws.file);
+        let entry =
+            treeterm_core::worktree_registry::build_entry_from_workspace(&ws.path, &ws.file);
         let Some(registry) = self.registry_api.clone() else {
             return;
         };
@@ -2343,7 +2715,9 @@ impl SessionStore {
         let lock = self.acquire_lock(cx);
         let root_id = root_id.to_owned();
         cx.spawn(async move |this, cx| {
-            let locked = lock.await.unwrap_or_else(|_| Err("session store dropped".to_owned()));
+            let locked = lock
+                .await
+                .unwrap_or_else(|_| Err("session store dropped".to_owned()));
             if let Err(error) = locked {
                 done.send(Err(error)).ok();
                 return;
@@ -2360,7 +2734,11 @@ impl SessionStore {
     fn open_paths(&self, cx: &App) -> Vec<(String, String)> {
         self.entries
             .iter()
-            .filter_map(|(id, entry)| entry.store().map(|s| (s.read(cx).workspace().path.clone(), id.clone())))
+            .filter_map(|(id, entry)| {
+                entry
+                    .store()
+                    .map(|s| (s.read(cx).workspace().path.clone(), id.clone()))
+            })
             .collect()
     }
 
@@ -2374,7 +2752,9 @@ impl SessionStore {
             if !seen.insert(next.clone()) {
                 break;
             }
-            let Some(store) = self.workspace_store(&next) else { break };
+            let Some(store) = self.workspace_store(&next) else {
+                break;
+            };
             let file = store.read(cx).file();
             if !file.settings.default_application_id.is_empty() {
                 out.push(file.settings.default_application_id.clone());
@@ -2398,7 +2778,9 @@ impl SessionStore {
         let lock = self.acquire_lock(cx);
         let git = self.conn.git();
         cx.spawn(async move |this, cx| {
-            let locked = lock.await.unwrap_or_else(|_| Err("session store dropped".to_owned()));
+            let locked = lock
+                .await
+                .unwrap_or_else(|_| Err("session store dropped".to_owned()));
             match locked {
                 Ok(()) => {
                     // Once the lock is held, an earlier operation's error goes
@@ -2406,15 +2788,27 @@ impl SessionStore {
                     match this.update(cx, |session, cx| session.clear_workspace_error(&id, cx)) {
                         Ok(()) | Err(_) => {} // Err: store dropped
                     }
-                    let removed = remove_locked(&this, &id, mode, &git, treeterm_core::git::Progress::Silent, cx).await;
+                    let removed = remove_locked(
+                        &this,
+                        &id,
+                        mode,
+                        &git,
+                        treeterm_core::git::Progress::Silent,
+                        cx,
+                    )
+                    .await;
                     if let Err(error) = removed {
-                        match this.update(cx, |session, cx| session.removal_failed(&id, &store, error, cx)) {
+                        match this.update(cx, |session, cx| {
+                            session.removal_failed(&id, &store, error, cx)
+                        }) {
                             Ok(()) | Err(_) => {}
                         }
                     }
                     release(&this, cx).await;
                 }
-                Err(error) => match this.update(cx, |session, cx| session.removal_failed(&id, &store, error, cx)) {
+                Err(error) => match this.update(cx, |session, cx| {
+                    session.removal_failed(&id, &store, error, cx)
+                }) {
                     Ok(()) | Err(_) => {} // Err: store dropped
                 },
             }
@@ -2425,9 +2819,20 @@ impl SessionStore {
     /// `closeAndCleanWorkspace` (Review's "Close and Clean"): remove a worktree child, keeping
     /// its branch, once its parent is a loaded git repo. A refusal is returned for the tab to
     /// show; a failed removal shows on the workspace, as any removal's.
-    pub fn close_and_clean_workspace(&mut self, id: &str, cx: &mut Context<Self>) -> Result<(), String> {
-        let file = self.workspace_store(id).ok_or("Workspace not found")?.read(cx).file();
-        let (true, Some(parent_id)) = (file.is_worktree, file.parent_id.clone().filter(|p| !p.is_empty())) else {
+    pub fn close_and_clean_workspace(
+        &mut self,
+        id: &str,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let file = self
+            .workspace_store(id)
+            .ok_or("Workspace not found")?
+            .read(cx)
+            .file();
+        let (true, Some(parent_id)) = (
+            file.is_worktree,
+            file.parent_id.clone().filter(|p| !p.is_empty()),
+        ) else {
             return Err("Not a worktree workspace".to_owned());
         };
         self.workspace_store(&parent_id)
@@ -2438,7 +2843,13 @@ impl SessionStore {
     }
 
     /// A removal stopped: the workspace stays, showing why.
-    fn removal_failed(&mut self, id: &str, store: &Entity<WorkspaceStore>, error: String, cx: &mut Context<Self>) {
+    fn removal_failed(
+        &mut self,
+        id: &str,
+        store: &Entity<WorkspaceStore>,
+        error: String,
+        cx: &mut Context<Self>,
+    ) {
         store.update(cx, |w, cx| w.set_removing(false, cx));
         self.set_operation_error(id, store, error, cx);
     }
@@ -2451,7 +2862,13 @@ impl SessionStore {
     /// shows it, and it goes with the child). Failures also show on the child, unless the
     /// merge was refused before git ran (the lock, a child or parent it cannot merge).
     /// After a merge the parent's git status is refreshed, and the child's if it was kept.
-    pub fn merge_workspace(&mut self, id: &str, squash: bool, after: AfterMerge, cx: &mut Context<Self>) {
+    pub fn merge_workspace(
+        &mut self,
+        id: &str,
+        squash: bool,
+        after: AfterMerge,
+        cx: &mut Context<Self>,
+    ) {
         let Some(store) = self.workspace_store(id).cloned() else {
             return;
         };
@@ -2461,7 +2878,10 @@ impl SessionStore {
         let output = store.downgrade();
         let forward = cx.spawn(async move |_, cx| {
             while let Some(text) = lines_rx.next().await {
-                if output.update(cx, |w, cx| w.append_merge_output(&text, cx)).is_err() {
+                if output
+                    .update(cx, |w, cx| w.append_merge_output(&text, cx))
+                    .is_err()
+                {
                     return; // the workspace is gone
                 }
             }
@@ -2470,7 +2890,9 @@ impl SessionStore {
         let lock = self.acquire_lock(cx);
         let git = self.conn.git();
         cx.spawn(async move |this, cx| {
-            let locked = lock.await.unwrap_or_else(|_| Err("session store dropped".to_owned()));
+            let locked = lock
+                .await
+                .unwrap_or_else(|_| Err("session store dropped".to_owned()));
             let report = |text: &str| {
                 if lines_tx.unbounded_send(text.to_owned()).is_err() {
                     tracing::debug!("merge output dropped: session gone");
@@ -2482,15 +2904,30 @@ impl SessionStore {
                     let merged = merge_locked(&this, &id, squash, after, &git, progress, cx).await;
                     let result = match (merged, after) {
                         (Ok(()), AfterMerge::Remove) => {
-                            match this.update(cx, |_, cx| store.update(cx, |w, cx| w.set_status(WorkspaceStatus::Merged, cx))) {
+                            match this.update(cx, |_, cx| {
+                                store.update(cx, |w, cx| w.set_status(WorkspaceStatus::Merged, cx))
+                            }) {
                                 Ok(()) | Err(_) => {}
                             }
-                            remove_locked(&this, &id, RemoveMode::DeleteWorktreeAndBranch, &git, progress, cx)
-                                .await
-                                .map_err(|error| MergeFailure::Failed(format!("Merge succeeded but cleanup failed: {error}")))
+                            remove_locked(
+                                &this,
+                                &id,
+                                RemoveMode::DeleteWorktreeAndBranch,
+                                &git,
+                                progress,
+                                cx,
+                            )
+                            .await
+                            .map_err(|error| {
+                                MergeFailure::Failed(format!(
+                                    "Merge succeeded but cleanup failed: {error}"
+                                ))
+                            })
                         }
                         (Ok(()), AfterMerge::Keep) => {
-                            match this.update(cx, |session, cx| session.clear_workspace_error(&id, cx)) {
+                            match this
+                                .update(cx, |session, cx| session.clear_workspace_error(&id, cx))
+                            {
                                 Ok(()) | Err(_) => {}
                             }
                             Ok(())
@@ -2515,7 +2952,9 @@ impl SessionStore {
                         session.refresh_git_status(parent, cx);
                     }
                 }
-                Err(MergeFailure::Refused(error)) => store.update(cx, |w, cx| w.finish_merge_output(&Err(error), cx)),
+                Err(MergeFailure::Refused(error)) => {
+                    store.update(cx, |w, cx| w.finish_merge_output(&Err(error), cx))
+                }
                 Err(MergeFailure::Failed(error)) => {
                     store.update(cx, |w, cx| w.finish_merge_output(&Err(error.clone()), cx));
                     session.set_operation_error(&id, &store, error, cx);
@@ -2550,7 +2989,13 @@ impl SessionStore {
         out
     }
 
-    fn set_operation_error(&mut self, id: &str, store: &Entity<WorkspaceStore>, error: String, cx: &mut Context<Self>) {
+    fn set_operation_error(
+        &mut self,
+        id: &str,
+        store: &Entity<WorkspaceStore>,
+        error: String,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(entry) = self.entries.get_mut(id) {
             *entry = WorkspaceEntry::OperationError {
                 store: store.clone(),
@@ -2645,7 +3090,11 @@ impl SessionStore {
             }
         }
         // Attention pauses while the connection is down (`workspaceAttentionCoordinator`).
-        let stores: Vec<Entity<WorkspaceStore>> = self.entries.values().filter_map(|e| e.store().cloned()).collect();
+        let stores: Vec<Entity<WorkspaceStore>> = self
+            .entries
+            .values()
+            .filter_map(|e| e.store().cloned())
+            .collect();
         for store in stores {
             store.update(cx, |w, cx| w.set_connection_status(status, cx));
         }
@@ -2711,7 +3160,9 @@ async fn auto_open_locked(
 ) -> Result<(), String> {
     let gone = || "session store dropped".to_owned();
     let ordered = this
-        .update(cx, |session, cx| order_auto_open(items, root_path, &session.open_paths(cx)))
+        .update(cx, |session, cx| {
+            order_auto_open(items, root_path, &session.open_paths(cx))
+        })
         .map_err(|_| gone())?;
     for item in ordered {
         let added = this
@@ -2723,12 +3174,26 @@ async fn auto_open_locked(
                 let parent = item
                     .parent_path
                     .as_ref()
-                    .and_then(|p| open.iter().find(|(path, _)| path == p).map(|(_, id)| id.clone()))
+                    .and_then(|p| {
+                        open.iter()
+                            .find(|(path, _)| path == p)
+                            .map(|(_, id)| id.clone())
+                    })
                     .unwrap_or_else(|| root_id.to_owned());
-                let name = item.display_name.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| item.branch.clone());
-                let metadata = adopted_metadata(item.description.as_deref(), item.display_name.as_deref());
-                let worktree = treeterm_core::git::WorktreeInfo { path: item.path.clone(), branch: item.branch.clone() };
-                session.add_adopted(&parent, worktree, name, metadata, None, cx).map(Some)
+                let name = item
+                    .display_name
+                    .clone()
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or_else(|| item.branch.clone());
+                let metadata =
+                    adopted_metadata(item.description.as_deref(), item.display_name.as_deref());
+                let worktree = treeterm_core::git::WorktreeInfo {
+                    path: item.path.clone(),
+                    branch: item.branch.clone(),
+                };
+                session
+                    .add_adopted(&parent, worktree, name, metadata, None, cx)
+                    .map(Some)
             })
             .map_err(|_| gone())??;
         if let Some((_, published)) = added
@@ -2742,7 +3207,10 @@ async fn auto_open_locked(
 
 /// `adoptExistingWorktree`'s metadata: the branch counts as chosen by the user, and the
 /// description and display name are kept when not empty.
-fn adopted_metadata(description: Option<&str>, display_name: Option<&str>) -> std::collections::BTreeMap<String, String> {
+fn adopted_metadata(
+    description: Option<&str>,
+    display_name: Option<&str>,
+) -> std::collections::BTreeMap<String, String> {
     let mut metadata = std::collections::BTreeMap::new();
     metadata.insert("branchIsUserDefined".to_owned(), "true".to_owned());
     for (key, value) in [("description", description), ("displayName", display_name)] {
@@ -2765,7 +3233,11 @@ fn report_fork(done: oneshot::Sender<Result<String, String>>, outcome: Result<St
 /// they are left in. Each pass walks the items left from the last to the first, as
 /// Electron's loop does, and an item it takes is known at once to the items after it in the
 /// walk: rows A, B, C under the root are created C, B, A, so A is the one shown.
-fn order_auto_open(items: Vec<AutoOpenItem>, root_path: &str, open: &[(String, String)]) -> Vec<AutoOpenItem> {
+fn order_auto_open(
+    items: Vec<AutoOpenItem>,
+    root_path: &str,
+    open: &[(String, String)],
+) -> Vec<AutoOpenItem> {
     let mut known: HashSet<String> = open.iter().map(|(path, _)| path.clone()).collect();
     known.insert(root_path.to_owned());
     let mut ordered = Vec::new();
@@ -2774,7 +3246,11 @@ fn order_auto_open(items: Vec<AutoOpenItem>, root_path: &str, open: &[(String, S
     while !remaining.is_empty() && progressed {
         progressed = false;
         for i in (0..remaining.len()).rev() {
-            if remaining[i].parent_path.as_ref().is_none_or(|parent| known.contains(parent)) {
+            if remaining[i]
+                .parent_path
+                .as_ref()
+                .is_none_or(|parent| known.contains(parent))
+            {
                 let item = remaining.remove(i);
                 known.insert(item.path.clone());
                 ordered.push(item);
@@ -2799,7 +3275,9 @@ async fn remove_locked(
     cx: &mut gpui_kit::AsyncApp,
 ) -> Result<(), String> {
     let gone = || "session store dropped".to_owned();
-    let subtree = this.update(cx, |session, cx| session.subtree(id, cx)).map_err(|_| gone())?;
+    let subtree = this
+        .update(cx, |session, cx| session.subtree(id, cx))
+        .map_err(|_| gone())?;
     let mut failure = None;
     for removed_id in &subtree {
         let target = this
@@ -2815,7 +3293,10 @@ async fn remove_locked(
             Some(GitCleanup::RemoveWorktree { root, path, branch }) => {
                 let removed = git.remove_worktree(&root, &path, branch, progress).await;
                 if removed.is_ok() {
-                    let registry = this.read_with(cx, |s, _| s.worktree_registry()).ok().flatten();
+                    let registry = this
+                        .read_with(cx, |s, _| s.worktree_registry())
+                        .ok()
+                        .flatten();
                     if let Some(registry) = registry
                         && let Err(error) = registry.remove(&path).await
                     {
@@ -2829,8 +3310,10 @@ async fn remove_locked(
             failure = Some(error.to_string());
             break;
         }
-        this.update(cx, |session, cx| session.on_workspace_removed(removed_id, cx))
-            .map_err(|_| gone())?;
+        this.update(cx, |session, cx| {
+            session.on_workspace_removed(removed_id, cx)
+        })
+        .map_err(|_| gone())?;
     }
     let published = this
         .update(cx, |session, cx| session.sync_refs("removeWorkspace", cx))
@@ -2845,7 +3328,12 @@ async fn remove_locked(
                 .iter()
                 .filter(|removed_id| !session.entries.contains_key(*removed_id))
                 .map(|removed_id| {
-                    (removed_id.clone(), session.conn.delete_body(&session.data_dir, &format!("{removed_id}.json")))
+                    (
+                        removed_id.clone(),
+                        session
+                            .conn
+                            .delete_body(&session.data_dir, &format!("{removed_id}.json")),
+                    )
                 })
                 .collect::<Vec<_>>()
         })
@@ -2853,8 +3341,12 @@ async fn remove_locked(
     for (removed_id, delete) in deletes {
         match delete.await {
             Ok(Ok(())) => {}
-            Ok(Err(error)) => tracing::error!(workspace = %removed_id, %error, "failed to delete workspace file"),
-            Err(lost) => tracing::error!(workspace = %removed_id, %lost, "failed to delete workspace file"),
+            Ok(Err(error)) => {
+                tracing::error!(workspace = %removed_id, %error, "failed to delete workspace file")
+            }
+            Err(lost) => {
+                tracing::error!(workspace = %removed_id, %lost, "failed to delete workspace file")
+            }
         }
     }
     match failure {
@@ -2878,8 +3370,13 @@ async fn merge_locked(
     let (child_path, child_name, child_branch, parent_path) = this
         .update(cx, |session, cx| -> Result<_, MergeFailure> {
             let refused = |error: &str| MergeFailure::Refused(error.to_owned());
-            let child = session.workspace_store(id).ok_or_else(|| refused("Workspace not found"))?.read(cx).workspace();
-            let (true, Some(parent_id)) = (child.file.is_worktree, child.file.parent_id.clone()) else {
+            let child = session
+                .workspace_store(id)
+                .ok_or_else(|| refused("Workspace not found"))?
+                .read(cx)
+                .workspace();
+            let (true, Some(parent_id)) = (child.file.is_worktree, child.file.parent_id.clone())
+            else {
                 return Err(refused("Not a worktree workspace"));
             };
             let parent = session
@@ -2888,30 +3385,53 @@ async fn merge_locked(
                 .filter(|p| p.file.git_root_path.is_some() && p.file.git_branch.is_some())
                 .ok_or_else(|| refused("Parent workspace not found or not a git repo"))?;
             // Electron let `git merge ''` fail here, which showed on the workspace.
-            let branch = child
-                .file
-                .git_branch
-                .clone()
-                .ok_or_else(|| MergeFailure::Failed("Workspace has no branch to merge".to_owned()))?;
-            Ok((child.path.clone(), child.file.name.clone(), branch, parent.path.clone()))
+            let branch = child.file.git_branch.clone().ok_or_else(|| {
+                MergeFailure::Failed("Workspace has no branch to merge".to_owned())
+            })?;
+            Ok((
+                child.path.clone(),
+                child.file.name.clone(),
+                branch,
+                parent.path.clone(),
+            ))
         })
         .map_err(|_| MergeFailure::Failed("session store dropped".to_owned()))??;
     let merged: Result<(), String> = async {
-        if git.has_uncommitted_changes(&parent_path).await.map_err(|e| e.to_string())? {
-            return Err("Parent workspace has uncommitted changes. Commit or stash them before merging.".to_owned());
+        if git
+            .has_uncommitted_changes(&parent_path)
+            .await
+            .map_err(|e| e.to_string())?
+        {
+            return Err(
+                "Parent workspace has uncommitted changes. Commit or stash them before merging."
+                    .to_owned(),
+            );
         }
-        if after == AfterMerge::Remove && git.has_uncommitted_changes(&child_path).await.map_err(|e| e.to_string())? {
+        if after == AfterMerge::Remove
+            && git
+                .has_uncommitted_changes(&child_path)
+                .await
+                .map_err(|e| e.to_string())?
+        {
             // Deviation from Electron: stage untracked files too. `commit -am` alone skips
             // them, so untracked-only work made the merge fail, and new files next to edits
             // were left out of the commit and then deleted with the worktree.
             git.stage_all(&child_path)
                 .await
                 .map_err(|e| format!("Failed to stage changes: {e}"))?;
-            git.commit_all(&child_path, &format!("WIP: Auto-commit before merge from {child_name}"), progress)
-                .await
-                .map_err(|e| format!("Failed to commit changes: {e}"))?;
+            git.commit_all(
+                &child_path,
+                &format!("WIP: Auto-commit before merge from {child_name}"),
+                progress,
+            )
+            .await
+            .map_err(|e| format!("Failed to commit changes: {e}"))?;
         }
-        let mode = if squash { MergeMode::Squash } else { MergeMode::Merge };
+        let mode = if squash {
+            MergeMode::Squash
+        } else {
+            MergeMode::Merge
+        };
         git.merge(&parent_path, &child_branch, mode, progress)
             .await
             .map_err(|e| format!("Merge failed: {e}"))
@@ -2953,22 +3473,37 @@ mod tests {
     }
 
     fn order(items: Vec<AutoOpenItem>, open: &[(String, String)]) -> Vec<String> {
-        order_auto_open(items, "/root", open).into_iter().map(|i| i.path).collect()
+        order_auto_open(items, "/root", open)
+            .into_iter()
+            .map(|i| i.path)
+            .collect()
     }
 
     /// Electron's walk, from the last item to the first: an item taken is known at once to
     /// the items after it in the walk (`/leaf` comes in the same pass as `/mid`).
     #[test]
     fn auto_open_creates_parents_before_children() {
-        let items = vec![item("/leaf", Some("/mid")), item("/mid", None), item("/other", Some("/open")), item("/lost", Some("/gone"))];
+        let items = vec![
+            item("/leaf", Some("/mid")),
+            item("/mid", None),
+            item("/other", Some("/open")),
+            item("/lost", Some("/gone")),
+        ];
         let open = vec![("/open".to_owned(), "ws-open".to_owned())];
-        assert_eq!(order(items, &open), vec!["/other", "/mid", "/leaf", "/lost"]);
+        assert_eq!(
+            order(items, &open),
+            vec!["/other", "/mid", "/leaf", "/lost"]
+        );
     }
 
     /// Items under the root (or the root's own path) are created last row first.
     #[test]
     fn auto_open_creates_root_siblings_from_the_last() {
-        let items = vec![item("/a", None), item("/b", Some("/root")), item("/c", None)];
+        let items = vec![
+            item("/a", None),
+            item("/b", Some("/root")),
+            item("/c", None),
+        ];
         assert_eq!(order(items, &[]), vec!["/c", "/b", "/a"]);
     }
 

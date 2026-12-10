@@ -82,9 +82,17 @@ fn publish_empty(h: &Harness) {
 /// The workspaces the daemon's session has.
 fn published(h: &Harness) -> Vec<String> {
     use futures::StreamExt as _;
-    let mut watch = h.conn.watch_session(&format!("test-{}", uuid::Uuid::new_v4()));
+    let mut watch = h
+        .conn
+        .watch_session(&format!("test-{}", uuid::Uuid::new_v4()));
     let event = futures::executor::block_on(watch.next()).unwrap().unwrap();
-    event.session.unwrap().workspace_refs.into_iter().map(|r| r.id).collect()
+    event
+        .session
+        .unwrap()
+        .workspace_refs
+        .into_iter()
+        .map(|r| r.id)
+        .collect()
 }
 
 /// A window on the session whose PR lookups fail at once (no `gh`, no network), as when the
@@ -857,7 +865,9 @@ fn wait_fields_on_disk(
     id: &str,
     fields: &GitInfoFields,
 ) {
-    wait_until(cx, store, |_| git_fields_on_disk(h, id).as_ref() == Some(fields));
+    wait_until(cx, store, |_| {
+        git_fields_on_disk(h, id).as_ref() == Some(fields)
+    });
 }
 
 /// A folder that is not a repo, in the daemon's temp root.

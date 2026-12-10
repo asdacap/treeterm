@@ -49,7 +49,9 @@ impl ActiveProcesses {
     }
 
     pub fn selected(&self) -> Option<(&str, &Entity<TerminalModel>)> {
-        self.selected.as_ref().map(|(id, terminal)| (id.as_str(), terminal))
+        self.selected
+            .as_ref()
+            .map(|(id, terminal)| (id.as_str(), terminal))
     }
 
     pub fn stop_error(&self) -> Option<&str> {
@@ -131,12 +133,20 @@ impl ActiveProcesses {
 
 /// A live terminal attached to PTY `id` through `conn`, as Electron's `PtyViewer`: it takes
 /// over the PTY's size while shown.
-pub fn attach_viewer(conn: DaemonConnection, id: &str, settings: &TerminalSettings, cx: &mut App) -> Entity<TerminalModel> {
+pub fn attach_viewer(
+    conn: DaemonConnection,
+    id: &str,
+    settings: &TerminalSettings,
+    cx: &mut App,
+) -> Entity<TerminalModel> {
     // `PtyViewer` is no `BaseTerminal`: it logs no `[RAW]` lines and draws no DEBUG badge.
     let options = TerminalOptions {
         pty_id: id.to_owned(),
         background: DEFAULT_BACKGROUND,
-        settings: TerminalSettings { show_raw_chars: false, ..settings.clone() },
+        settings: TerminalSettings {
+            show_raw_chars: false,
+            ..settings.clone()
+        },
         role: TerminalRole::Viewer,
         width_limit: WidthLimit::Off,
         scrollbar: ScrollbarVisibility::Shown,
@@ -164,10 +174,13 @@ pub enum ViewerStatus {
 pub fn viewer_status(terminal: &TerminalModel) -> ViewerStatus {
     match terminal.overlay() {
         Overlay::Loading => ViewerStatus::Attaching,
-        Overlay::AttachFailed(message) => ViewerStatus::Failed(attach_error(message, terminal.pty_id())),
-        Overlay::Hidden | Overlay::Error(_) | Overlay::ExitedImmediately(_) | Overlay::Disconnected => {
-            ViewerStatus::Ready
+        Overlay::AttachFailed(message) => {
+            ViewerStatus::Failed(attach_error(message, terminal.pty_id()))
         }
+        Overlay::Hidden
+        | Overlay::Error(_)
+        | Overlay::ExitedImmediately(_)
+        | Overlay::Disconnected => ViewerStatus::Ready,
     }
 }
 
@@ -217,17 +230,30 @@ pub struct PtyGroup {
 
 /// PTYs grouped by the workspace whose path is their cwd, workspaces in first-seen order,
 /// unmatched PTYs last under "Unknown" (`groupByWorkspace`). `workspaces` are `(path, name)`.
-pub fn group_by_workspace(sessions: &[PtySessionInfo], workspaces: &[(String, String)]) -> Vec<PtyGroup> {
+pub fn group_by_workspace(
+    sessions: &[PtySessionInfo],
+    workspaces: &[(String, String)],
+) -> Vec<PtyGroup> {
     let mut groups: Vec<(Option<&str>, PtyGroup)> = Vec::new();
     for session in sessions {
         // As Electron's path map: a later workspace with the same path wins.
-        let workspace = workspaces.iter().rev().find(|(path, _)| *path == session.cwd);
+        let workspace = workspaces
+            .iter()
+            .rev()
+            .find(|(path, _)| *path == session.cwd);
         let key = workspace.map(|(path, _)| path.as_str());
         match groups.iter_mut().find(|(k, _)| *k == key) {
             Some((_, group)) => group.sessions.push(session.clone()),
             None => {
-                let label = workspace.map_or_else(|| "Unknown".to_owned(), |(_, name)| name.clone());
-                groups.push((key, PtyGroup { label, sessions: vec![session.clone()] }));
+                let label =
+                    workspace.map_or_else(|| "Unknown".to_owned(), |(_, name)| name.clone());
+                groups.push((
+                    key,
+                    PtyGroup {
+                        label,
+                        sessions: vec![session.clone()],
+                    },
+                ));
             }
         }
     }
@@ -266,26 +292,54 @@ mod tests {
     }
 
     fn pty(id: &str, cwd: &str) -> PtySessionInfo {
-        PtySessionInfo { id: id.to_owned(), cwd: cwd.to_owned(), ..Default::default() }
+        PtySessionInfo {
+            id: id.to_owned(),
+            cwd: cwd.to_owned(),
+            ..Default::default()
+        }
     }
 
     #[test]
     fn ptys_group_by_workspace_with_unknown_last() {
-        let workspaces = vec![("/a".to_owned(), "A".to_owned()), ("/b".to_owned(), "B".to_owned())];
-        let sessions = [pty("1", "/tmp"), pty("2", "/b"), pty("3", "/a"), pty("4", "/b"), pty("5", "/x")];
+        let workspaces = vec![
+            ("/a".to_owned(), "A".to_owned()),
+            ("/b".to_owned(), "B".to_owned()),
+        ];
+        let sessions = [
+            pty("1", "/tmp"),
+            pty("2", "/b"),
+            pty("3", "/a"),
+            pty("4", "/b"),
+            pty("5", "/x"),
+        ];
         let groups = group_by_workspace(&sessions, &workspaces);
         let shape: Vec<(&str, Vec<&str>)> = groups
             .iter()
-            .map(|g| (g.label.as_str(), g.sessions.iter().map(|s| s.id.as_str()).collect()))
+            .map(|g| {
+                (
+                    g.label.as_str(),
+                    g.sessions.iter().map(|s| s.id.as_str()).collect(),
+                )
+            })
             .collect();
-        assert_eq!(shape, [("B", vec!["2", "4"]), ("A", vec!["3"]), ("Unknown", vec!["1", "5"])]);
+        assert_eq!(
+            shape,
+            [
+                ("B", vec!["2", "4"]),
+                ("A", vec!["3"]),
+                ("Unknown", vec!["1", "5"])
+            ]
+        );
         assert!(group_by_workspace(&[], &workspaces).is_empty());
     }
 
     #[test]
     fn an_attach_error_without_text_names_the_pty() {
         assert_eq!(attach_error("", "p1"), "Failed to attach to PTY session p1");
-        assert_eq!(attach_error("14 UNAVAILABLE: refused", "p1"), "14 UNAVAILABLE: refused");
+        assert_eq!(
+            attach_error("14 UNAVAILABLE: refused", "p1"),
+            "14 UNAVAILABLE: refused"
+        );
     }
 
     #[test]

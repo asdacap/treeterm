@@ -35,7 +35,8 @@ pub fn score(pattern: &str, word: &str) -> Option<Match> {
             let Some(swapped) = swap_with_next(&pattern, moving) else {
                 continue;
             };
-            let Some(mut candidate) = score_once(&swapped, &lower(&swapped), &word, &word_low) else {
+            let Some(mut candidate) = score_once(&swapped, &lower(&swapped), &word, &word_low)
+            else {
                 continue;
             };
             candidate.score -= 3;
@@ -77,8 +78,26 @@ fn is_upper(word: &[char], word_low: &[char], at: usize) -> bool {
 
 /// Monaco's `isSeparatorAtPos`.
 fn is_separator(c: char) -> bool {
-    matches!(c, '_' | '-' | '.' | ' ' | '/' | '\\' | '\'' | '"' | ':' | '$' | '<' | '>' | '(' | ')' | '[' | ']' | '{' | '}')
-        || is_emoji(c)
+    matches!(
+        c,
+        '_' | '-'
+            | '.'
+            | ' '
+            | '/'
+            | '\\'
+            | '\''
+            | '"'
+            | ':'
+            | '$'
+            | '<'
+            | '>'
+            | '('
+            | ')'
+            | '['
+            | ']'
+            | '{'
+            | '}'
+    ) || is_emoji(c)
 }
 
 /// Monaco's `isEmojiImprecise`.
@@ -102,7 +121,12 @@ enum Arrow {
 }
 
 /// `fuzzyScore`.
-fn score_once(pattern: &[char], pattern_low: &[char], word: &[char], word_low: &[char]) -> Option<Match> {
+fn score_once(
+    pattern: &[char],
+    pattern_low: &[char],
+    word: &[char],
+    word_low: &[char],
+) -> Option<Match> {
     let pattern_len = pattern.len().min(MAX_LEN);
     let word_len = word.len().min(MAX_LEN);
     if pattern_len == 0 || word_len == 0 || pattern_len > word_len {
@@ -137,23 +161,39 @@ fn score_once(pattern: &[char], pattern_low: &[char], word: &[char], word_low: &
     for row in 1..=pattern_len {
         let pattern_pos = row - 1;
         let (min, max) = (first[pattern_pos], last[pattern_pos]);
-        let next_max = if row < pattern_len { last[row] } else { word_len };
+        let next_max = if row < pattern_len {
+            last[row]
+        } else {
+            word_len
+        };
         for word_pos in min..next_max {
             let column = word_pos + 1;
             let diag_score = (word_pos <= max)
                 .then(|| {
                     let new_match_start = diagonal[row - 1][column - 1] == 0;
-                    let at = Position { pattern_pos, word_pos, word_len, new_match_start };
+                    let at = Position {
+                        pattern_pos,
+                        word_pos,
+                        word_len,
+                        new_match_start,
+                    };
                     score_at(pattern, pattern_low, word, word_low, at, &mut strong_first)
                 })
                 .flatten()
                 .map(|score| score + table[row - 1][column - 1]);
             let gap_start = |column: usize| if diagonal[row][column] > 0 { -5 } else { 0 };
             let can_come_left = word_pos > min;
-            let left_score = if can_come_left { table[row][column - 1] + gap_start(column - 1) } else { 0 };
+            let left_score = if can_come_left {
+                table[row][column - 1] + gap_start(column - 1)
+            } else {
+                0
+            };
             let can_come_left_left = word_pos > min + 1 && diagonal[row][column - 1] > 0;
-            let left_left_score =
-                if can_come_left_left { table[row][column - 2] + gap_start(column - 2) } else { 0 };
+            let left_left_score = if can_come_left_left {
+                table[row][column - 2] + gap_start(column - 2)
+            } else {
+                0
+            };
             // Coming from the left means matching earlier in the word: preferred on a tie.
             if can_come_left_left
                 && (!can_come_left || left_left_score >= left_score)
@@ -168,7 +208,8 @@ fn score_once(pattern: &[char], pattern_low: &[char], word: &[char], word_low: &
                 diagonal[row][column] = 0;
             } else {
                 // A row's first column (`min`) is a match; every later one can come from the left.
-                table[row][column] = diag_score.expect("a column that cannot come from the left is a match");
+                table[row][column] =
+                    diag_score.expect("a column that cannot come from the left is a match");
                 arrows[row][column] = Arrow::Diag;
                 diagonal[row][column] = diagonal[row - 1][column - 1] + 1;
             }
@@ -204,7 +245,11 @@ fn score_once(pattern: &[char], pattern_low: &[char], word: &[char], word_low: &
         {
             diag_column = column;
         }
-        backwards_diagonal = if diag_column == column { backwards_diagonal + 1 } else { 1 };
+        backwards_diagonal = if diag_column == column {
+            backwards_diagonal + 1
+        } else {
+            1
+        };
         if last_match_column == 0 {
             last_match_column = diag_column;
         }
@@ -243,7 +288,12 @@ fn score_at(
     at: Position,
     strong_first: &mut bool,
 ) -> Option<i32> {
-    let Position { pattern_pos, word_pos, word_len, new_match_start } = at;
+    let Position {
+        pattern_pos,
+        word_pos,
+        word_len,
+        new_match_start,
+    } = at;
     if pattern_low[pattern_pos] != word_low[word_pos] {
         return None;
     }
@@ -253,11 +303,15 @@ fn score_at(
     if word_pos == pattern_pos {
         // A common prefix.
         score = if same_case { 7 } else { 5 };
-    } else if is_upper(word, word_low, word_pos) && (word_pos == 0 || !is_upper(word, word_low, word_pos - 1)) {
+    } else if is_upper(word, word_low, word_pos)
+        && (word_pos == 0 || !is_upper(word, word_low, word_pos - 1))
+    {
         // A camelCase hump.
         score = if same_case { 7 } else { 5 };
         gap_location = true;
-    } else if is_separator(word_low[word_pos]) && (word_pos == 0 || !is_separator(word_low[word_pos - 1])) {
+    } else if is_separator(word_low[word_pos])
+        && (word_pos == 0 || !is_separator(word_low[word_pos - 1]))
+    {
         score = 5;
     } else if follows_separator(word_low, word_pos) {
         score = 5;
@@ -266,7 +320,8 @@ fn score_at(
     if score > 1 && pattern_pos == 0 {
         *strong_first = true;
     }
-    gap_location = gap_location || is_upper(word, word_low, word_pos) || follows_separator(word_low, word_pos);
+    gap_location =
+        gap_location || is_upper(word, word_low, word_pos) || follows_separator(word_low, word_pos);
     if pattern_pos == 0 {
         if word_pos > 0 {
             score -= if gap_location { 3 } else { 5 };
@@ -329,7 +384,11 @@ mod tests {
         ];
         for &(pattern, word, expected) in cases {
             let found = score(pattern, word).map(|found| (found.score, found.positions));
-            assert_eq!(found, expected.map(|(score, positions)| (score, positions.to_vec())), "{pattern} in {word}");
+            assert_eq!(
+                found,
+                expected.map(|(score, positions)| (score, positions.to_vec())),
+                "{pattern} in {word}"
+            );
         }
     }
 }

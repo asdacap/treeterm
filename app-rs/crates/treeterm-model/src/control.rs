@@ -22,7 +22,9 @@ use treeterm_core::screen_rules::Verdict;
 
 use crate::apps::{AI_HARNESS_PREFIX, AppKind};
 use crate::child_dialog::name_problem;
-use crate::session_store::{BranchName, ChildOptions, ChildSource, FirstTab, SessionStore, ShowChild, WorkspaceEntry};
+use crate::session_store::{
+    BranchName, ChildOptions, ChildSource, FirstTab, SessionStore, ShowChild, WorkspaceEntry,
+};
 use crate::workspace_store::{TabContent, WorkspaceStore};
 
 /// How often a wait looks again.
@@ -102,7 +104,10 @@ pub struct Refusal {
 
 impl Refusal {
     pub fn new(code: &'static str, message: impl Into<String>) -> Self {
-        Self { code, message: message.into() }
+        Self {
+            code,
+            message: message.into(),
+        }
     }
 }
 
@@ -124,9 +129,16 @@ pub async fn carry_out(
             checked_text(&text)?;
             let before = send(&workspace, &text, cx).await?;
             taken_up(&workspace, before, cx).await?;
-            look(&workspace, cx, |w, cx| json!({ "sent": true, "agent": agent(w, cx) }))
+            look(
+                &workspace,
+                cx,
+                |w, cx| json!({ "sent": true, "agent": agent(w, cx) }),
+            )
         }
-        Request::Wait(Wait { workspace, timeout_seconds }) => {
+        Request::Wait(Wait {
+            workspace,
+            timeout_seconds,
+        }) => {
             let workspace = find(session, &workspace, cx)?;
             wait(&workspace, Duration::from_secs(timeout_seconds), cx).await
         }
@@ -138,10 +150,17 @@ pub async fn carry_out(
 }
 
 fn gone() -> Refusal {
-    Refusal::new("disconnected", "TreeTerm closed this session, or the workspace")
+    Refusal::new(
+        "disconnected",
+        "TreeTerm closed this session, or the workspace",
+    )
 }
 
-fn look<S: 'static, T>(store: &WeakEntity<S>, cx: &mut AsyncApp, read: impl FnOnce(&S, &App) -> T) -> Result<T, Refusal> {
+fn look<S: 'static, T>(
+    store: &WeakEntity<S>,
+    cx: &mut AsyncApp,
+    read: impl FnOnce(&S, &App) -> T,
+) -> Result<T, Refusal> {
     store.read_with(cx, read).map_err(|_| gone())
 }
 
@@ -181,7 +200,9 @@ fn agent(workspace: &WorkspaceStore, cx: &App) -> Value {
     let Some((tab, _)) = workspace.running_harness() else {
         return Value::Null;
     };
-    let reason = workspace.analyzer(&tab).map(|analyzer| analyzer.read(cx).analyzer().reason().to_owned());
+    let reason = workspace
+        .analyzer(&tab)
+        .map(|analyzer| analyzer.read(cx).analyzer().reason().to_owned());
     json!({
         "tab": tab,
         "state": workspace.activity_states().get(&tab).map(ActivityState::as_str),
@@ -194,14 +215,24 @@ fn find(
     workspace: &str,
     cx: &mut AsyncApp,
 ) -> Result<WeakEntity<WorkspaceStore>, Refusal> {
-    look(session, cx, |session, _| session.workspace_store(workspace).map(Entity::downgrade))?
-        .ok_or_else(|| Refusal::new("workspace_not_found", format!("No workspace {workspace:?} in this session")))
+    look(session, cx, |session, _| {
+        session.workspace_store(workspace).map(Entity::downgrade)
+    })?
+    .ok_or_else(|| {
+        Refusal::new(
+            "workspace_not_found",
+            format!("No workspace {workspace:?} in this session"),
+        )
+    })
 }
 
 fn harness(workspace: &WorkspaceStore) -> Result<String, Refusal> {
     match workspace.running_harness() {
         Some((tab, _)) => Ok(tab),
-        None => Err(Refusal::new("no_agent", "No AI harness is running in this workspace")),
+        None => Err(Refusal::new(
+            "no_agent",
+            "No AI harness is running in this workspace",
+        )),
     }
 }
 
@@ -219,7 +250,12 @@ fn verdict(workspace: &WorkspaceStore, cx: &App) -> Option<Verdict> {
 /// Whether the agent may be written to now.
 fn takes_prompts(workspace: &WorkspaceStore, cx: &App) -> Result<(), Refusal> {
     let state = state_of(workspace)?;
-    let blocked = |why: &str| Refusal::new("agent_blocked", format!("The agent waits for the user ({why}): nothing was sent"));
+    let blocked = |why: &str| {
+        Refusal::new(
+            "agent_blocked",
+            format!("The agent waits for the user ({why}): nothing was sent"),
+        )
+    };
     if let Some(state) = state.filter(|state| state.waits_for_user()) {
         return Err(blocked(state.title()));
     }
@@ -237,7 +273,10 @@ fn takes_prompts(workspace: &WorkspaceStore, cx: &App) -> Result<(), Refusal> {
 fn read(workspace: &WorkspaceStore, lines: usize, cx: &App) -> Outcome {
     let tab = harness(workspace)?;
     let Some(TabContent::Terminal(terminal)) = workspace.tab_content(&tab) else {
-        return Err(Refusal::new("no_agent", "The AI harness has no terminal yet"));
+        return Err(Refusal::new(
+            "no_agent",
+            "The AI harness has no terminal yet",
+        ));
     };
     let text = last_lines(&terminal.read(cx).buffer_lines(), lines);
     Ok(json!({ "text": text, "agent": agent(workspace, cx) }))
@@ -283,7 +322,11 @@ async fn poll<T>(
     }
 }
 
-async fn wait(workspace: &WeakEntity<WorkspaceStore>, timeout: Duration, cx: &mut AsyncApp) -> Outcome {
+async fn wait(
+    workspace: &WeakEntity<WorkspaceStore>,
+    timeout: Duration,
+    cx: &mut AsyncApp,
+) -> Outcome {
     let timed_out = Refusal::new("timeout", "The agent is still working");
     poll(timeout, timed_out, cx, |cx| {
         look(workspace, cx, |w, cx| {
@@ -308,10 +351,16 @@ async fn send(
     let (before, write) = change(workspace, cx, |w, cx| {
         takes_prompts(w, cx)?;
         let tab = harness(w)?;
-        let before = w.activity_states().transitions(&tab).last().map(|last| last.timestamp);
+        let before = w
+            .activity_states()
+            .transitions(&tab)
+            .last()
+            .map(|last| last.timestamp);
         Ok((before, w.send_to_harness(text, cx)))
     })??;
-    write.await.map_err(|error| Refusal::new("write_failed", error))?;
+    write
+        .await
+        .map_err(|error| Refusal::new("write_failed", error))?;
     Ok(before)
 }
 
@@ -325,11 +374,18 @@ async fn taken_up(
         "prompt_stalled",
         "The prompt was sent, but the agent was not seen working on it: read its screen before sending it again",
     );
-    let worked = |t: &&Transition| before.is_none_or(|before| t.timestamp > before) && t.to == ActivityState::Working;
+    let worked = |t: &&Transition| {
+        before.is_none_or(|before| t.timestamp > before) && t.to == ActivityState::Working
+    };
     poll(PROMPT_TIMEOUT, stalled, cx, |cx| {
         look(workspace, cx, |w, _| {
             let tab = harness(w)?;
-            Ok(w.activity_states().transitions(&tab).iter().rev().find(worked).map(|_| ()))
+            Ok(w.activity_states()
+                .transitions(&tab)
+                .iter()
+                .rev()
+                .find(worked)
+                .map(|_| ()))
         })?
     })
     .await
@@ -365,7 +421,9 @@ enum Delivery {
 /// The AI harness that a fork asked for from `tab` runs: that tab's, or its workspace's.
 fn callers_harness(workspace: &WorkspaceStore, tab: &str) -> Result<String, Refusal> {
     let tabs = &workspace.file().app_states;
-    let its_own = tabs.get(tab).filter(|tab| tab.application_id.starts_with(AI_HARNESS_PREFIX));
+    let its_own = tabs
+        .get(tab)
+        .filter(|tab| tab.application_id.starts_with(AI_HARNESS_PREFIX));
     match its_own {
         Some(tab) => Ok(tab.application_id.clone()),
         None => Ok(tabs[&harness(workspace)?].application_id.clone()),
@@ -375,7 +433,10 @@ fn callers_harness(workspace: &WorkspaceStore, tab: &str) -> Result<String, Refu
 fn delivery(session: &SessionStore, application_id: &str) -> Result<Delivery, Refusal> {
     let app = session.registry().get(application_id);
     let Some(AppKind::AiHarness { command, agent, .. }) = app.map(|app| &app.kind) else {
-        return Err(Refusal::new("no_agent", format!("The AI harness {application_id} is not in TreeTerm's settings")));
+        return Err(Refusal::new(
+            "no_agent",
+            format!("The AI harness {application_id} is not in TreeTerm's settings"),
+        ));
     };
     if agent.begins_with_prompt(command) {
         return Ok(Delivery::Argument);
@@ -392,11 +453,22 @@ fn delivery(session: &SessionStore, application_id: &str) -> Result<Delivery, Re
     ))
 }
 
-async fn fork(session: &WeakEntity<SessionStore>, caller: &Caller, asked: Fork, cx: &mut AsyncApp) -> Outcome {
+async fn fork(
+    session: &WeakEntity<SessionStore>,
+    caller: &Caller,
+    asked: Fork,
+    cx: &mut AsyncApp,
+) -> Outcome {
     let parent = find(session, &caller.workspace, cx)?;
-    let (title, branch) = (asked.title.trim().to_owned(), asked.branch.trim().to_owned());
+    let (title, branch) = (
+        asked.title.trim().to_owned(),
+        asked.branch.trim().to_owned(),
+    );
     if title.is_empty() || branch.is_empty() {
-        return Err(Refusal::new("invalid_name", "The title or the branch is empty"));
+        return Err(Refusal::new(
+            "invalid_name",
+            "The title or the branch is empty",
+        ));
     }
     if let Some(problem) = name_problem(&branch) {
         return Err(Refusal::new("invalid_name", problem));
@@ -409,13 +481,22 @@ async fn fork(session: &WeakEntity<SessionStore>, caller: &Caller, asked: Fork, 
     let options = ChildOptions {
         display_name: Some(title),
         branch_name: BranchName::Chosen,
-        first_tab: FirstTab::Harness { application_id: harness, prompt: FirstPrompt::Text(asked.prompt.clone()) },
+        first_tab: FirstTab::Harness {
+            application_id: harness,
+            prompt: FirstPrompt::Text(asked.prompt.clone()),
+        },
         show: ShowChild::No,
         ..ChildOptions::default()
     };
     let source = ChildSource::NewBranch { name: branch };
-    let child = change(session, cx, |s, cx| s.create_child(&caller.workspace, source, options, cx))?.map_err(failed)?;
-    let timed_out = Refusal::new("timeout", format!("Workspace {child} is still being created"));
+    let child = change(session, cx, |s, cx| {
+        s.create_child(&caller.workspace, source, options, cx)
+    })?
+    .map_err(failed)?;
+    let timed_out = Refusal::new(
+        "timeout",
+        format!("Workspace {child} is still being created"),
+    );
     let workspace = poll(START_TIMEOUT, timed_out, cx, |cx| {
         look(session, cx, |s, _| match s.entry(&child) {
             Some(WorkspaceEntry::Loaded(store)) => Ok(Some(store.downgrade())),
@@ -428,12 +509,15 @@ async fn fork(session: &WeakEntity<SessionStore>, caller: &Caller, asked: Fork, 
     .await?;
     // From here on the workspace is there: say so with whatever goes wrong.
     match begin(&workspace, delivery, &asked.prompt, cx).await {
-        Ok(()) => look(&workspace, cx, |w, _| {
-            json!({ "workspace": child, "path": w.workspace().path, "branch": w.file().git_branch })
-        }),
-        Err(Refusal { code, message }) => {
-            Err(Refusal::new(code, format!("Workspace {child} was created, but: {message}")))
-        }
+        Ok(()) => look(
+            &workspace,
+            cx,
+            |w, _| json!({ "workspace": child, "path": w.workspace().path, "branch": w.file().git_branch }),
+        ),
+        Err(Refusal { code, message }) => Err(Refusal::new(
+            code,
+            format!("Workspace {child} was created, but: {message}"),
+        )),
     }
 }
 
@@ -463,10 +547,14 @@ async fn started(workspace: &WeakEntity<WorkspaceStore>, cx: &mut AsyncApp) -> R
             if w.running_harness().is_some() {
                 return Ok(Some(()));
             }
-            let failed = w.file().app_states.keys().find_map(|tab| match w.tab_content(tab) {
-                Some(TabContent::Failed(error)) => Some(error),
-                Some(_) | None => None,
-            });
+            let failed = w
+                .file()
+                .app_states
+                .keys()
+                .find_map(|tab| match w.tab_content(tab) {
+                    Some(TabContent::Failed(error)) => Some(error),
+                    Some(_) | None => None,
+                });
             match failed {
                 Some(error) => Err(Refusal::new("no_agent", error)),
                 None if w.has_harness_tab() => Ok(None),
@@ -479,17 +567,22 @@ async fn started(workspace: &WeakEntity<WorkspaceStore>, cx: &mut AsyncApp) -> R
 
 /// The agent is past its start-up, and takes a prompt.
 async fn ready(workspace: &WeakEntity<WorkspaceStore>, cx: &mut AsyncApp) -> Result<(), Refusal> {
-    let timed_out = Refusal::new("timeout", "The agent did not get ready: it was not prompted");
+    let timed_out = Refusal::new(
+        "timeout",
+        "The agent did not get ready: it was not prompted",
+    );
     poll(START_TIMEOUT, timed_out, cx, |cx| {
         look(workspace, cx, |w, cx| {
             harness(w)?;
             match verdict(w, cx) {
                 Some(Verdict::Idle { .. }) => Ok(Some(())),
-                Some(Verdict::Blocked { rule }) => {
-                    Err(Refusal::new("agent_blocked", format!("The agent waits for the user ({rule})")))
-                }
+                Some(Verdict::Blocked { rule }) => Err(Refusal::new(
+                    "agent_blocked",
+                    format!("The agent waits for the user ({rule})"),
+                )),
                 // Its terminal may still be attaching.
-                Some(Verdict::Working { .. } | Verdict::Covered { .. } | Verdict::NoMatch) | None => Ok(None),
+                Some(Verdict::Working { .. } | Verdict::Covered { .. } | Verdict::NoMatch)
+                | None => Ok(None),
             }
         })?
     })
@@ -502,7 +595,9 @@ mod tests {
 
     #[test]
     fn blank_lines_do_not_push_the_text_out() {
-        let terminal: Vec<String> = ["old", "", " ", "answer", "", "", "", "> ", "", ""].map(str::to_owned).into();
+        let terminal: Vec<String> = ["old", "", " ", "answer", "", "", "", "> ", "", ""]
+            .map(str::to_owned)
+            .into();
         assert_eq!(last_lines(&terminal, 80), "old\n \nanswer\n\n> ");
         assert_eq!(last_lines(&terminal, 3), "answer\n\n> ");
         assert_eq!(last_lines(&terminal, 0), "");

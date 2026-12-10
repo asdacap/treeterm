@@ -72,7 +72,8 @@ struct HtmlData {
 
 fn data() -> &'static HtmlData {
     static DATA: LazyLock<HtmlData> = LazyLock::new(|| {
-        serde_json::from_str(include_str!("../data/html.json")).unwrap_or_else(|error| panic!("data/html.json: {error}"))
+        serde_json::from_str(include_str!("../data/html.json"))
+            .unwrap_or_else(|error| panic!("data/html.json: {error}"))
     });
     &DATA
 }
@@ -84,7 +85,10 @@ pub(crate) fn tags() -> &'static [Tag] {
 
 /// The element named `name`, in any case.
 pub(crate) fn tag(name: &str) -> Option<&'static Tag> {
-    data().tags.iter().find(|tag| tag.name.eq_ignore_ascii_case(name))
+    data()
+        .tags
+        .iter()
+        .find(|tag| tag.name.eq_ignore_ascii_case(name))
 }
 
 /// Whether the element named `name` (in any case) is void: it has no end tag.
@@ -106,7 +110,10 @@ pub(crate) fn values(tag: &str, attribute: &str) -> Vec<&'static Value> {
     let mut found = Vec::new();
     for entry in attributes(tag).filter(|entry| entry.name.to_lowercase() == attribute) {
         found.extend(&entry.values);
-        let set = entry.value_set.as_deref().and_then(|name| data().value_sets.iter().find(|set| set.name == name));
+        let set = entry
+            .value_set
+            .as_deref()
+            .and_then(|name| data().value_sets.iter().find(|set| set.name == name));
         found.extend(set.map_or(&[][..], |set| &set.values[..]));
     }
     found
@@ -121,7 +128,10 @@ pub(crate) fn documentation(description: Option<&str>, references: &[Reference])
         if !value.is_empty() {
             value.push_str("\n\n");
         }
-        let links: Vec<String> = references.iter().map(|reference| format!("[{}]({})", reference.name, reference.url)).collect();
+        let links: Vec<String> = references
+            .iter()
+            .map(|reference| format!("[{}]({})", reference.name, reference.url))
+            .collect();
         value.push_str(&links.join(" | "));
     }
     (!value.is_empty()).then_some(value)
@@ -145,20 +155,46 @@ mod tests {
     fn the_data_is_read() {
         assert_eq!(tags().len(), 113);
         assert!(is_void("BR") && !is_void("div") && !is_void("nope"));
-        assert_eq!(attributes("a").next().map(|attribute| attribute.name.as_str()), Some("href"));
+        assert_eq!(
+            attributes("a")
+                .next()
+                .map(|attribute| attribute.name.as_str()),
+            Some("href")
+        );
         assert!(attributes("nope").any(|attribute| attribute.name == "class"));
-        let types: Vec<&str> = values("INPUT", "Type").iter().map(|value| value.name.as_str()).collect();
+        let types: Vec<&str> = values("INPUT", "Type")
+            .iter()
+            .map(|value| value.name.as_str())
+            .collect();
         assert_eq!(types[..3], ["hidden", "text", "search"]);
         assert!(values("a", "href").is_empty());
-        assert_eq!(entities().iter().find(|(name, _)| name == "amp;").map(|(_, text)| text.as_str()), Some("&"));
+        assert_eq!(
+            entities()
+                .iter()
+                .find(|(name, _)| name == "amp;")
+                .map(|(_, text)| text.as_str()),
+            Some("&")
+        );
     }
 
     #[test]
     fn documentation_is_the_description_then_the_references() {
-        let mdn = [Reference { name: "MDN Reference".to_owned(), url: "https://mdn/x".to_owned() }];
-        assert_eq!(documentation(Some("A thing."), &mdn).as_deref(), Some("A thing.\n\n[MDN Reference](https://mdn/x)"));
-        assert_eq!(documentation(None, &mdn).as_deref(), Some("[MDN Reference](https://mdn/x)"));
-        assert_eq!(documentation(Some("A thing."), &[]).as_deref(), Some("A thing."));
+        let mdn = [Reference {
+            name: "MDN Reference".to_owned(),
+            url: "https://mdn/x".to_owned(),
+        }];
+        assert_eq!(
+            documentation(Some("A thing."), &mdn).as_deref(),
+            Some("A thing.\n\n[MDN Reference](https://mdn/x)")
+        );
+        assert_eq!(
+            documentation(None, &mdn).as_deref(),
+            Some("[MDN Reference](https://mdn/x)")
+        );
+        assert_eq!(
+            documentation(Some("A thing."), &[]).as_deref(),
+            Some("A thing.")
+        );
         assert_eq!(documentation(None, &[]), None);
     }
 }

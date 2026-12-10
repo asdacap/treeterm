@@ -29,13 +29,15 @@ use gpui_kit::component::input::{self, InputEvent, InputState};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, App, Context, DispatchPhase, Div, Entity, FocusHandle, HitboxBehavior,
-    MouseDownEvent, SharedString, Subscription, Task, WeakEntity, Window, canvas, div, px, relative, rgb,
+    Animation, AnimationExt as _, AnyElement, App, Context, DispatchPhase, Div, Entity,
+    FocusHandle, HitboxBehavior, MouseDownEvent, SharedString, Subscription, Task, WeakEntity,
+    Window, canvas, div, px, relative, rgb,
 };
 use gpui_webview::WebView;
 use treeterm_model::apps::{
-    MarkdownLink, PAGE_PROBE_SCRIPT, PageContent, ProxiedPages, TabNavigation, is_allowed_webview_url,
-    is_markdown_page, markdown_link, page_content, resolve_address, tab_navigation,
+    MarkdownLink, PAGE_PROBE_SCRIPT, PageContent, ProxiedPages, TabNavigation,
+    is_allowed_webview_url, is_markdown_page, markdown_link, page_content, resolve_address,
+    tab_navigation,
 };
 use treeterm_model::page_nav::{NavInput, PageNav, PageState, Reload};
 use treeterm_model::workspace_store::WorkspaceStore;
@@ -92,7 +94,11 @@ pub struct BrowserView {
 
 /// Open a URL in the system browser. Runs on a webview thread, so no GPUI context.
 fn open_externally(url: &str) {
-    let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
     if let Err(error) = std::process::Command::new(opener).arg(url).spawn() {
         tracing::error!(%error, %url, "cannot open URL in the system browser");
     }
@@ -101,10 +107,18 @@ fn open_externally(url: &str) {
 impl BrowserView {
     /// A page opening `url`, under Home going to `home`. Each page it shows is remembered in
     /// the state of the tab `tab_id` (Electron's page memory), so the tab reopens there.
-    pub fn new(url: String, home: String, workspace: WeakEntity<WorkspaceStore>, tab_id: String) -> Self {
+    pub fn new(
+        url: String,
+        home: String,
+        workspace: WeakEntity<WorkspaceStore>,
+        tab_id: String,
+    ) -> Self {
         // One scheme per tab: WebKitGTK registers schemes per web context.
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-        let proxy = format!("treeterm-page{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+        let proxy = format!(
+            "treeterm-page{}",
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        );
         Self {
             // As a URL reads back (`http://localhost:8765/`); an address it cannot read stays as given.
             nav: PageNav::new(resolve_address(&url, &url).unwrap_or(url), proxy.clone()),
@@ -137,7 +151,8 @@ impl BrowserView {
     /// The native view shows while the tab does, unless rendered markdown or a failed load
     /// covers it.
     fn sync_visibility(&mut self, cx: &mut Context<Self>) {
-        let visible = self.shown && self.content == PageContent::Web && *self.nav.page() == PageState::Shown;
+        let visible =
+            self.shown && self.content == PageContent::Web && *self.nav.page() == PageState::Shown;
         if let Page::Live(webview) = &self.page {
             webview.update(cx, |w, _| if visible { w.show() } else { w.hide() });
         }
@@ -149,11 +164,13 @@ impl BrowserView {
             return;
         };
         self.webview(cx, |w| {
-            let sent = w.raw().evaluate_script_with_callback(PAGE_PROBE_SCRIPT, move |result| {
-                if events.send(PageEvent::Probed(result)).is_err() {
-                    tracing::debug!("browser tab closed while its page was probed");
-                }
-            });
+            let sent = w
+                .raw()
+                .evaluate_script_with_callback(PAGE_PROBE_SCRIPT, move |result| {
+                    if events.send(PageEvent::Probed(result)).is_err() {
+                        tracing::debug!("browser tab closed while its page was probed");
+                    }
+                });
             if let Err(error) = sent {
                 tracing::error!(%error, "browser page probe");
             }
@@ -171,13 +188,17 @@ impl BrowserView {
 
     fn build(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !is_allowed_webview_url(self.nav.current()) {
-            self.page = Page::Failed(format!("Only localhost pages can be shown: {}", self.nav.current()));
+            self.page = Page::Failed(format!(
+                "Only localhost pages can be shown: {}",
+                self.nav.current()
+            ));
             return;
         }
         let (events, mut updates) = tokio::sync::mpsc::unbounded_channel();
         self.events = Some(events.clone());
         let (undisplayable, observed) = (events.clone(), events.clone());
-        let (proxy, guard_proxy, proxied) = (self.proxy.clone(), self.proxy.clone(), self.proxied.clone());
+        let (proxy, guard_proxy, proxied) =
+            (self.proxy.clone(), self.proxy.clone(), self.proxied.clone());
         let builder = wry::WebViewBuilder::new()
             .with_url(self.nav.current())
             .with_navigation_handler(move |url| match tab_navigation(&url, &guard_proxy) {
@@ -245,7 +266,9 @@ impl BrowserView {
                 if effects.navigated
                     && let Some(workspace) = self.memory.0.upgrade()
                 {
-                    workspace.update(cx, |w, cx| w.remember_page(&self.memory.1, &self.url, self.nav.current(), cx));
+                    workspace.update(cx, |w, cx| {
+                        w.remember_page(&self.memory.1, &self.url, self.nav.current(), cx)
+                    });
                 }
                 if effects.load_ended {
                     self.probe(cx);
@@ -253,7 +276,11 @@ impl BrowserView {
             }
             // Its load ends as aborted ([`NavInput::Failed`]), so it did not fail.
             PageEvent::Undisplayable(url) => {
-                let proxied = if is_allowed_webview_url(&url) { self.proxied.borrow_mut().proxy(&self.proxy, &url) } else { None };
+                let proxied = if is_allowed_webview_url(&url) {
+                    self.proxied.borrow_mut().proxy(&self.proxy, &url)
+                } else {
+                    None
+                };
                 match proxied {
                     Some(proxied) => self.load(proxied, cx),
                     None => tracing::error!(%url, "the browser tab cannot show this page"),
@@ -325,31 +352,35 @@ impl BrowserView {
         }
         let current = self.nav.current().to_owned();
         let address = cx.new(|cx| InputState::new(window, cx).default_value(current));
-        self._address = vec![cx.subscribe_in(&address, window, |view, input, event: &InputEvent, window, cx| match event {
-            InputEvent::Focus => input.update(cx, |input, cx| input.select_all(window, cx)),
-            InputEvent::Change => {
-                view.draft = Draft::Editing { error: None };
-                cx.notify();
-            }
-            InputEvent::PressEnter { .. } => {
-                let typed = input.read(cx).value().to_string();
-                match resolve_address(&typed, view.nav.current()) {
-                    Ok(target) => {
-                        view.draft = Draft::Idle;
-                        window.blur(cx);
-                        view.load(target, cx);
-                    }
-                    Err(error) => view.draft = Draft::Editing { error: Some(error) },
-                }
-                cx.notify();
-            }
-            InputEvent::Blur => {
-                if let Draft::Editing { error: None } = view.draft {
-                    view.draft = Draft::Idle;
+        self._address = vec![cx.subscribe_in(
+            &address,
+            window,
+            |view, input, event: &InputEvent, window, cx| match event {
+                InputEvent::Focus => input.update(cx, |input, cx| input.select_all(window, cx)),
+                InputEvent::Change => {
+                    view.draft = Draft::Editing { error: None };
                     cx.notify();
                 }
-            }
-        })];
+                InputEvent::PressEnter { .. } => {
+                    let typed = input.read(cx).value().to_string();
+                    match resolve_address(&typed, view.nav.current()) {
+                        Ok(target) => {
+                            view.draft = Draft::Idle;
+                            window.blur(cx);
+                            view.load(target, cx);
+                        }
+                        Err(error) => view.draft = Draft::Editing { error: Some(error) },
+                    }
+                    cx.notify();
+                }
+                InputEvent::Blur => {
+                    if let Draft::Editing { error: None } = view.draft {
+                        view.draft = Draft::Idle;
+                        cx.notify();
+                    }
+                }
+            },
+        )];
         self.address = Some(address.clone());
         address
     }
@@ -373,14 +404,24 @@ fn proxy_response(page: Option<String>) -> wry::http::Response<std::borrow::Cow<
         .enable_all()
         .build()
         .map_err(|error| error.to_string())
-        .and_then(|rt| rt.block_on(treeterm_core::http::fetch_page(&page)).map_err(|error| error.to_string()));
+        .and_then(|rt| {
+            rt.block_on(treeterm_core::http::fetch_page(&page))
+                .map_err(|error| error.to_string())
+        });
     match fetched {
-        Ok(fetched) if is_markdown_page(&fetched.content_type, &page) => {
-            text(fetched.status, String::from_utf8_lossy(&fetched.body).into_owned())
-        }
+        Ok(fetched) if is_markdown_page(&fetched.content_type, &page) => text(
+            fetched.status,
+            String::from_utf8_lossy(&fetched.body).into_owned(),
+        ),
         Ok(fetched) => {
             open_externally(&page);
-            text(200, format!("`{page}` ({}) cannot be shown here; it was opened in the system browser.", fetched.content_type))
+            text(
+                200,
+                format!(
+                    "`{page}` ({}) cannot be shown here; it was opened in the system browser.",
+                    fetched.content_type
+                ),
+            )
         }
         Err(error) => text(502, format!("Cannot load `{page}`: {error}")),
     }
@@ -388,7 +429,13 @@ fn proxy_response(page: Option<String>) -> wry::http::Response<std::borrow::Cow<
 
 /// `.webapp-toolbar button`: a 14px glyph, 2px 8px padding, transparent until hovered;
 /// 35% when disabled.
-fn toolbar_button(id: &'static str, glyph: &'static str, title: &'static str, enabled: bool, cx: &gpui_kit::App) -> gpui_kit::Stateful<gpui_kit::Div> {
+fn toolbar_button(
+    id: &'static str,
+    glyph: &'static str,
+    title: &'static str,
+    enabled: bool,
+    cx: &gpui_kit::App,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
     let c = colors(cx);
     let hover = c.bg_hover;
     div()
@@ -403,7 +450,9 @@ fn toolbar_button(id: &'static str, glyph: &'static str, title: &'static str, en
         .line_height(px(18.))
         .text_color(c.text_primary)
         .child(glyph)
-        .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(title).build(window, cx))
+        .tooltip(move |window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new(title).build(window, cx)
+        })
         .when(enabled, |d| d.cursor_pointer().hover(move |d| d.bg(hover)))
         .when(!enabled, |d| d.opacity(0.35))
 }
@@ -419,8 +468,18 @@ fn load_failure(url: &str, cx: &gpui_kit::App) -> impl IntoElement {
             .mt(px(80.))
             .px(px(24.))
             .gap(px(12.))
-            .child(div().text_size(px(24.)).text_color(c.text_primary).child("This site can’t be reached"))
-            .child(div().text_size(px(14.)).text_color(c.text_secondary).child(format!("Could not load {url}"))),
+            .child(
+                div()
+                    .text_size(px(24.))
+                    .text_color(c.text_primary)
+                    .child("This site can’t be reached"),
+            )
+            .child(
+                div()
+                    .text_size(px(14.))
+                    .text_color(c.text_secondary)
+                    .child(format!("Could not load {url}")),
+            ),
     )
 }
 
@@ -437,7 +496,8 @@ impl Render for BrowserView {
             address.update(cx, |input, cx| input.set_value(current, window, cx));
         }
         let c = colors(cx);
-        let (error, border, accent, bg_primary, bg_secondary) = (c.error, c.border, c.accent, c.bg_primary, c.bg_secondary);
+        let (error, border, accent, bg_primary, bg_secondary) =
+            (c.error, c.border, c.accent, c.bg_primary, c.bg_secondary);
         let focused = gpui_kit::Focusable::focus_handle(address.read(cx), cx).is_focused(window);
         let invalid = match &self.draft {
             Draft::Editing { error: Some(error) } => Some(error.clone()),
@@ -445,7 +505,11 @@ impl Render for BrowserView {
         };
         let body: AnyElement = match &self.page {
             Page::NotBuilt => div().into_any_element(),
-            Page::Failed(message) => div().p_4().text_color(error).child(message.clone()).into_any_element(),
+            Page::Failed(message) => div()
+                .p_4()
+                .text_color(error)
+                .child(message.clone())
+                .into_any_element(),
             Page::Live(webview) => match (self.nav.page(), &self.content) {
                 // The webview keeps its place (hidden) under the message.
                 (PageState::Failed { url }, _) => div()
@@ -457,9 +521,18 @@ impl Render for BrowserView {
                 (PageState::Shown, PageContent::Web) => {
                     let focus = gpui_kit::Focusable::focus_handle(webview.read(cx), cx);
                     let page = webview.clone();
-                    let edit = move |command, cx: &mut App| webview_native::edit(page.read(cx).raw(), command);
-                    page_edits(div().size_full().bg(gpui_kit::white()).child(webview.clone()), focus, edit)
-                        .into_any_element()
+                    let edit = move |command, cx: &mut App| {
+                        webview_native::edit(page.read(cx).raw(), command)
+                    };
+                    page_edits(
+                        div()
+                            .size_full()
+                            .bg(gpui_kit::white())
+                            .child(webview.clone()),
+                        focus,
+                        edit,
+                    )
+                    .into_any_element()
                 }
                 // `.webapp-markdown`: the webview keeps its place (hidden) under the page.
                 (PageState::Shown, PageContent::Markdown(text)) => {
@@ -468,37 +541,57 @@ impl Render for BrowserView {
                         SharedString::from(format!("page-markdown-{}", self.nav.current())),
                         text.clone(),
                         &self.markdown_scroll,
-                        move |href, _, cx| match this.update(cx, |view, cx| view.follow_markdown_link(href, cx)) {
+                        move |href, _, cx| match this
+                            .update(cx, |view, cx| view.follow_markdown_link(href, cx))
+                        {
                             Ok(()) | Err(_) => {} // Err: the tab closed
                         },
                         window,
                         cx,
                     );
-                    div().relative().size_full().child(webview.clone()).child(div().absolute().inset_0().child(preview)).into_any_element()
+                    div()
+                        .relative()
+                        .size_full()
+                        .child(webview.clone())
+                        .child(div().absolute().inset_0().child(preview))
+                        .into_any_element()
                 }
             },
         };
-        let (can_back, can_forward, loading) = (self.nav.can_go_back(), self.nav.can_go_forward(), self.nav.loading());
-        let tip: SharedString = invalid.clone().unwrap_or_else(|| address.read(cx).value().to_string()).into();
+        let (can_back, can_forward, loading) = (
+            self.nav.can_go_back(),
+            self.nav.can_go_forward(),
+            self.nav.loading(),
+        );
+        let tip: SharedString = invalid
+            .clone()
+            .unwrap_or_else(|| address.read(cx).value().to_string())
+            .into();
         let field = div()
             .id("webapp-address")
             .flex_1()
             .min_w_0()
             .mx(px(4.))
             // Escape drops what was typed and leaves the bar, also when nothing was.
-            .on_key_down(cx.listener(|view, event: &gpui_kit::KeyDownEvent, window, cx| {
-                if event.keystroke.key == "escape" {
-                    view.draft = Draft::Idle;
-                    window.blur(cx);
-                    cx.notify();
-                }
-            }))
+            .on_key_down(
+                cx.listener(|view, event: &gpui_kit::KeyDownEvent, window, cx| {
+                    if event.keystroke.key == "escape" {
+                        view.draft = Draft::Idle;
+                        window.blur(cx);
+                        cx.notify();
+                    }
+                }),
+            )
             .child(
                 crate::ui::field(
                     &address,
                     crate::ui::FieldStyle {
                         bg: bg_primary,
-                        border: if invalid.is_some() { rgb(0xf44336).into() } else { border },
+                        border: if invalid.is_some() {
+                            rgb(0xf44336).into()
+                        } else {
+                            border
+                        },
                         radius: 14.,
                         pad: (4., 12.),
                         size: 12.,
@@ -510,7 +603,9 @@ impl Render for BrowserView {
                 )
                 .when(focused && invalid.is_none(), |d| d.border_color(accent)),
             )
-            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx));
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+            });
         let mut toolbar = h_flex()
             .relative()
             .flex_shrink_0()
@@ -521,23 +616,38 @@ impl Render for BrowserView {
             .border_color(border)
             .bg(bg_secondary)
             .text_size(px(12.))
-            .child(toolbar_button("page-back", "←", "Back", can_back, cx).when(can_back, |d| {
-                d.on_click(cx.listener(|view, _, _, cx| view.back(cx)))
-            }))
-            .child(toolbar_button("page-forward", "→", "Forward", can_forward, cx).when(can_forward, |d| {
-                d.on_click(cx.listener(|view, _, _, cx| view.forward(cx)))
-            }));
+            .child(
+                toolbar_button("page-back", "←", "Back", can_back, cx).when(can_back, |d| {
+                    d.on_click(cx.listener(|view, _, _, cx| view.back(cx)))
+                }),
+            )
+            .child(
+                toolbar_button("page-forward", "→", "Forward", can_forward, cx)
+                    .when(can_forward, |d| {
+                        d.on_click(cx.listener(|view, _, _, cx| view.forward(cx)))
+                    }),
+            );
         toolbar = if loading {
-            toolbar.child(toolbar_button("page-stop", "✕", "Stop", true, cx).on_click(cx.listener(|view, _, _, cx| view.stop(cx))))
+            toolbar.child(
+                toolbar_button("page-stop", "✕", "Stop", true, cx)
+                    .on_click(cx.listener(|view, _, _, cx| view.stop(cx))),
+            )
         } else {
-            toolbar.child(toolbar_button("page-reload", "⟳", "Reload", true, cx).on_click(cx.listener(|view, _, _, cx| view.reload(cx))))
+            toolbar.child(
+                toolbar_button("page-reload", "⟳", "Reload", true, cx)
+                    .on_click(cx.listener(|view, _, _, cx| view.reload(cx))),
+            )
         };
         let home = self.url.clone();
         let external = self.nav.current().to_owned();
         toolbar = toolbar
-            .child(toolbar_button("page-home", "⌂", "Home", true, cx).on_click(cx.listener(move |view, _, _, cx| {
-                view.load(home.clone(), cx);
-            })))
+            .child(
+                toolbar_button("page-home", "⌂", "Home", true, cx).on_click(cx.listener(
+                    move |view, _, _, cx| {
+                        view.load(home.clone(), cx);
+                    },
+                )),
+            )
             .child(field)
             .child(
                 toolbar_button("page-external", "↗", "Open in external browser", true, cx)
@@ -546,13 +656,28 @@ impl Render for BrowserView {
             // An indeterminate progress line under the toolbar while the page loads.
             .when(loading, |d| {
                 d.child(
-                    div().absolute().left_0().right_0().bottom(px(-1.)).h(px(2.)).overflow_hidden().child(
-                        div().absolute().top_0().h_full().w(relative(0.3)).bg(accent).with_animation(
-                            "page-progress",
-                            Animation::new(Duration::from_secs(1)).repeat().with_easing(gpui_kit::ease_in_out),
-                            |bar, delta| bar.left(relative(-0.3 + 1.3 * delta)),
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom(px(-1.))
+                        .h(px(2.))
+                        .overflow_hidden()
+                        .child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .h_full()
+                                .w(relative(0.3))
+                                .bg(accent)
+                                .with_animation(
+                                    "page-progress",
+                                    Animation::new(Duration::from_secs(1))
+                                        .repeat()
+                                        .with_easing(gpui_kit::ease_in_out),
+                                    |bar, delta| bar.left(relative(-0.3 + 1.3 * delta)),
+                                ),
                         ),
-                    ),
                 )
             });
         // Cmd/Ctrl+L focuses the address bar.
@@ -561,7 +686,9 @@ impl Render for BrowserView {
             .size_full()
             .on_key_down(move |event: &gpui_kit::KeyDownEvent, window, cx| {
                 let keystroke = &event.keystroke;
-                if (keystroke.modifiers.platform || keystroke.modifiers.control) && keystroke.key == "l" {
+                if (keystroke.modifiers.platform || keystroke.modifiers.control)
+                    && keystroke.key == "l"
+                {
                     cx.stop_propagation();
                     focus_address.update(cx, |input, cx| input.focus(window, cx));
                 }
@@ -571,23 +698,36 @@ impl Render for BrowserView {
     }
 }
 
-
 /// A shown page's part in the Edit menu, as Electron's edit roles act on a focused `<webview>`.
 /// A press on the page gives its webview's `focus` GPUI's focus: WebKitGTK passes presses on to
 /// GPUI (AppKit does not, see `menus::FocusedPage`). While it has the focus, the Edit menu's
 /// commands go to the page (`edit`), not to the field GPUI's focus was on before. A press on
 /// what lies above the page (a dialog, under which the page is hidden, or a menu) does not
 /// reach it, and leaves the focus where that press puts it.
-fn page_edits(page: Div, focus: FocusHandle, edit: impl Fn(EditCommand, &mut App) + 'static) -> Div {
+fn page_edits(
+    page: Div,
+    focus: FocusHandle,
+    edit: impl Fn(EditCommand, &mut App) + 'static,
+) -> Div {
     let edit = Rc::new(edit);
     let to_page = |command: EditCommand| {
         let edit = edit.clone();
         move |cx: &mut App| edit(command, cx)
     };
-    let (undo, redo, cut) = (to_page(EditCommand::Undo), to_page(EditCommand::Redo), to_page(EditCommand::Cut));
-    let (copy, paste, plain) =
-        (to_page(EditCommand::Copy), to_page(EditCommand::Paste), to_page(EditCommand::PasteAsPlainText));
-    let (delete, select_all) = (to_page(EditCommand::Delete), to_page(EditCommand::SelectAll));
+    let (undo, redo, cut) = (
+        to_page(EditCommand::Undo),
+        to_page(EditCommand::Redo),
+        to_page(EditCommand::Cut),
+    );
+    let (copy, paste, plain) = (
+        to_page(EditCommand::Copy),
+        to_page(EditCommand::Paste),
+        to_page(EditCommand::PasteAsPlainText),
+    );
+    let (delete, select_all) = (
+        to_page(EditCommand::Delete),
+        to_page(EditCommand::SelectAll),
+    );
     let pressed = canvas(
         |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
         move |_, page, window, _| {
@@ -731,30 +871,77 @@ impl AssetPageView {
     /// and `standard_fonts/`.
     pub fn pdf(bytes: std::sync::Arc<Vec<u8>>, name: &str) -> Self {
         let files = [
-            ("index.html".to_owned(), ("text/html; charset=utf-8", Asset::Static(PDF_VIEWER_HTML))),
-            ("viewer.js".to_owned(), ("text/javascript; charset=utf-8", Asset::Static(PDF_VIEWER_JS))),
-            ("viewer.css".to_owned(), ("text/css; charset=utf-8", Asset::Static(PDF_VIEWER_CSS))),
-            ("pdf.worker.mjs".to_owned(), ("text/javascript; charset=utf-8", Asset::Static(PDF_WORKER_JS))),
-            ("document.pdf".to_owned(), ("application/pdf", Asset::Shared(bytes))),
+            (
+                "index.html".to_owned(),
+                ("text/html; charset=utf-8", Asset::Static(PDF_VIEWER_HTML)),
+            ),
+            (
+                "viewer.js".to_owned(),
+                (
+                    "text/javascript; charset=utf-8",
+                    Asset::Static(PDF_VIEWER_JS),
+                ),
+            ),
+            (
+                "viewer.css".to_owned(),
+                ("text/css; charset=utf-8", Asset::Static(PDF_VIEWER_CSS)),
+            ),
+            (
+                "pdf.worker.mjs".to_owned(),
+                (
+                    "text/javascript; charset=utf-8",
+                    Asset::Static(PDF_WORKER_JS),
+                ),
+            ),
+            (
+                "document.pdf".to_owned(),
+                ("application/pdf", Asset::Shared(bytes)),
+            ),
             (
                 "name".to_owned(),
-                ("text/plain; charset=utf-8", Asset::Shared(std::sync::Arc::new(name.as_bytes().to_vec()))),
+                (
+                    "text/plain; charset=utf-8",
+                    Asset::Shared(std::sync::Arc::new(name.as_bytes().to_vec())),
+                ),
             ),
         ];
-        let data = PDF_VIEWER_DATA
-            .iter()
-            .map(|(path, bytes)| ((*path).to_owned(), ("application/octet-stream", Asset::Static(bytes))));
-        Self::new(files.into_iter().chain(data).collect(), "index.html".to_owned(), "the PDF")
+        let data = PDF_VIEWER_DATA.iter().map(|(path, bytes)| {
+            (
+                (*path).to_owned(),
+                ("application/octet-stream", Asset::Static(bytes)),
+            )
+        });
+        Self::new(
+            files.into_iter().chain(data).collect(),
+            "index.html".to_owned(),
+            "the PDF",
+        )
     }
 
     /// `format` is the model's extension (`stl`, `glb`, …), as the viewer's parsers are keyed.
     pub fn model(bytes: std::sync::Arc<Vec<u8>>, format: &str) -> Self {
         let files = [
-            ("index.html".to_owned(), ("text/html; charset=utf-8", Asset::Static(MODEL_VIEWER_HTML))),
-            ("viewer.js".to_owned(), ("text/javascript; charset=utf-8", Asset::Static(MODEL_VIEWER_JS))),
-            ("model".to_owned(), ("application/octet-stream", Asset::Shared(bytes))),
+            (
+                "index.html".to_owned(),
+                ("text/html; charset=utf-8", Asset::Static(MODEL_VIEWER_HTML)),
+            ),
+            (
+                "viewer.js".to_owned(),
+                (
+                    "text/javascript; charset=utf-8",
+                    Asset::Static(MODEL_VIEWER_JS),
+                ),
+            ),
+            (
+                "model".to_owned(),
+                ("application/octet-stream", Asset::Shared(bytes)),
+            ),
         ];
-        Self::new(files.into_iter().collect(), format!("index.html?format={format}"), "the 3D model")
+        Self::new(
+            files.into_iter().collect(),
+            format!("index.html?format={format}"),
+            "the 3D model",
+        )
     }
 
     /// An image GPUI cannot decode (AVIF), drawn by WebKit as `FileViewer` draws images:
@@ -763,13 +950,27 @@ impl AssetPageView {
     pub fn image(bytes: std::sync::Arc<Vec<u8>>, mime: &'static str, alt: &str) -> Self {
         let page = image_page_html(alt).into_bytes();
         let files = [
-            ("index.html".to_owned(), ("text/html; charset=utf-8", Asset::Shared(std::sync::Arc::new(page)))),
+            (
+                "index.html".to_owned(),
+                (
+                    "text/html; charset=utf-8",
+                    Asset::Shared(std::sync::Arc::new(page)),
+                ),
+            ),
             ("image".to_owned(), (mime, Asset::Shared(bytes))),
         ];
-        Self::new(files.into_iter().collect(), "index.html".to_owned(), "the image")
+        Self::new(
+            files.into_iter().collect(),
+            "index.html".to_owned(),
+            "the image",
+        )
     }
 
-    fn new(files: std::collections::HashMap<String, (&'static str, Asset)>, entry: String, what: &'static str) -> Self {
+    fn new(
+        files: std::collections::HashMap<String, (&'static str, Asset)>,
+        entry: String,
+        what: &'static str,
+    ) -> Self {
         Self {
             files: std::sync::Arc::new(files),
             entry,
@@ -785,7 +986,11 @@ impl AssetPageView {
     /// first).
     pub fn print(&mut self, cx: &mut Context<Self>) {
         let result = match &self.page {
-            Page::Live(webview) => webview.read(cx).raw().print().map_err(|error| error.to_string()),
+            Page::Live(webview) => webview
+                .read(cx)
+                .raw()
+                .print()
+                .map_err(|error| error.to_string()),
             Page::NotBuilt | Page::Failed(_) => Err(format!("{} is not shown", self.what)),
         };
         match result {
@@ -821,13 +1026,18 @@ impl AssetPageView {
             PageMessage::Print => self.print(cx),
             PageMessage::PrintFailed(reason) => self.print_failed(reason, cx),
             PageMessage::Download => cx.emit(AssetPageEvent::Download),
-            PageMessage::Report(message) => tracing::info!(page = self.what, %message, "asset page"),
+            PageMessage::Report(message) => {
+                tracing::info!(page = self.what, %message, "asset page")
+            }
         }
     }
 
     fn build(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         static NEXT_SCHEME: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-        let scheme = format!("treeterm-asset{}", NEXT_SCHEME.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+        let scheme = format!(
+            "treeterm-asset{}",
+            NEXT_SCHEME.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        );
         let files = self.files.clone();
         let prefix = format!("{scheme}://");
         let (messages, mut received) = tokio::sync::mpsc::unbounded_channel::<String>();
@@ -840,17 +1050,25 @@ impl AssetPageView {
                             Asset::Static(bytes) => std::borrow::Cow::Borrowed(*bytes),
                             Asset::Shared(bytes) => std::borrow::Cow::Owned((**bytes).clone()),
                         };
-                        wry::http::Response::builder().header("Content-Type", *mime).body(body)
+                        wry::http::Response::builder()
+                            .header("Content-Type", *mime)
+                            .body(body)
                     }
-                    None => wry::http::Response::builder().status(404).body(std::borrow::Cow::Borrowed(&[][..])),
+                    None => wry::http::Response::builder()
+                        .status(404)
+                        .body(std::borrow::Cow::Borrowed(&[][..])),
                 };
-                response.unwrap_or_else(|_| wry::http::Response::new(std::borrow::Cow::Borrowed(&[][..])))
+                response.unwrap_or_else(|_| {
+                    wry::http::Response::new(std::borrow::Cow::Borrowed(&[][..]))
+                })
             })
             .with_url(format!("{scheme}://localhost/{}", self.entry))
             .with_on_page_load_handler({
                 let what = self.what;
                 move |event, _url| match event {
-                    wry::PageLoadEvent::Finished => tracing::info!(page = what, "asset page loaded"),
+                    wry::PageLoadEvent::Finished => {
+                        tracing::info!(page = what, "asset page loaded")
+                    }
                     wry::PageLoadEvent::Started => {}
                 }
             })
@@ -868,7 +1086,10 @@ impl AssetPageView {
             Ok(webview) => {
                 self._messages = Some(cx.spawn(async move |view, cx| {
                     while let Some(message) = received.recv().await {
-                        if view.update(cx, |view, cx| view.on_message(&message, cx)).is_err() {
+                        if view
+                            .update(cx, |view, cx| view.on_message(&message, cx))
+                            .is_err()
+                        {
                             return;
                         }
                     }
@@ -887,14 +1108,27 @@ impl Render for AssetPageView {
         }
         let failure = match &self.command {
             PageCommand::Done => None,
-            PageCommand::Failed(message) => {
-                Some(div().flex_shrink_0().px_4().py_1().text_color(colors(cx).error).child(message.clone()))
-            }
+            PageCommand::Failed(message) => Some(
+                div()
+                    .flex_shrink_0()
+                    .px_4()
+                    .py_1()
+                    .text_color(colors(cx).error)
+                    .child(message.clone()),
+            ),
         };
         let page = match &self.page {
             Page::NotBuilt => div().into_any_element(),
-            Page::Failed(message) => div().p_4().text_color(colors(cx).error).child(message.clone()).into_any_element(),
-            Page::Live(webview) => div().flex_1().min_h_0().child(webview.clone()).into_any_element(),
+            Page::Failed(message) => div()
+                .p_4()
+                .text_color(colors(cx).error)
+                .child(message.clone())
+                .into_any_element(),
+            Page::Live(webview) => div()
+                .flex_1()
+                .min_h_0()
+                .child(webview.clone())
+                .into_any_element(),
         };
         v_flex().size_full().children(failure).child(page)
     }
@@ -908,7 +1142,9 @@ mod tests {
     fn the_image_page_names_its_file_escaped() {
         let page = image_page_html("a \"b\" <c> & d's.avif");
         assert!(
-            page.contains("<img src=\"image\" alt=\"a &quot;b&quot; &lt;c&gt; &amp; d&#39;s.avif\" "),
+            page.contains(
+                "<img src=\"image\" alt=\"a &quot;b&quot; &lt;c&gt; &amp; d&#39;s.avif\" "
+            ),
             "{page}"
         );
         assert!(page.contains("padding: 16px"), "{page}");
@@ -920,16 +1156,35 @@ mod tests {
         let script = include_str!("../assets/model-viewer/viewer.src.js");
         let ids: Vec<&str> = ["element('", "show('", "showError('"]
             .iter()
-            .flat_map(|call| script.split(call).skip(1).filter_map(|rest| rest.split('\'').next()))
+            .flat_map(|call| {
+                script
+                    .split(call)
+                    .skip(1)
+                    .filter_map(|rest| rest.split('\'').next())
+            })
             .collect();
-        for id in ["loading", "parsing", "parse-error", "stage-error", "stats", "hint", "warning", "toolbar"] {
+        for id in [
+            "loading",
+            "parsing",
+            "parse-error",
+            "stage-error",
+            "stats",
+            "hint",
+            "warning",
+            "toolbar",
+        ] {
             assert!(ids.contains(&id), "{id} not used: {ids:?}");
         }
         for id in ids {
-            assert!(html.contains(&format!("id=\"{id}\"")), "no #{id} in index.html");
+            assert!(
+                html.contains(&format!("id=\"{id}\"")),
+                "no #{id} in index.html"
+            );
         }
         // Until the script runs, the page says what FileViewer's Suspense fallback says.
-        assert!(html.contains("<div id=\"loading\" class=\"placeholder\">Loading 3D viewer…</div>"));
+        assert!(
+            html.contains("<div id=\"loading\" class=\"placeholder\">Loading 3D viewer…</div>")
+        );
     }
 
     /// A text field above a page standing in for the webview, whose Edit commands are recorded.
@@ -944,7 +1199,9 @@ mod tests {
             let taken = self.taken.clone();
             // As `gpui_webview`'s: the native view covers the element tracking the focus.
             let native = canvas(
-                |bounds, window, _| window.insert_hitbox(bounds, gpui_kit::HitboxBehavior::BlockMouse),
+                |bounds, window, _| {
+                    window.insert_hitbox(bounds, gpui_kit::HitboxBehavior::BlockMouse)
+                },
                 |_, _, _, _| {},
             )
             .size_full();
@@ -955,7 +1212,9 @@ mod tests {
             v_flex()
                 .size_full()
                 .child(gpui_kit::component::input::Input::new(&self.field))
-                .child(page_edits(page, self.page.clone(), move |command, _| taken.borrow_mut().push(command)))
+                .child(page_edits(page, self.page.clone(), move |command, _| {
+                    taken.borrow_mut().push(command)
+                }))
         }
     }
 
@@ -969,7 +1228,11 @@ mod tests {
             gpui_kit::init(cx);
             gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| {
                 let field = cx.new(|cx| InputState::new(window, cx).default_value("hello"));
-                cx.new(|cx| PageUnderField { field, page: cx.focus_handle(), taken: recorded })
+                cx.new(|cx| PageUnderField {
+                    field,
+                    page: cx.focus_handle(),
+                    taken: recorded,
+                })
             })
             .expect("open a window")
         });
@@ -979,8 +1242,14 @@ mod tests {
         cx.run_until_parked();
 
         let size = cx.update(|window, _| window.viewport_size());
-        cx.simulate_click(gpui_kit::point(size.width / 2., size.height - px(10.)), gpui_kit::Modifiers::default());
-        assert!(cx.update(|window, _| page.is_focused(window)), "the page has the focus");
+        cx.simulate_click(
+            gpui_kit::point(size.width / 2., size.height - px(10.)),
+            gpui_kit::Modifiers::default(),
+        );
+        assert!(
+            cx.update(|window, _| page.is_focused(window)),
+            "the page has the focus"
+        );
         let menu: [(Box<dyn gpui_kit::Action>, EditCommand); 8] = [
             (Box::new(input::Undo), EditCommand::Undo),
             (Box::new(input::Redo), EditCommand::Redo),
@@ -997,7 +1266,10 @@ mod tests {
         }
         cx.run_until_parked();
         assert_eq!(*taken.borrow(), expected);
-        assert_eq!(cx.update(|_, cx| field.read(cx).value().to_string()), "hello");
+        assert_eq!(
+            cx.update(|_, cx| field.read(cx).value().to_string()),
+            "hello"
+        );
     }
 
     /// A dialog's field over the page (the app hides the native page under a dialog, but the
@@ -1011,7 +1283,11 @@ mod tests {
             gpui_kit::init(cx);
             gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| {
                 let field = cx.new(|cx| InputState::new(window, cx));
-                cx.new(|cx| PageUnderField { field, page: cx.focus_handle(), taken: Rc::default() })
+                cx.new(|cx| PageUnderField {
+                    field,
+                    page: cx.focus_handle(),
+                    taken: Rc::default(),
+                })
             })
             .expect("open a window")
         });
@@ -1021,20 +1297,39 @@ mod tests {
         let in_dialog = field.clone();
         cx.update(|window, cx| {
             window.open_dialog(cx, move |dialog, _, _| {
-                dialog.child(div().debug_selector(|| "dialog-field".into()).child(input::Input::new(&in_dialog)))
+                dialog.child(
+                    div()
+                        .debug_selector(|| "dialog-field".into())
+                        .child(input::Input::new(&in_dialog)),
+                )
             })
         });
         cx.run_until_parked();
-        let at = cx.debug_bounds("dialog-field").expect("the dialog's field is drawn").center();
+        let at = cx
+            .debug_bounds("dialog-field")
+            .expect("the dialog's field is drawn")
+            .center();
         let under = cx.debug_bounds("page").expect("the page is drawn");
-        assert!(under.contains(&at), "the dialog's field {at:?} lies over the page {under:?}");
+        assert!(
+            under.contains(&at),
+            "the dialog's field {at:?} lies over the page {under:?}"
+        );
 
         cx.simulate_click(at, gpui_kit::Modifiers::default());
         let focus = cx.update(|_, cx| gpui_kit::Focusable::focus_handle(field.read(cx), cx));
-        assert!(cx.update(|window, _| focus.is_focused(window)), "the dialog's field has the focus");
-        assert!(!cx.update(|window, _| page.is_focused(window)), "the page has not");
+        assert!(
+            cx.update(|window, _| focus.is_focused(window)),
+            "the dialog's field has the focus"
+        );
+        assert!(
+            !cx.update(|window, _| page.is_focused(window)),
+            "the page has not"
+        );
         cx.simulate_input("typed");
-        assert_eq!(cx.update(|_, cx| field.read(cx).value().to_string()), "typed");
+        assert_eq!(
+            cx.update(|_, cx| field.read(cx).value().to_string()),
+            "typed"
+        );
     }
 
     #[test]
@@ -1043,7 +1338,12 @@ mod tests {
         let script = include_str!("../assets/pdf-viewer/viewer.src.js");
         let ids: Vec<&str> = ["element('", "show('"]
             .iter()
-            .flat_map(|call| script.split(call).skip(1).filter_map(|rest| rest.split('\'').next()))
+            .flat_map(|call| {
+                script
+                    .split(call)
+                    .skip(1)
+                    .filter_map(|rest| rest.split('\'').next())
+            })
             .collect();
         // Chromium's toolbar: the page box, zoom, fit, rotate, download, print; the sidebar.
         for id in [
@@ -1064,10 +1364,23 @@ mod tests {
             assert!(ids.contains(&id), "{id} not used: {ids:?}");
         }
         for id in ids {
-            assert!(html.contains(&format!("id=\"{id}\"")), "no #{id} in index.html");
+            assert!(
+                html.contains(&format!("id=\"{id}\"")),
+                "no #{id} in index.html"
+            );
         }
-        for title in ["Zoom out", "Zoom in", "Fit to page", "Rotate counterclockwise", "Download", "Print"] {
-            assert!(html.contains(&format!("title=\"{title}\"")), "no {title} button");
+        for title in [
+            "Zoom out",
+            "Zoom in",
+            "Fit to page",
+            "Rotate counterclockwise",
+            "Download",
+            "Print",
+        ] {
+            assert!(
+                html.contains(&format!("title=\"{title}\"")),
+                "no {title} button"
+            );
         }
         // The page's files, and the messages `on_message` answers.
         for file in ["viewer.js", "viewer.css"] {
@@ -1104,9 +1417,15 @@ mod tests {
             assert!(script.contains(asked), "{asked} not in the script");
         }
         for id in ["password-form", "password-input", "password-submit"] {
-            assert!(script.contains(&format!("element('{id}')")), "#{id} not used");
+            assert!(
+                script.contains(&format!("element('{id}')")),
+                "#{id} not used"
+            );
         }
-        assert!(html.contains("<div id=\"password-dialog\" hidden>"), "the dialog shows only when asked");
+        assert!(
+            html.contains("<div id=\"password-dialog\" hidden>"),
+            "the dialog shows only when asked"
+        );
         assert!(html.contains("<div id=\"password-error\" hidden>Incorrect password</div>"));
         assert!(html.contains("<input id=\"password-input\" type=\"password\""));
         for text in [
@@ -1130,25 +1449,46 @@ mod tests {
         };
         let worker = std::str::from_utf8(PDF_WORKER_JS).unwrap();
         // The worker's built-in CMaps (`BUILT_IN_CMAPS`): the list that starts with Adobe-GB1-UCS2.
-        let start = worker.find("[\"Adobe-GB1-UCS2\"").expect("the worker lists its built-in CMaps");
+        let start = worker
+            .find("[\"Adobe-GB1-UCS2\"")
+            .expect("the worker lists its built-in CMaps");
         let end = start + worker[start..].find(']').unwrap();
-        let cmaps: Vec<&str> = worker[start + 1..end].split(',').map(|name| name.trim_matches('"')).collect();
-        for name in ["UniJIS-UCS2-H", "Adobe-Japan1-UCS2", "UniGB-UCS2-H", "UniCNS-UCS2-H", "UniKS-UCS2-H"] {
+        let cmaps: Vec<&str> = worker[start + 1..end]
+            .split(',')
+            .map(|name| name.trim_matches('"'))
+            .collect();
+        for name in [
+            "UniJIS-UCS2-H",
+            "Adobe-Japan1-UCS2",
+            "UniGB-UCS2-H",
+            "UniCNS-UCS2-H",
+            "UniKS-UCS2-H",
+        ] {
             assert!(cmaps.contains(&name), "{name} not in {cmaps:?}");
         }
         for name in &cmaps {
-            assert!(served(&format!("cmaps/{name}.bcmap")), "cmaps/{name}.bcmap not served");
+            assert!(
+                served(&format!("cmaps/{name}.bcmap")),
+                "cmaps/{name}.bcmap not served"
+            );
         }
         // The standard fonts' files (the worker's `getFontNameToFileMap`).
         let fonts: std::collections::BTreeSet<&str> = worker
             .split('"')
             .filter(|text| text.ends_with(".pfb") || text.ends_with(".ttf"))
             .collect();
-        for name in ["FoxitSymbol.pfb", "FoxitDingbats.pfb", "LiberationSans-Regular.ttf"] {
+        for name in [
+            "FoxitSymbol.pfb",
+            "FoxitDingbats.pfb",
+            "LiberationSans-Regular.ttf",
+        ] {
             assert!(fonts.contains(name), "{name} not in {fonts:?}");
         }
         for name in &fonts {
-            assert!(served(&format!("standard_fonts/{name}")), "standard_fonts/{name} not served");
+            assert!(
+                served(&format!("standard_fonts/{name}")),
+                "standard_fonts/{name} not served"
+            );
         }
         assert_eq!(PDF_VIEWER_DATA.len(), cmaps.len() + fonts.len());
         assert!(!served("cmaps/LICENSE") && !served("standard_fonts/LICENSE_FOXIT"));
@@ -1163,8 +1503,14 @@ mod tests {
             Some((mime, Asset::Shared(bytes))) => (*mime, (**bytes).clone()),
             None => panic!("{path} not served"),
         };
-        assert_eq!(file("document.pdf"), ("application/pdf", b"%PDF-1.4".to_vec()));
-        assert_eq!(file("name"), ("text/plain; charset=utf-8", b"a b.pdf".to_vec()));
+        assert_eq!(
+            file("document.pdf"),
+            ("application/pdf", b"%PDF-1.4".to_vec())
+        );
+        assert_eq!(
+            file("name"),
+            ("text/plain; charset=utf-8", b"a b.pdf".to_vec())
+        );
         for path in ["index.html", "viewer.js", "viewer.css", "pdf.worker.mjs"] {
             assert!(!file(path).1.is_empty(), "{path} is empty");
         }
@@ -1178,9 +1524,18 @@ mod tests {
             PageMessage::parse("print-failed Bad page: 2 of 3"),
             PageMessage::PrintFailed("Bad page: 2 of 3")
         );
-        assert_eq!(PageMessage::parse("ready 3 pages"), PageMessage::Report("ready 3 pages"));
-        assert_eq!(PageMessage::parse("error Invalid PDF"), PageMessage::Report("error Invalid PDF"));
-        assert_eq!(PageMessage::parse("printed"), PageMessage::Report("printed"));
+        assert_eq!(
+            PageMessage::parse("ready 3 pages"),
+            PageMessage::Report("ready 3 pages")
+        );
+        assert_eq!(
+            PageMessage::parse("error Invalid PDF"),
+            PageMessage::Report("error Invalid PDF")
+        );
+        assert_eq!(
+            PageMessage::parse("printed"),
+            PageMessage::Report("printed")
+        );
     }
 
     /// A print the PDF viewer could not lay out shows above the page, as one whose print panel
@@ -1188,22 +1543,36 @@ mod tests {
     #[gpui_kit::test]
     fn a_print_that_fails_in_the_page_shows_above_it(cx: &mut gpui_kit::TestAppContext) {
         use gpui_kit::AppContext as _;
-        let view = cx.new(|_| AssetPageView::pdf(std::sync::Arc::new(b"%PDF-1.4".to_vec()), "a.pdf"));
+        let view =
+            cx.new(|_| AssetPageView::pdf(std::sync::Arc::new(b"%PDF-1.4".to_vec()), "a.pdf"));
         let notified = std::rc::Rc::new(std::cell::Cell::new(0));
         cx.update(|cx| {
             let notified = notified.clone();
-            cx.observe(&view, move |_, _| notified.set(notified.get() + 1)).detach();
+            cx.observe(&view, move |_, _| notified.set(notified.get() + 1))
+                .detach();
         });
-        let command = |cx: &mut gpui_kit::TestAppContext| view.read_with(cx, |page, _| page.command.clone());
-        view.update(cx, |page, cx| page.on_message("print-failed Bad page: 2 of 3", cx));
+        let command =
+            |cx: &mut gpui_kit::TestAppContext| view.read_with(cx, |page, _| page.command.clone());
+        view.update(cx, |page, cx| {
+            page.on_message("print-failed Bad page: 2 of 3", cx)
+        });
         cx.run_until_parked();
-        assert_eq!(command(cx), PageCommand::Failed("Cannot print: Bad page: 2 of 3".into()));
+        assert_eq!(
+            command(cx),
+            PageCommand::Failed("Cannot print: Bad page: 2 of 3".into())
+        );
         assert_eq!(notified.get(), 1);
         // Not built (no window in tests), the page cannot open the print panel either; what
         // the page only reports leaves the failure shown.
         view.update(cx, |page, cx| page.on_message("print", cx));
-        assert_eq!(command(cx), PageCommand::Failed("Cannot print: the PDF is not shown".into()));
+        assert_eq!(
+            command(cx),
+            PageCommand::Failed("Cannot print: the PDF is not shown".into())
+        );
         view.update(cx, |page, cx| page.on_message("ready 1 pages", cx));
-        assert_eq!(command(cx), PageCommand::Failed("Cannot print: the PDF is not shown".into()));
+        assert_eq!(
+            command(cx),
+            PageCommand::Failed("Cannot print: the PDF is not shown".into())
+        );
     }
 }

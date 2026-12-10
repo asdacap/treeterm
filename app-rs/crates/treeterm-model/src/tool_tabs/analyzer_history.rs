@@ -50,7 +50,12 @@ impl AnalyzerHistory {
             history.follow(analyzer, cx);
             cx.notify();
         });
-        let mut history = Self { workspace: workspace.downgrade(), source, analyzer: None, _workspace: observe };
+        let mut history = Self {
+            workspace: workspace.downgrade(),
+            source,
+            analyzer: None,
+            _workspace: observe,
+        };
         history.follow(analyzer, cx);
         history
     }
@@ -83,14 +88,29 @@ impl AnalyzerHistory {
         let (Some(tab), Some(workspace)) = (self.source_tab(), self.workspace.upgrade()) else {
             return Vec::new();
         };
-        workspace.read(cx).activity_states().transitions(tab).iter().rev().cloned().collect()
+        workspace
+            .read(cx)
+            .activity_states()
+            .transitions(tab)
+            .iter()
+            .rev()
+            .cloned()
+            .collect()
     }
 
     /// The analyzer's calls, newest first; `None` when the source tab is not analyzed.
     pub fn calls(&self, cx: &App) -> Option<Vec<HistoryEntry>> {
         let tab = self.source_tab()?;
         let analyzer = self.workspace.upgrade()?.read(cx).analyzer(tab)?;
-        Some(analyzer.read(cx).analyzer().history().rev().cloned().collect())
+        Some(
+            analyzer
+                .read(cx)
+                .analyzer()
+                .history()
+                .rev()
+                .cloned()
+                .collect(),
+        )
     }
 
     /// "Debug": open the system prompt debugger on `buffer`.
@@ -118,9 +138,13 @@ pub fn transition_kind(detail: &TransitionDetail) -> &'static str {
 /// `transitionExtra`: what follows the kind pill.
 pub fn transition_extra(detail: &TransitionDetail) -> String {
     match detail {
-        TransitionDetail::ViewportIdle { idle_timeout, .. } => format!("after {}ms", idle_timeout.as_millis()),
+        TransitionDetail::ViewportIdle { idle_timeout, .. } => {
+            format!("after {}ms", idle_timeout.as_millis())
+        }
         TransitionDetail::Classification { reason, .. } => reason.clone(),
-        TransitionDetail::ViewportChanged { .. } | TransitionDetail::Debugger { .. } => String::new(),
+        TransitionDetail::ViewportChanged { .. } | TransitionDetail::Debugger { .. } => {
+            String::new()
+        }
     }
 }
 
@@ -128,14 +152,22 @@ pub fn transition_extra(detail: &TransitionDetail) -> String {
 pub fn buffer_preview(text: &str) -> String {
     let lines: Vec<&str> = text.split('\n').collect();
     let preview = lines.iter().take(3).copied().collect::<Vec<_>>().join("\n");
-    if lines.len() > 3 { format!("{preview}\n...") } else { preview }
+    if lines.len() > 3 {
+        format!("{preview}\n...")
+    } else {
+        preview
+    }
 }
 
 /// The collapsed response: its first 80 characters, then `...`.
 pub fn response_preview(text: &str) -> String {
     let mut chars = text.chars();
     let head: String = chars.by_ref().take(80).collect();
-    if chars.next().is_some() { format!("{head}...") } else { head }
+    if chars.next().is_some() {
+        format!("{head}...")
+    } else {
+        head
+    }
 }
 
 /// The kind pill's text and colour (`KIND_COLORS`).
@@ -159,12 +191,21 @@ pub struct CallSummary {
 
 pub fn summarize(entry: &HistoryEntry) -> CallSummary {
     let (cached, duration, system_prompt) = match &entry.record {
-        HistoryRecord::Response { status, system_prompt, duration, .. } => {
+        HistoryRecord::Response {
+            status,
+            system_prompt,
+            duration,
+            ..
+        } => {
             let cached = match status {
                 ResponseStatus::Ok { cached } => *cached,
                 ResponseStatus::Error(_) | ResponseStatus::Discarded => false,
             };
-            (cached, Some(*duration), (!system_prompt.is_empty()).then(|| system_prompt.clone()))
+            (
+                cached,
+                Some(*duration),
+                (!system_prompt.is_empty()).then(|| system_prompt.clone()),
+            )
         }
         HistoryRecord::CallFailed { .. } => (false, None, None),
     };
@@ -199,19 +240,33 @@ mod tests {
 
     #[test]
     fn transitions_are_labelled_with_their_cause() {
-        let idle = TransitionDetail::ViewportIdle { snapshot: String::new(), idle_timeout: Duration::from_millis(1500) };
+        let idle = TransitionDetail::ViewportIdle {
+            snapshot: String::new(),
+            idle_timeout: Duration::from_millis(1500),
+        };
         assert_eq!(transition_kind(&idle), "viewport idle");
         assert_eq!(transition_extra(&idle), "after 1500ms");
-        let classified = TransitionDetail::Classification { snapshot: String::new(), reason: "asks".into() };
+        let classified = TransitionDetail::Classification {
+            snapshot: String::new(),
+            reason: "asks".into(),
+        };
         assert_eq!(transition_extra(&classified), "asks");
-        assert_eq!(transition_extra(&TransitionDetail::Debugger { snapshot: String::new() }), "");
+        assert_eq!(
+            transition_extra(&TransitionDetail::Debugger {
+                snapshot: String::new()
+            }),
+            ""
+        );
     }
 
     #[test]
     fn clock_times_are_two_digit_in_electrons_locale() {
         let at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_763_315_832);
         let t = treeterm_core::clock::local(at).unwrap();
-        assert_eq!(clock(at), treeterm_core::locale::ElectronLocale::current().time_two_digit(t));
+        assert_eq!(
+            clock(at),
+            treeterm_core::locale::ElectronLocale::current().time_two_digit(t)
+        );
     }
 
     #[test]
@@ -239,9 +294,14 @@ mod tests {
                 system_prompt: Some("prompt".into()),
             }
         );
-        let failed = summarize(&entry(HistoryRecord::CallFailed { error: "boom".into() }));
+        let failed = summarize(&entry(HistoryRecord::CallFailed {
+            error: "boom".into(),
+        }));
         assert_eq!(failed.error.as_deref(), Some("boom"));
-        assert_eq!((failed.duration, failed.cached, failed.response.as_str()), (None, false, ""));
+        assert_eq!(
+            (failed.duration, failed.cached, failed.response.as_str()),
+            (None, false, "")
+        );
         assert_eq!(kind_pill(HistoryKind::Title).0, "title");
     }
 }

@@ -37,16 +37,21 @@ pub fn serve(conn: DaemonConnection, cx: &mut Context<SessionStore>) -> Task<()>
             while let Some(call) = calls.next().await {
                 match call {
                     // Each on its own: a wait must not hold up the next one.
-                    Ok(call) => cx.spawn({
-                        let this = this.clone();
-                        async move |cx| answer(this, call, cx).await
-                    })
-                    .detach(),
+                    Ok(call) => cx
+                        .spawn({
+                            let this = this.clone();
+                            async move |cx| answer(this, call, cx).await
+                        })
+                        .detach(),
                     Err(error) => match WatchFailure::from_api_error(&error) {
                         WatchFailure::OutdatedDaemon(_) => {
-                            return tracing::info!("the daemon is too old for agents to ask this app");
+                            return tracing::info!(
+                                "the daemon is too old for agents to ask this app"
+                            );
                         }
-                        WatchFailure::Other(error) => tracing::debug!(%error, "calls are not served for now"),
+                        WatchFailure::Other(error) => {
+                            tracing::debug!(%error, "calls are not served for now")
+                        }
                     },
                 }
             }
@@ -56,13 +61,21 @@ pub fn serve(conn: DaemonConnection, cx: &mut Context<SessionStore>) -> Task<()>
 }
 
 async fn answer(session: WeakEntity<SessionStore>, call: Call, cx: &mut AsyncApp) {
-    let caller = Caller { workspace: call.request.workspace_id.clone(), tab: call.request.tab_id.clone() };
+    let caller = Caller {
+        workspace: call.request.workspace_id.clone(),
+        tab: call.request.tab_id.clone(),
+    };
     let reply = reply(&session, &caller, &call.request.body, cx).await;
     call.answer(reply.to_string().into_bytes());
 }
 
 /// The JSON-RPC answer to the request `body`.
-async fn reply(session: &WeakEntity<SessionStore>, caller: &Caller, body: &[u8], cx: &mut AsyncApp) -> Value {
+async fn reply(
+    session: &WeakEntity<SessionStore>,
+    caller: &Caller,
+    body: &[u8],
+    cx: &mut AsyncApp,
+) -> Value {
     let rpc: Rpc = match serde_json::from_slice(body) {
         Ok(rpc) => rpc,
         Err(error) => return failure(&Value::Null, INVALID_REQUEST, &error.to_string()),
@@ -97,7 +110,11 @@ enum Asked {
     Tool(Request),
 }
 
-fn read(method: &str, mut params: Map<String, Value>, caller: &Caller) -> Result<Asked, (i64, String)> {
+fn read(
+    method: &str,
+    mut params: Map<String, Value>,
+    caller: &Caller,
+) -> Result<Asked, (i64, String)> {
     match method {
         "initialize" => Ok(Asked::Known(json!({
             "protocolVersion": params.get("protocolVersion").and_then(Value::as_str).unwrap_or(PROTOCOL_VERSION),
@@ -108,9 +125,15 @@ fn read(method: &str, mut params: Map<String, Value>, caller: &Caller) -> Result
         "ping" => Ok(Asked::Known(json!({}))),
         "tools/list" => Ok(Asked::Known(json!({ "tools": tools() }))),
         "tools/call" => {
-            let name = params.get("name").and_then(Value::as_str).unwrap_or_default().to_owned();
+            let name = params
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
             let arguments = params.remove("arguments").unwrap_or_else(|| json!({}));
-            tool(&name, arguments).map(Asked::Tool).map_err(|error| (INVALID_PARAMS, error))
+            tool(&name, arguments)
+                .map(Asked::Tool)
+                .map_err(|error| (INVALID_PARAMS, error))
         }
         _ => Err((METHOD_NOT_FOUND, format!("Method not found: {method}"))),
     }
@@ -187,7 +210,9 @@ fn tools() -> Value {
         ),
         tool(
             "list",
-            &format!("The workspaces and, in each, its agent (null when none runs), the state it is in and why. {STATES}"),
+            &format!(
+                "The workspaces and, in each, its agent (null when none runs), the state it is in and why. {STATES}"
+            ),
             json!({}),
             &[],
         ),
@@ -199,7 +224,9 @@ fn tools() -> Value {
         ),
         tool(
             "wait",
-            &format!("Wait until another workspace's agent is not working any more; the state it is in then. {STATES}"),
+            &format!(
+                "Wait until another workspace's agent is not working any more; the state it is in then. {STATES}"
+            ),
             json!({
                 "workspace": workspace(),
                 "timeout_seconds": { "type": "integer", "minimum": 0, "default": default_timeout() },
@@ -224,11 +251,16 @@ mod tests {
     use crate::control::{Fork, Prompt, Read, Wait};
 
     fn caller() -> Caller {
-        Caller { workspace: "ws-1".into(), tab: "tab-1".into() }
+        Caller {
+            workspace: "ws-1".into(),
+            tab: "tab-1".into(),
+        }
     }
 
     fn known(method: &str, params: Value) -> Value {
-        let Value::Object(params) = params else { panic!() };
+        let Value::Object(params) = params else {
+            panic!()
+        };
         match read(method, params, &caller()) {
             Ok(Asked::Known(result)) => result,
             Ok(Asked::Tool(request)) => panic!("{request:?}"),
@@ -242,9 +274,14 @@ mod tests {
         assert_eq!(hello["protocolVersion"], "2025-11-25");
         assert!(hello["capabilities"]["tools"].is_object());
         assert!(hello["instructions"].as_str().unwrap().contains("\"ws-1\""));
-        assert_eq!(known("initialize", json!({}))["protocolVersion"], PROTOCOL_VERSION);
+        assert_eq!(
+            known("initialize", json!({}))["protocolVersion"],
+            PROTOCOL_VERSION
+        );
         assert_eq!(known("ping", json!({})), json!({}));
-        let Err((code, _)) = read("resources/list", Map::new(), &caller()) else { panic!() };
+        let Err((code, _)) = read("resources/list", Map::new(), &caller()) else {
+            panic!()
+        };
         assert_eq!(code, METHOD_NOT_FOUND);
     }
 
@@ -254,13 +291,24 @@ mod tests {
         let mut names = Vec::new();
         for listed in listed["tools"].as_array().unwrap() {
             let schema = &listed["inputSchema"];
-            let required: Vec<&str> =
-                schema["required"].as_array().unwrap().iter().map(|name| name.as_str().unwrap()).collect();
-            let mut arguments: Map<String, Value> = required.iter().map(|name| ((*name).to_owned(), json!("x"))).collect();
+            let required: Vec<&str> = schema["required"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|name| name.as_str().unwrap())
+                .collect();
+            let mut arguments: Map<String, Value> = required
+                .iter()
+                .map(|name| ((*name).to_owned(), json!("x")))
+                .collect();
             let name = listed["name"].as_str().unwrap();
             tool(name, arguments.clone().into()).unwrap_or_else(|error| panic!("{name}: {error}"));
             for (property, described) in schema["properties"].as_object().unwrap() {
-                let value = if described["type"] == "integer" { json!(3) } else { json!("x") };
+                let value = if described["type"] == "integer" {
+                    json!(3)
+                } else {
+                    json!("x")
+                };
                 arguments.insert(property.clone(), value);
             }
             tool(name, arguments.clone().into()).unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -278,34 +326,78 @@ mod tests {
     #[test]
     fn arguments_become_requests() {
         let call = |name: &str, arguments: Value| {
-            let Value::Object(params) = json!({ "name": name, "arguments": arguments }) else { panic!() };
+            let Value::Object(params) = json!({ "name": name, "arguments": arguments }) else {
+                panic!()
+            };
             match read("tools/call", params, &caller()) {
                 Ok(Asked::Tool(request)) => request,
                 Ok(Asked::Known(_)) | Err(_) => panic!("{name}"),
             }
         };
         assert_eq!(
-            call("fork", json!({ "title": "T", "branch": "b", "prompt": "p" })),
-            Request::Fork(Fork { title: "T".into(), branch: "b".into(), prompt: "p".into() })
+            call(
+                "fork",
+                json!({ "title": "T", "branch": "b", "prompt": "p" })
+            ),
+            Request::Fork(Fork {
+                title: "T".into(),
+                branch: "b".into(),
+                prompt: "p".into()
+            })
         );
-        assert_eq!(call("wait", json!({ "workspace": "w" })), Request::Wait(Wait { workspace: "w".into(), timeout_seconds: 600 }));
-        assert_eq!(call("read", json!({ "workspace": "w", "lines": 3 })), Request::Read(Read { workspace: "w".into(), lines: 3 }));
+        assert_eq!(
+            call("wait", json!({ "workspace": "w" })),
+            Request::Wait(Wait {
+                workspace: "w".into(),
+                timeout_seconds: 600
+            })
+        );
+        assert_eq!(
+            call("read", json!({ "workspace": "w", "lines": 3 })),
+            Request::Read(Read {
+                workspace: "w".into(),
+                lines: 3
+            })
+        );
         assert_eq!(
             call("prompt", json!({ "workspace": "w", "text": "t" })),
-            Request::Prompt(Prompt { workspace: "w".into(), text: "t".into() })
+            Request::Prompt(Prompt {
+                workspace: "w".into(),
+                text: "t".into()
+            })
         );
         let params = |value: Value| value.as_object().unwrap().clone();
-        assert!(matches!(read("tools/call", params(json!({ "name": "list" })), &caller()), Ok(Asked::Tool(Request::List))));
-        let Err((code, _)) = read("tools/call", Map::new(), &caller()) else { panic!() };
+        assert!(matches!(
+            read("tools/call", params(json!({ "name": "list" })), &caller()),
+            Ok(Asked::Tool(Request::List))
+        ));
+        let Err((code, _)) = read("tools/call", Map::new(), &caller()) else {
+            panic!()
+        };
         assert_eq!(code, INVALID_PARAMS);
     }
 
     #[test]
     fn results_and_refusals_are_text() {
-        assert_eq!(tool_result(Ok(json!({ "text": "a\nb", "agent": null })))["content"][0]["text"], "a\nb");
+        assert_eq!(
+            tool_result(Ok(json!({ "text": "a\nb", "agent": null })))["content"][0]["text"],
+            "a\nb"
+        );
         let forked = tool_result(Ok(json!({ "workspace": "w" })));
-        assert_eq!((&forked["isError"], forked["content"][0]["text"].as_str().unwrap().contains("\"w\"")), (&json!(false), true));
+        assert_eq!(
+            (
+                &forked["isError"],
+                forked["content"][0]["text"]
+                    .as_str()
+                    .unwrap()
+                    .contains("\"w\"")
+            ),
+            (&json!(false), true)
+        );
         let refused = tool_result(Err(Refusal::new("timeout", "still")));
-        assert_eq!((&refused["isError"], &refused["content"][0]["text"]), (&json!(true), &json!("timeout: still")));
+        assert_eq!(
+            (&refused["isError"], &refused["content"][0]["text"]),
+            (&json!(true), &json!("timeout: still"))
+        );
     }
 }

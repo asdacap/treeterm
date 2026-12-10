@@ -5,15 +5,23 @@
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{Context, Entity, EventEmitter, FontWeight, Subscription, Window, div, px, rgb, rgba};
+use gpui_kit::{
+    Context, Entity, EventEmitter, FontWeight, Subscription, Window, div, px, rgb, rgba,
+};
 use treeterm_model::session_info::{SessionInfo, parse_forward_fields};
 
 use crate::number_field::{NumberField, NumberSpec, number_value};
 use crate::theme::colors;
-use crate::ui::{DialogButton, FieldStyle, pane_dialog_button, dialog_close, dialog_shadow, field, normal_line};
+use crate::ui::{
+    DialogButton, FieldStyle, dialog_close, dialog_shadow, field, normal_line, pane_dialog_button,
+};
 
 /// The port fields' `min=1 max=65535` (and the default `step`, 1).
-const PORT: NumberSpec = NumberSpec { min: 1., max: 65535., step: 1. };
+const PORT: NumberSpec = NumberSpec {
+    min: 1.,
+    max: 65535.,
+    step: 1.,
+};
 
 /// What a port field reports as its value (`e.target.value`): its text if that is a valid
 /// number, otherwise nothing (`-`, `5.`).
@@ -42,20 +50,38 @@ impl ForwardDialog {
     pub fn new(info: Entity<SessionInfo>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut input = |placeholder: &str, value: &str| {
             let (placeholder, value) = (placeholder.to_owned(), value.to_owned());
-            cx.new(|cx| InputState::new(window, cx).placeholder(placeholder).default_value(value))
+            cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder(placeholder)
+                    .default_value(value)
+            })
         };
-        let (local_port, remote_host, remote_port) = (input("8080", ""), input("localhost", "localhost"), input("3000", ""));
+        let (local_port, remote_host, remote_port) = (
+            input("8080", ""),
+            input("localhost", "localhost"),
+            input("3000", ""),
+        );
         let mut subscriptions = Vec::new();
         for state in [&local_port, &remote_host, &remote_port] {
-            subscriptions.push(cx.subscribe(state, |dialog, _, event: &InputEvent, cx| match event {
-                InputEvent::PressEnter { .. } => dialog.submit(cx),
-                // The hint under the fields repeats them.
-                InputEvent::Change => cx.notify(),
-                InputEvent::Focus | InputEvent::Blur => {}
-            }));
+            subscriptions.push(cx.subscribe(
+                state,
+                |dialog, _, event: &InputEvent, cx| match event {
+                    InputEvent::PressEnter { .. } => dialog.submit(cx),
+                    // The hint under the fields repeats them.
+                    InputEvent::Change => cx.notify(),
+                    InputEvent::Focus | InputEvent::Blur => {}
+                },
+            ));
         }
         local_port.update(cx, |input, cx| input.focus(window, cx));
-        Self { info, local_port, remote_host, remote_port, error: None, _subscriptions: subscriptions }
+        Self {
+            info,
+            local_port,
+            remote_host,
+            remote_port,
+            error: None,
+            _subscriptions: subscriptions,
+        }
     }
 
     pub fn close(&mut self, cx: &mut Context<Self>) {
@@ -72,8 +98,11 @@ impl ForwardDialog {
     }
 
     fn submit(&mut self, cx: &mut Context<Self>) {
-        let (local, host, remote) =
-            (Self::port(&self.local_port, cx), Self::text(&self.remote_host, cx), Self::port(&self.remote_port, cx));
+        let (local, host, remote) = (
+            Self::port(&self.local_port, cx),
+            Self::text(&self.remote_host, cx),
+            Self::port(&self.remote_port, cx),
+        );
         let spec = match parse_forward_fields(&local, &host, &remote) {
             Ok(spec) => spec,
             Err(error) => {
@@ -82,7 +111,8 @@ impl ForwardDialog {
                 return;
             }
         };
-        self.info.update(cx, |info, cx| info.add_forward(spec, true, cx));
+        self.info
+            .update(cx, |info, cx| info.add_forward(spec, true, cx));
         match self.info.read(cx).error() {
             Some(error) => {
                 self.error = Some(error.to_owned());
@@ -110,11 +140,24 @@ impl Render for ForwardDialog {
         let row = |label: &'static str, input: gpui_kit::AnyElement| {
             v_flex()
                 .gap(px(4.))
-                .child(div().text_size(px(12.)).font_weight(FontWeight::MEDIUM).text_color(secondary).child(label))
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(secondary)
+                        .child(label),
+                )
                 .child(input)
         };
-        let port = |state: &Entity<InputState>| NumberField::field(state, PORT, style).into_any_element();
-        let or_unknown = |text: String| if text.is_empty() { "?".to_owned() } else { text };
+        let port =
+            |state: &Entity<InputState>| NumberField::field(state, PORT, style).into_any_element();
+        let or_unknown = |text: String| {
+            if text.is_empty() {
+                "?".to_owned()
+            } else {
+                text
+            }
+        };
         let (local, host, remote) = (
             or_unknown(Self::port(&self.local_port, cx)),
             or_unknown(Self::text(&self.remote_host, cx)),
@@ -136,7 +179,10 @@ impl Render for ForwardDialog {
                 let start = text.len();
                 text.push_str(&part);
                 if bold {
-                    let style = gpui_kit::HighlightStyle { font_weight: Some(FontWeight::BOLD), ..Default::default() };
+                    let style = gpui_kit::HighlightStyle {
+                        font_weight: Some(FontWeight::BOLD),
+                        ..Default::default()
+                    };
                     runs.push((start..text.len(), style));
                 }
             }
@@ -152,12 +198,14 @@ impl Render for ForwardDialog {
             .bg(c.bg_secondary)
             .shadow(dialog_shadow())
             .text_color(primary)
-            .capture_key_down(cx.listener(|dialog, event: &gpui_kit::KeyDownEvent, _, cx| {
-                if event.keystroke.key == "escape" {
-                    cx.stop_propagation();
-                    dialog.close(cx);
-                }
-            }))
+            .capture_key_down(
+                cx.listener(|dialog, event: &gpui_kit::KeyDownEvent, _, cx| {
+                    if event.keystroke.key == "escape" {
+                        cx.stop_propagation();
+                        dialog.close(cx);
+                    }
+                }),
+            )
             .child(
                 h_flex()
                     .justify_between()
@@ -166,8 +214,16 @@ impl Render for ForwardDialog {
                     .pb(px(12.))
                     .border_b_1()
                     .border_color(border)
-                    .child(div().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child("Add Port Forward"))
-                    .child(dialog_close("pf-dialog-close", "✕", cx).on_click(cx.listener(|d, _, _, cx| d.close(cx)))),
+                    .child(
+                        div()
+                            .text_size(px(16.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Add Port Forward"),
+                    )
+                    .child(
+                        dialog_close("pf-dialog-close", "✕", cx)
+                            .on_click(cx.listener(|d, _, _, cx| d.close(cx))),
+                    ),
             )
             .child(
                 v_flex()
@@ -175,7 +231,10 @@ impl Render for ForwardDialog {
                     .py(px(16.))
                     .gap(px(12.))
                     .child(row("Local Port", port(&self.local_port)))
-                    .child(row("Remote Host", field(&self.remote_host, style, window, cx).into_any_element()))
+                    .child(row(
+                        "Remote Host",
+                        field(&self.remote_host, style, window, cx).into_any_element(),
+                    ))
                     .child(row("Remote Port", port(&self.remote_port)))
                     .child(
                         div()
@@ -207,12 +266,24 @@ impl Render for ForwardDialog {
                     .border_t_1()
                     .border_color(border)
                     .child(
-                        pane_dialog_button("pf-cancel", "Cancel", DialogButton::Secondary, false, cx)
-                            .on_click(cx.listener(|d, _, _, cx| d.close(cx))),
+                        pane_dialog_button(
+                            "pf-cancel",
+                            "Cancel",
+                            DialogButton::Secondary,
+                            false,
+                            cx,
+                        )
+                        .on_click(cx.listener(|d, _, _, cx| d.close(cx))),
                     )
                     .child(
-                        pane_dialog_button("pf-start", "Start Forward", DialogButton::Primary, false, cx)
-                            .on_click(cx.listener(|d, _, _, cx| d.submit(cx))),
+                        pane_dialog_button(
+                            "pf-start",
+                            "Start Forward",
+                            DialogButton::Primary,
+                            false,
+                            cx,
+                        )
+                        .on_click(cx.listener(|d, _, _, cx| d.submit(cx))),
                     ),
             )
     }
@@ -253,7 +324,10 @@ mod tests {
     }
 
     /// The open dialog of a remote session's pane.
-    fn open<'a>(cx: &'a mut TestAppContext, dir: &std::path::Path) -> (Entity<ForwardDialog>, &'a mut VisualTestContext) {
+    fn open<'a>(
+        cx: &'a mut TestAppContext,
+        dir: &std::path::Path,
+    ) -> (Entity<ForwardDialog>, &'a mut VisualTestContext) {
         let (view, _, cx) = pane(cx, dir, Session::Remote);
         open_dialog(&view, cx);
         (dialog(&view, cx).expect("open"), cx)
@@ -267,7 +341,11 @@ mod tests {
         let (dialog, cx) = open(cx, dir.path());
         let (local, host, remote) = cx.update(|_, cx| {
             let d = dialog.read(cx);
-            (d.local_port.clone(), d.remote_host.clone(), d.remote_port.clone())
+            (
+                d.local_port.clone(),
+                d.remote_host.clone(),
+                d.remote_port.clone(),
+            )
         });
 
         // The local port is focused on open.
@@ -300,11 +378,19 @@ mod tests {
     fn a_port_holding_no_number_is_refused(cx: &mut TestAppContext) {
         let dir = tempfile::tempdir().expect("temp dir");
         let (dialog, cx) = open(cx, dir.path());
-        let (local, remote) = cx.update(|_, cx| (dialog.read(cx).local_port.clone(), dialog.read(cx).remote_port.clone()));
+        let (local, remote) = cx.update(|_, cx| {
+            (
+                dialog.read(cx).local_port.clone(),
+                dialog.read(cx).remote_port.clone(),
+            )
+        });
         focus(&remote, "3000", cx);
         focus(&local, "5.", cx);
         cx.update(|_, cx| dialog.update(cx, |dialog, cx| dialog.submit(cx)));
         let error = cx.update(|_, cx| dialog.read(cx).error.clone());
-        assert_eq!(error.as_deref(), Some("Local port must be a number between 1 and 65535"));
+        assert_eq!(
+            error.as_deref(),
+            Some("Local port must be a number between 1 and 65535")
+        );
     }
 }

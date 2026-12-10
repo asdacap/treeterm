@@ -48,7 +48,10 @@ fn save(
     store.update(cx, |s, cx| s.save(change, cx))
 }
 
-fn outcome(cx: &mut TestAppContext, saved: futures::channel::oneshot::Receiver<Result<(), String>>) -> Result<(), String> {
+fn outcome(
+    cx: &mut TestAppContext,
+    saved: futures::channel::oneshot::Receiver<Result<(), String>>,
+) -> Result<(), String> {
     cx.run_until_parked();
     futures::executor::block_on(saved).expect("the store replies")
 }
@@ -60,7 +63,9 @@ fn changes_are_saved_and_external_edits_reload(cx: &mut TestAppContext) {
     let store = cx.new(|cx| SettingsStore::new(Some(path.clone()), cx));
     store.read_with(cx, |s, _| assert_eq!(s.settings().terminal.max_cols, 160));
 
-    store.update(cx, |s, cx| s.update(|settings| settings.terminal.max_cols = 120, cx));
+    store.update(cx, |s, cx| {
+        s.update(|settings| settings.terminal.max_cols = 120, cx)
+    });
     cx.run_until_parked();
     let saved = saved_json(&path);
     assert_eq!(saved["terminal"]["maxCols"], 120);
@@ -71,8 +76,13 @@ fn changes_are_saved_and_external_edits_reload(cx: &mut TestAppContext) {
     edited["terminal"]["maxCols"] = 90.into();
     // Make sure the modification time moves even on coarse-grained filesystems.
     std::thread::sleep(std::time::Duration::from_millis(1100));
-    std::fs::write(path.join("settings.json"), serde_json::to_vec_pretty(&edited).unwrap()).unwrap();
-    cx.executor().advance_clock(std::time::Duration::from_secs(3));
+    std::fs::write(
+        path.join("settings.json"),
+        serde_json::to_vec_pretty(&edited).unwrap(),
+    )
+    .unwrap();
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(3));
     cx.run_until_parked();
     store.read_with(cx, |s, _| assert_eq!(s.settings().terminal.max_cols, 90));
 }
@@ -88,7 +98,10 @@ fn a_corrupt_file_keeps_the_settings_and_reports(cx: &mut TestAppContext) {
         assert_eq!(s.settings().terminal.max_cols, 160);
     });
     // Only a save replaces it.
-    assert_eq!(std::fs::read(dir.path().join("settings.json")).unwrap(), b"{nope");
+    assert_eq!(
+        std::fs::read(dir.path().join("settings.json")).unwrap(),
+        b"{nope"
+    );
 }
 
 /// `dialog:selectFolder`: a folder picked in the native picker goes to the front of the
@@ -96,17 +109,29 @@ fn a_corrupt_file_keeps_the_settings_and_reports(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_picked_folder_goes_to_the_front_of_the_saved_recent_directories(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let mine =
-        Settings { recent_directories: (0..10).map(|index| format!("/d{index}")).collect(), ..Settings::default() };
+    let mine = Settings {
+        recent_directories: (0..10).map(|index| format!("/d{index}")).collect(),
+        ..Settings::default()
+    };
     let (store, _) = store_with(cx, dir.path(), &mine);
 
     store.update(cx, |s, cx| s.add_recent_directory("/d4", cx));
     store.update(cx, |s, cx| s.add_recent_directory("/new", cx));
     cx.run_until_parked();
-    let expected = ["/new", "/d4", "/d0", "/d1", "/d2", "/d3", "/d5", "/d6", "/d7", "/d8"];
-    assert_eq!(saved_json(dir.path())["recentDirectories"], serde_json::json!(expected));
-    assert_eq!(settings::load(dir.path()).unwrap().recent_directories, expected);
-    store.read_with(cx, |s, _| assert_eq!(s.settings().recent_directories, expected));
+    let expected = [
+        "/new", "/d4", "/d0", "/d1", "/d2", "/d3", "/d5", "/d6", "/d7", "/d8",
+    ];
+    assert_eq!(
+        saved_json(dir.path())["recentDirectories"],
+        serde_json::json!(expected)
+    );
+    assert_eq!(
+        settings::load(dir.path()).unwrap().recent_directories,
+        expected
+    );
+    store.read_with(cx, |s, _| {
+        assert_eq!(s.settings().recent_directories, expected)
+    });
 }
 
 /// A pick never writes the settings held in place of a `settings.json` that failed to load.
@@ -119,7 +144,10 @@ fn a_picked_folder_leaves_a_corrupt_settings_file_alone(cx: &mut TestAppContext)
 
     store.update(cx, |s, cx| s.add_recent_directory("/picked", cx));
     cx.run_until_parked();
-    assert_eq!(std::fs::read(settings::settings_path(dir.path())).unwrap(), b"{nope");
+    assert_eq!(
+        std::fs::read(settings::settings_path(dir.path())).unwrap(),
+        b"{nope"
+    );
     store.read_with(cx, |s, _| {
         assert!(s.settings().recent_directories.is_empty());
         assert!(s.error().is_some());
@@ -131,16 +159,25 @@ fn a_picked_folder_leaves_a_corrupt_settings_file_alone(cx: &mut TestAppContext)
 /// `settings.json` that failed to load: the file stays until Save replaces it, after which
 /// such changes are written again.
 #[gpui_kit::test]
-fn an_update_leaves_a_corrupt_settings_file_alone_until_a_save_replaces_it(cx: &mut TestAppContext) {
+fn an_update_leaves_a_corrupt_settings_file_alone_until_a_save_replaces_it(
+    cx: &mut TestAppContext,
+) {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(settings::settings_path(dir.path()), b"{nope").unwrap();
     let path = dir.path().to_owned();
     let store = cx.new(|cx| SettingsStore::new(Some(path), cx));
-    let load_error = store.read_with(cx, |s, _| s.error().map(str::to_owned)).expect("the load failed");
+    let load_error = store
+        .read_with(cx, |s, _| s.error().map(str::to_owned))
+        .expect("the load failed");
 
     store.update(cx, |s, cx| {
         let forwards = |s: &mut Settings| {
-            if let Some(saved) = s.ssh.saved_connections.iter_mut().find(|c| c.id == "ssh-gone") {
+            if let Some(saved) = s
+                .ssh
+                .saved_connections
+                .iter_mut()
+                .find(|c| c.id == "ssh-gone")
+            {
                 saved.port_forwards.clear();
             }
         };
@@ -148,7 +185,10 @@ fn an_update_leaves_a_corrupt_settings_file_alone_until_a_save_replaces_it(cx: &
         s.update(|s| s.terminal.max_cols = 120, cx);
     });
     cx.run_until_parked();
-    assert_eq!(std::fs::read(settings::settings_path(dir.path())).unwrap(), b"{nope");
+    assert_eq!(
+        std::fs::read(settings::settings_path(dir.path())).unwrap(),
+        b"{nope"
+    );
     store.read_with(cx, |s, _| {
         assert_eq!(s.settings().terminal.max_cols, 160);
         assert_eq!(s.error(), Some(load_error.as_str()));
@@ -169,7 +209,9 @@ fn an_update_leaves_a_corrupt_settings_file_alone_until_a_save_replaces_it(cx: &
 /// A file another writer breaks while the app runs is left alone too, the settings read
 /// before kept; once it reads again, changes in passing are written again.
 #[gpui_kit::test]
-fn an_update_leaves_a_file_broken_by_another_writer_alone_until_it_reads_again(cx: &mut TestAppContext) {
+fn an_update_leaves_a_file_broken_by_another_writer_alone_until_it_reads_again(
+    cx: &mut TestAppContext,
+) {
     let dir = tempfile::tempdir().unwrap();
     let mut mine = Settings::default();
     mine.terminal.max_cols = 90;
@@ -178,7 +220,8 @@ fn an_update_leaves_a_file_broken_by_another_writer_alone_until_it_reads_again(c
         // Make sure the modification time moves even on coarse-grained filesystems.
         std::thread::sleep(std::time::Duration::from_millis(1100));
         std::fs::write(settings::settings_path(dir.path()), bytes).unwrap();
-        cx.executor().advance_clock(std::time::Duration::from_secs(3));
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(3));
         cx.run_until_parked();
     };
 
@@ -186,7 +229,10 @@ fn an_update_leaves_a_file_broken_by_another_writer_alone_until_it_reads_again(c
     store.read_with(cx, |s, _| assert!(s.error().is_some()));
     store.update(cx, |s, cx| s.add_recent_directory("/picked", cx));
     cx.run_until_parked();
-    assert_eq!(std::fs::read(settings::settings_path(dir.path())).unwrap(), b"{nope");
+    assert_eq!(
+        std::fs::read(settings::settings_path(dir.path())).unwrap(),
+        b"{nope"
+    );
     store.read_with(cx, |s, _| {
         assert_eq!(s.settings().terminal.max_cols, 90);
         assert!(s.settings().recent_directories.is_empty());
@@ -196,7 +242,10 @@ fn an_update_leaves_a_file_broken_by_another_writer_alone_until_it_reads_again(c
     store.read_with(cx, |s, _| assert_eq!(s.error(), None));
     store.update(cx, |s, cx| s.add_recent_directory("/picked", cx));
     cx.run_until_parked();
-    assert_eq!(saved_json(dir.path())["recentDirectories"], serde_json::json!(["/picked"]));
+    assert_eq!(
+        saved_json(dir.path())["recentDirectories"],
+        serde_json::json!(["/picked"])
+    );
     assert_eq!(saved_json(dir.path())["terminal"]["maxCols"], 90);
 }
 
@@ -208,7 +257,10 @@ fn a_missing_settings_file_is_created_with_the_defaults(cx: &mut TestAppContext)
     let path = dir.clone();
     let store = cx.new(|cx| SettingsStore::new(Some(path), cx));
     let written = std::fs::read(settings::settings_path(&dir)).expect("settings.json is created");
-    assert_eq!(written, serde_json::to_vec_pretty(&Settings::default()).unwrap());
+    assert_eq!(
+        written,
+        serde_json::to_vec_pretty(&Settings::default()).unwrap()
+    );
     store.read_with(cx, |s, _| assert_eq!(s.error(), None));
 
     // An existing file is left as it is.
@@ -218,7 +270,10 @@ fn a_missing_settings_file_is_created_with_the_defaults(cx: &mut TestAppContext)
     let before = std::fs::read(settings::settings_path(&dir)).unwrap();
     let path = dir.clone();
     let store = cx.new(|cx| SettingsStore::new(Some(path), cx));
-    assert_eq!(std::fs::read(settings::settings_path(&dir)).unwrap(), before);
+    assert_eq!(
+        std::fs::read(settings::settings_path(&dir)).unwrap(),
+        before
+    );
     store.read_with(cx, |s, _| assert_eq!(s.settings().terminal.max_cols, 90));
 }
 
@@ -229,7 +284,11 @@ fn a_settings_file_that_cannot_be_created_is_reported(cx: &mut TestAppContext) {
     let path = file.path().to_owned();
     let store = cx.new(|cx| SettingsStore::new(Some(path), cx));
     store.read_with(cx, |s, _| {
-        assert!(s.error().unwrap().starts_with("cannot write"), "{:?}", s.error());
+        assert!(
+            s.error().unwrap().starts_with("cannot write"),
+            "{:?}",
+            s.error()
+        );
         assert_eq!(**s.settings(), Settings::default());
     });
 }
@@ -307,7 +366,11 @@ fn a_failed_update_is_recorded(cx: &mut TestAppContext) {
     cx.run_until_parked();
     store.read_with(cx, |s, _| {
         assert_eq!(s.settings().terminal.max_cols, 160);
-        assert!(s.error().unwrap().starts_with("cannot write"), "{:?}", s.error());
+        assert!(
+            s.error().unwrap().starts_with("cannot write"),
+            "{:?}",
+            s.error()
+        );
     });
     assert_eq!(changes.get(), 0);
 
@@ -326,7 +389,12 @@ fn toggle_sound_goes_saving_then_idle_or_failed(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (store, _) = store_with(cx, dir.path(), &Settings::default());
     let sound = |cx: &mut TestAppContext| {
-        store.read_with(cx, |s, _| (s.sound_save().clone(), s.settings().notifications.sound_enabled))
+        store.read_with(cx, |s, _| {
+            (
+                s.sound_save().clone(),
+                s.settings().notifications.sound_enabled,
+            )
+        })
     };
 
     store.update(cx, |s, cx| s.toggle_sound(cx));
@@ -334,13 +402,19 @@ fn toggle_sound_goes_saving_then_idle_or_failed(cx: &mut TestAppContext) {
     store.update(cx, |s, cx| s.toggle_sound(cx)); // ignored while saving
     cx.run_until_parked();
     assert_eq!(sound(cx), (SoundSave::Idle, false));
-    assert_eq!(saved_json(dir.path())["notifications"]["soundEnabled"], false);
+    assert_eq!(
+        saved_json(dir.path())["notifications"]["soundEnabled"],
+        false
+    );
 
     block_writes(dir.path());
     store.update(cx, |s, cx| s.toggle_sound(cx));
     cx.run_until_parked();
     let (state, enabled) = sound(cx);
-    assert!(matches!(&state, SoundSave::Failed(error) if error.starts_with("cannot write")), "{state:?}");
+    assert!(
+        matches!(&state, SoundSave::Failed(error) if error.starts_with("cannot write")),
+        "{state:?}"
+    );
     assert!(!enabled);
 
     // The next toggle tries again.
@@ -349,7 +423,10 @@ fn toggle_sound_goes_saving_then_idle_or_failed(cx: &mut TestAppContext) {
     assert_eq!(sound(cx), (SoundSave::Saving, false));
     cx.run_until_parked();
     assert_eq!(sound(cx), (SoundSave::Idle, true));
-    assert_eq!(saved_json(dir.path())["notifications"]["soundEnabled"], true);
+    assert_eq!(
+        saved_json(dir.path())["notifications"]["soundEnabled"],
+        true
+    );
 }
 
 /// Without a user data dir there is nothing to write: saves succeed at once.
@@ -381,26 +458,45 @@ fn a_saved_ssh_connection_replaces_the_one_for_the_same_destination(cx: &mut Tes
     let dir = tempfile::tempdir().unwrap();
     let (store, _) = store_with(cx, dir.path(), &Settings::default());
     let form = |host: &str, port: &str, forwards: Vec<PortForwardSpec>, now_ms: u128| {
-        let fields =
-            ConnectionFields { host: host.into(), user: "me".into(), port: port.into(), ..ConnectionFields::default() };
+        let fields = ConnectionFields {
+            host: host.into(),
+            user: "me".into(),
+            port: port.into(),
+            ..ConnectionFields::default()
+        };
         build_config(&fields, forwards, now_ms).unwrap()
     };
-    let forward =
-        PortForwardSpec { local_port: 8080, remote_host: "localhost".into(), remote_port: 3000, extra: Default::default() };
+    let forward = PortForwardSpec {
+        local_port: 8080,
+        remote_host: "localhost".into(),
+        remote_port: 3000,
+        extra: Default::default(),
+    };
 
-    store.update(cx, |s, cx| s.save_ssh_connection(form("box", "22", vec![], 1), cx));
-    store.update(cx, |s, cx| s.save_ssh_connection(form("other", "22", vec![], 2), cx));
+    store.update(cx, |s, cx| {
+        s.save_ssh_connection(form("box", "22", vec![], 1), cx)
+    });
+    store.update(cx, |s, cx| {
+        s.save_ssh_connection(form("other", "22", vec![], 2), cx)
+    });
     let again = form("box", "22", vec![forward], 3);
     store.update(cx, |s, cx| s.save_ssh_connection(again.clone(), cx));
-    store.update(cx, |s, cx| s.save_ssh_connection(form("box", "2222", vec![], 4), cx));
+    store.update(cx, |s, cx| {
+        s.save_ssh_connection(form("box", "2222", vec![], 4), cx)
+    });
     cx.run_until_parked();
 
     let saved = settings::load(dir.path()).unwrap().ssh.saved_connections;
     let ids: Vec<&str> = saved.iter().map(|c| c.id.as_str()).collect();
     assert_eq!(ids, ["ssh-box-3", "ssh-other-2", "ssh-box-4"]);
     assert_eq!(saved[0], again, "the newest config, forwards included");
-    assert_eq!(saved_json(dir.path())["ssh"]["savedConnections"][0]["label"], "me@box");
-    store.read_with(cx, |s, _| assert_eq!(s.settings().ssh.saved_connections, saved));
+    assert_eq!(
+        saved_json(dir.path())["ssh"]["savedConnections"][0]["label"],
+        "me@box"
+    );
+    store.read_with(cx, |s, _| {
+        assert_eq!(s.settings().ssh.saved_connections, saved)
+    });
 }
 
 #[gpui_kit::test]
@@ -408,7 +504,9 @@ fn agent_detection_files_beside_the_settings_replace_the_bundled_rules(cx: &mut 
     use treeterm_core::screen_rules::ScreenRules;
     let dir = tempfile::tempdir().unwrap();
     let (store, _) = store_with(cx, dir.path(), &Settings::default());
-    let known = |cx: &mut TestAppContext, command: &str| store.read_with(cx, |s, _| s.screen_rules().for_command(command).is_some());
+    let known = |cx: &mut TestAppContext, command: &str| {
+        store.read_with(cx, |s, _| s.screen_rules().for_command(command).is_some())
+    };
     assert!(known(cx, "claude") && !known(cx, "mine"));
 
     let rules = dir.path().join("agent-detection");
@@ -419,5 +517,8 @@ fn agent_detection_files_beside_the_settings_replace_the_bundled_rules(cx: &mut 
 
     let in_memory = cx.new(|_| SettingsStore::in_memory(Settings::default()));
     let bundled = in_memory.read_with(cx, |s, _| s.screen_rules());
-    assert_eq!(bundled.for_command("claude").is_some(), ScreenRules::bundled().for_command("claude").is_some());
+    assert_eq!(
+        bundled.for_command("claude").is_some(),
+        ScreenRules::bundled().for_command("claude").is_some()
+    );
 }

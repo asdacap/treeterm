@@ -6,8 +6,8 @@ use gpui_kit::component::text::TextView;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Context, ElementId, Entity, FontWeight, ScrollHandle, SharedString, Subscription, Window, div, px, relative,
-    rgb, rgba,
+    Context, ElementId, Entity, FontWeight, ScrollHandle, SharedString, Subscription, Window, div,
+    px, relative, rgb, rgba,
 };
 use treeterm_model::tool_tabs::chat::{ChatModel, ChatRole, REASONING_CHOICES};
 
@@ -107,13 +107,18 @@ fn literal_markdown(text: &str) -> String {
 impl Render for ChatView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if std::mem::take(&mut self.clear_input) {
-            self.input.update(cx, |input, cx| input.set_value("", window, cx));
+            self.input
+                .update(cx, |input, cx| input.set_value("", window, cx));
         }
         // Electron renders nothing for a hidden tab, so its `ScrollAnchor` mounts and scrolls
         // again when the tab is shown. This state lives only while the chat is drawn frame
         // after frame: a new one means the chat was not on screen (or is new).
         let mut shown = false;
-        window.use_keyed_state(SharedString::from(format!("chat-shown-{}", cx.entity_id())), cx, |_, _| shown = true);
+        window.use_keyed_state(
+            SharedString::from(format!("chat-shown-{}", cx.entity_id())),
+            cx,
+            |_, _| shown = true,
+        );
         // Electron lays a message out in the render that scrolls to it. A text view parses a
         // text over 4 KiB, and every chunk appended to one, in the background, and the list
         // grows a frame or more later (its view is notified then): content that grows under
@@ -125,9 +130,15 @@ impl Render for ChatView {
         let c = colors(cx);
         let (secondary, primary, border) = (c.text_secondary, c.text_primary, c.border);
         let model = self.model.read(cx);
-        let (messages, streaming, failure, reasoning) =
-            (model.messages().to_vec(), model.is_streaming(), model.error().map(str::to_owned), model.reasoning());
-        let endpoint = model.llm_settings(cx).map(|llm| format!("Using {} at {}", llm.model, llm.base_url));
+        let (messages, streaming, failure, reasoning) = (
+            model.messages().to_vec(),
+            model.is_streaming(),
+            model.error().map(str::to_owned),
+            model.reasoning(),
+        );
+        let endpoint = model
+            .llm_settings(cx)
+            .map(|llm| format!("Using {} at {}", llm.model, llm.base_url));
         let mut list = v_flex()
             .id("chat-messages")
             .track_scroll(&self.scroll)
@@ -143,27 +154,42 @@ impl Render for ChatView {
                     .items_center()
                     .justify_center()
                     .text_color(secondary)
-                    .child(div().text_size(px(16.)).line_height(normal_line(16.)).child("Start a conversation"))
+                    .child(
+                        div()
+                            .text_size(px(16.))
+                            .line_height(normal_line(16.))
+                            .child("Start a conversation"),
+                    )
                     .children(endpoint.map(|text| {
-                        div().mt(px(4.)).text_size(px(12.)).line_height(normal_line(12.)).opacity(0.7).child(text)
+                        div()
+                            .mt(px(4.))
+                            .text_size(px(12.))
+                            .line_height(normal_line(12.))
+                            .opacity(0.7)
+                            .child(text)
                     })),
             );
         }
         for message in messages {
             let user = message.role == ChatRole::User;
             let content = match (message.role, message.content.is_empty()) {
-                (ChatRole::Assistant, false) => {
-                    TextView::markdown(SharedString::from(format!("chat-{}", message.id)), message.content.clone())
-                        .selectable(true)
-                        .into_any_element()
-                }
-                (ChatRole::Assistant, true) if streaming => {
-                    div().italic().text_color(secondary).child("Thinking...").into_any_element()
-                }
+                (ChatRole::Assistant, false) => TextView::markdown(
+                    SharedString::from(format!("chat-{}", message.id)),
+                    message.content.clone(),
+                )
+                .selectable(true)
+                .into_any_element(),
+                (ChatRole::Assistant, true) if streaming => div()
+                    .italic()
+                    .text_color(secondary)
+                    .child("Thinking...")
+                    .into_any_element(),
                 (ChatRole::Assistant, true) => div().into_any_element(),
-                (ChatRole::User, _) => {
-                    plain_text(SharedString::from(format!("chat-{}", message.id)), &message.content).into_any_element()
-                }
+                (ChatRole::User, _) => plain_text(
+                    SharedString::from(format!("chat-{}", message.id)),
+                    &message.content,
+                )
+                .into_any_element(),
             };
             list = list.child(
                 v_flex()
@@ -205,7 +231,10 @@ impl Render for ChatView {
                     .child(plain_text("chat-error", &text)),
             );
         }
-        let label = REASONING_CHOICES.iter().find(|(value, _)| *value == reasoning).map_or("Off", |(_, label)| label);
+        let label = REASONING_CHOICES
+            .iter()
+            .find(|(value, _)| *value == reasoning)
+            .map_or("Off", |(_, label)| label);
         let model = self.model.clone();
         let picker = native_select("chat-reasoning", label, 70., streaming);
         let picker = if streaming {
@@ -218,7 +247,9 @@ impl Render for ChatView {
                         menu = menu.item(
                             PopupMenuItem::new(text)
                                 .checked(value == reasoning)
-                                .on_click(move |_, _, cx| model.update(cx, |m, cx| m.set_reasoning(value, cx))),
+                                .on_click(move |_, _, cx| {
+                                    model.update(cx, |m, cx| m.set_reasoning(value, cx))
+                                }),
                         );
                     }
                     menu
@@ -249,7 +280,10 @@ impl Render for ChatView {
                 .bg(c.accent)
                 .text_color(gpui_kit::white())
                 .when(empty, |d| d.opacity(0.5))
-                .when(!empty, |d| d.cursor_pointer().on_click(cx.listener(|view, _, _, cx| view.send(cx))))
+                .when(!empty, |d| {
+                    d.cursor_pointer()
+                        .on_click(cx.listener(|view, _, _, cx| view.send(cx)))
+                })
         };
         let style = FieldStyle {
             bg: c.bg_primary,
@@ -260,38 +294,41 @@ impl Render for ChatView {
             mono: false,
             height: 68.,
         };
-        v_flex()
-            .size_full()
-            .bg(c.bg_primary)
-            .child(list)
-            .child(
-                v_flex()
-                    .flex_shrink_0()
-                    .gap(px(8.))
-                    .px(px(16.))
-                    .py(px(12.))
-                    .border_t_1()
-                    .border_color(border)
-                    .bg(c.bg_secondary)
-                    .child(
-                        h_flex()
-                            .gap(px(4.))
-                            .text_size(px(12.))
-                            .line_height(normal_line(12.))
-                            .text_color(secondary)
-                            .child("Reasoning")
-                            .child(picker),
-                    )
-                    .child(
-                        h_flex()
-                            .items_end()
-                            .gap(px(8.))
-                            .child(div().flex_1().min_w_0().when(streaming, |d| d.opacity(0.6)).child(
-                                pane_text_area(&self.input, style, window, cx).disabled(streaming),
-                            ))
-                            .child(action),
-                    ),
-            )
+        v_flex().size_full().bg(c.bg_primary).child(list).child(
+            v_flex()
+                .flex_shrink_0()
+                .gap(px(8.))
+                .px(px(16.))
+                .py(px(12.))
+                .border_t_1()
+                .border_color(border)
+                .bg(c.bg_secondary)
+                .child(
+                    h_flex()
+                        .gap(px(4.))
+                        .text_size(px(12.))
+                        .line_height(normal_line(12.))
+                        .text_color(secondary)
+                        .child("Reasoning")
+                        .child(picker),
+                )
+                .child(
+                    h_flex()
+                        .items_end()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .when(streaming, |d| d.opacity(0.6))
+                                .child(
+                                    pane_text_area(&self.input, style, window, cx)
+                                        .disabled(streaming),
+                                ),
+                        )
+                        .child(action),
+                ),
+        )
     }
 }
 
@@ -300,14 +337,19 @@ mod tests {
     use gpui_kit::base::TextSelection;
     use gpui_kit::test::TestQueryExt as _;
     use gpui_kit::{
-        Bounds, Modifiers, MouseButton, MouseMoveEvent, Pixels, Point, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext,
-        TouchPhase, VisualTestContext, WeakEntity, WindowOptions, point,
+        Bounds, Modifiers, MouseButton, MouseMoveEvent, Pixels, Point, ScrollDelta, ScrollEvent,
+        ScrollSource, TestAppContext, TouchPhase, VisualTestContext, WeakEntity, WindowOptions,
+        point,
     };
     use serde_json::{Value, json};
 
     use super::*;
 
-    const COPY: &str = if cfg!(target_os = "macos") { "cmd-c" } else { "ctrl-c" };
+    const COPY: &str = if cfg!(target_os = "macos") {
+        "cmd-c"
+    } else {
+        "ctrl-c"
+    };
 
     fn draw(cx: &mut VisualTestContext) {
         cx.run_until_parked();
@@ -322,22 +364,28 @@ mod tests {
 
     impl Render for Pane {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div().size_full().when(self.shown, |d| d.child(self.chat.clone()))
+            div()
+                .size_full()
+                .when(self.shown, |d| d.child(self.chat.clone()))
         }
     }
 
     /// A chat tab over `state` (the tab's saved `ChatState`), with no LLM and no workspace.
-    fn open(state: Value, cx: &mut TestAppContext) -> (Entity<ChatModel>, Entity<Pane>, &mut VisualTestContext) {
+    fn open(
+        state: Value,
+        cx: &mut TestAppContext,
+    ) -> (Entity<ChatModel>, Entity<Pane>, &mut VisualTestContext) {
         let (chat, window, pane) = cx.update(|cx| {
             gpui_kit::init(cx);
             crate::theme::install(cx);
             let chat = cx.new(|_| ChatModel::new(None, &state, WeakEntity::new_invalid()));
             let model = chat.clone();
-            let (window, pane) = gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
-                let chat = cx.new(|cx| ChatView::new(model, window, cx));
-                cx.new(|_| Pane { chat, shown: true })
-            })
-            .expect("open a window");
+            let (window, pane) =
+                gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                    let chat = cx.new(|cx| ChatView::new(model, window, cx));
+                    cx.new(|_| Pane { chat, shown: true })
+                })
+                .expect("open a window");
             (chat, window, pane)
         });
         let cx = VisualTestContext::from_window(window, cx).into_mut();
@@ -363,7 +411,10 @@ mod tests {
             window
                 .elements()
                 .into_iter()
-                .find(|element| element.placeholder() == Some("Type a message... (Enter to send, Shift+Enter for newline)"))
+                .find(|element| {
+                    element.placeholder()
+                        == Some("Type a message... (Enter to send, Shift+Enter for newline)")
+                })
                 .expect("the input")
                 .bounds()
         })
@@ -390,7 +441,11 @@ mod tests {
     }
 
     /// Drag from `from` to `to`, then Cmd/Ctrl+C: what the clipboard holds.
-    fn drag_and_copy(from: Point<Pixels>, to: Point<Pixels>, cx: &mut VisualTestContext) -> Option<String> {
+    fn drag_and_copy(
+        from: Point<Pixels>,
+        to: Point<Pixels>,
+        cx: &mut VisualTestContext,
+    ) -> Option<String> {
         cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
         cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
         cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
@@ -405,13 +460,25 @@ mod tests {
     #[gpui_kit::test]
     fn your_messages_can_be_selected_and_copied_with_the_replies(cx: &mut TestAppContext) {
         // Kept as typed: spacing, blank lines, and text that would be Markdown in a reply.
-        let typed = "a  b\n\n  <b>c</b> *d* `e` # f &amp; $5 and $10 https://example.com\n- g\n1. h\tend";
-        let (_, pane, cx) = open(conversation(&["first question", "**first** answer", typed]), cx);
+        let typed =
+            "a  b\n\n  <b>c</b> *d* `e` # f &amp; $5 and $10 https://example.com\n- g\n1. h\tend";
+        let (_, pane, cx) = open(
+            conversation(&["first question", "**first** answer", typed]),
+            cx,
+        );
         let field = input(cx).center();
         cx.simulate_click(field, Modifiers::none());
         cx.simulate_input("draft");
         draw(cx);
-        let typed_in = cx.update(|_, cx| pane.read(cx).chat.read(cx).input.read(cx).value().to_string());
+        let typed_in = cx.update(|_, cx| {
+            pane.read(cx)
+                .chat
+                .read(cx)
+                .input
+                .read(cx)
+                .value()
+                .to_string()
+        });
         assert_eq!(typed_in, "draft", "the input had focus");
 
         let first = first_text(px(0.), cx);
@@ -423,20 +490,29 @@ mod tests {
 
         // A drag that starts in a reply and ends in a message of yours copies them in order.
         let reply = first_text(first.y + px(30.), cx);
-        assert!(reply.x < first.x, "the reply is on the left, the question on the right");
+        assert!(
+            reply.x < first.x,
+            "the reply is on the left, the question on the right"
+        );
         let question = first_text(reply.y + px(30.), cx);
-        let copied = drag_and_copy(reply, point(question.x + px(16.), question.y), cx).expect("copied text");
+        let copied =
+            drag_and_copy(reply, point(question.x + px(16.), question.y), cx).expect("copied text");
         assert!(copied.starts_with("first answer\n\na"), "{copied:?}");
     }
 
     #[gpui_kit::test]
     fn the_error_can_be_selected_and_copied(cx: &mut TestAppContext) {
         let (chat, _, cx) = open(json!({ "messages": "not a list" }), cx);
-        let error = cx.update(|_, cx| chat.read(cx).error().map(str::to_owned)).expect("an error");
+        let error = cx
+            .update(|_, cx| chat.read(cx).error().map(str::to_owned))
+            .expect("an error");
         // Under "Start a conversation", which fills the list.
         let from = first_text(input(cx).top() - px(80.), cx);
         let width = cx.update(|window, _| window.viewport_size().width);
-        assert_eq!(drag_and_copy(from, point(width - px(20.), from.y), cx), Some(error));
+        assert_eq!(
+            drag_and_copy(from, point(width - px(20.), from.y), cx),
+            Some(error)
+        );
     }
 
     /// Markdown cannot end a paragraph on a hard break: line breaks ending the text are left
@@ -463,7 +539,11 @@ mod tests {
     /// Scroll the list to its top with the wheel.
     fn wheel_to_top(pane: &Entity<Pane>, cx: &mut VisualTestContext) {
         let position = point(px(400.), px(100.));
-        cx.simulate_event(MouseMoveEvent { position, pressed_button: None, modifiers: Modifiers::default() });
+        cx.simulate_event(MouseMoveEvent {
+            position,
+            pressed_button: None,
+            modifiers: Modifiers::default(),
+        });
         cx.simulate_event(ScrollEvent {
             position,
             delta: ScrollDelta::Pixels(point(px(0.), px(100_000.))),
@@ -472,7 +552,11 @@ mod tests {
             source: ScrollSource::Pointer,
         });
         draw(cx);
-        assert_eq!(scrolled(pane, cx).0, px(0.), "the wheel scrolled the list to its top");
+        assert_eq!(
+            scrolled(pane, cx).0,
+            px(0.),
+            "the wheel scrolled the list to its top"
+        );
     }
 
     /// The pane's chat over `state`, as a message sent or a streamed chunk changes the
@@ -493,16 +577,26 @@ mod tests {
     /// chunk appended to one, is parsed off the UI thread and laid out in a later frame, after
     /// the one that scrolled: it must carry the list at its bottom down with it.
     #[gpui_kit::test]
-    fn the_list_scrolls_to_the_bottom_when_the_chat_changes_is_typed_in_or_is_shown_again(cx: &mut TestAppContext) {
+    fn the_list_scrolls_to_the_bottom_when_the_chat_changes_is_typed_in_or_is_shown_again(
+        cx: &mut TestAppContext,
+    ) {
         let mut texts: Vec<String> = (0..38).map(|ix| format!("message {ix}")).collect();
         // Pasted code, over 4 KiB once escaped, and a reply with code over 4 KiB.
         texts.push("    let x = 1;\n".repeat(100));
-        texts.push(format!("Here is the code:\n\n```rust\n{}```\n", "let x = 1;\n".repeat(400)));
-        let state = |texts: &[String]| conversation(&texts.iter().map(String::as_str).collect::<Vec<_>>());
+        texts.push(format!(
+            "Here is the code:\n\n```rust\n{}```\n",
+            "let x = 1;\n".repeat(400)
+        ));
+        let state =
+            |texts: &[String]| conversation(&texts.iter().map(String::as_str).collect::<Vec<_>>());
         // Opening the window draws the chat, and `open` draws it again once the long messages
         // are parsed.
         let (chat, pane, cx) = open(state(&texts), cx);
-        assert!(at_bottom(&pane, cx), "a chat opens at its last message: {:?}", scrolled(&pane, cx));
+        assert!(
+            at_bottom(&pane, cx),
+            "a chat opens at its last message: {:?}",
+            scrolled(&pane, cx)
+        );
 
         // Scrolled up, the list stays where it is while the pointer moves over it.
         wheel_to_top(&pane, cx);
@@ -519,9 +613,14 @@ mod tests {
 
         // A change of the conversation (a streamed chunk, an error, the reasoning, ...).
         wheel_to_top(&pane, cx);
-        chat.update(cx, |chat, cx| chat.set_reasoning(treeterm_core::settings::ReasoningEffort::High, cx));
+        chat.update(cx, |chat, cx| {
+            chat.set_reasoning(treeterm_core::settings::ReasoningEffort::High, cx)
+        });
         draw(cx);
-        assert!(at_bottom(&pane, cx), "a change of the chat scrolled to the bottom");
+        assert!(
+            at_bottom(&pane, cx),
+            "a change of the chat scrolled to the bottom"
+        );
 
         // The tab hidden, then shown again.
         wheel_to_top(&pane, cx);
@@ -538,7 +637,11 @@ mod tests {
         // ones once parked.
         draw(cx);
         draw(cx);
-        assert!(at_bottom(&pane, cx), "showing the tab again scrolled to the bottom: {:?}", scrolled(&pane, cx));
+        assert!(
+            at_bottom(&pane, cx),
+            "showing the tab again scrolled to the bottom: {:?}",
+            scrolled(&pane, cx)
+        );
 
         // A long message of yours sent, and the start of the reply.
         let pasted = "    let y = 2;\n".repeat(100);
@@ -546,14 +649,22 @@ mod tests {
         change(&pane, state(&texts), cx);
         draw(cx);
         draw(cx);
-        assert!(at_bottom(&pane, cx), "a long message sent kept the list at its bottom: {:?}", scrolled(&pane, cx));
+        assert!(
+            at_bottom(&pane, cx),
+            "a long message sent kept the list at its bottom: {:?}",
+            scrolled(&pane, cx)
+        );
 
         // A chunk streamed into the reply.
         *texts.last_mut().expect("the reply") = format!("Here is{}", "\n\nmore of it".repeat(30));
         change(&pane, state(&texts), cx);
         draw(cx);
         draw(cx);
-        assert!(at_bottom(&pane, cx), "a streamed chunk kept the list at its bottom: {:?}", scrolled(&pane, cx));
+        assert!(
+            at_bottom(&pane, cx),
+            "a streamed chunk kept the list at its bottom: {:?}",
+            scrolled(&pane, cx)
+        );
 
         // Drawn again while shown, it keeps its place.
         wheel_to_top(&pane, cx);

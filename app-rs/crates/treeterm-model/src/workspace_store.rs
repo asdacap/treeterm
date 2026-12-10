@@ -15,8 +15,9 @@ use treeterm_core::activity::{ActivityStates, TransitionDetail};
 use treeterm_core::agent_launch::{self, FirstPrompt, Launch, Tools};
 use treeterm_core::analyzer::{Refresh, idle_timeout as analyzer_idle_timeout};
 use treeterm_core::attention::{
-    ActiveView as AttentionView, AttentionAction, AttentionMutation, AttentionSyncState, AttentionTracker, Metadata,
-    ObservedSession, ObservedWorkspace, SessionStatus, apply_attention_mutations, has_unread_workspace_attention,
+    ActiveView as AttentionView, AttentionAction, AttentionMutation, AttentionSyncState,
+    AttentionTracker, Metadata, ObservedSession, ObservedWorkspace, SessionStatus,
+    apply_attention_mutations, has_unread_workspace_attention,
 };
 use treeterm_core::attention_flash::AttentionFlash;
 use treeterm_core::daemon::DaemonConnection;
@@ -31,11 +32,13 @@ use treeterm_term::keys::paste_bytes;
 use treeterm_term::palette::{DEFAULT_BACKGROUND, SANDBOX_BACKGROUND};
 
 use crate::analyzer::{AnalyzerEvent, AnalyzerModel, LlmService};
-use crate::code_intel::links::Opening;
 use crate::apps::{AI_HARNESS_PREFIX, AppDef, AppKind, AppRegistry};
+use crate::code_intel::links::Opening;
 use crate::pty_writer::PtyWriter;
 use crate::session_store::ConnectionStatus;
-use crate::terminal::{ImagePaste, ScrollbarVisibility, TerminalEvent, TerminalModel, TerminalOptions, TerminalRole};
+use crate::terminal::{
+    ImagePaste, ScrollbarVisibility, TerminalEvent, TerminalModel, TerminalOptions, TerminalRole,
+};
 
 /// A workspace as the app uses it: the file body joined with its ref.
 #[derive(Debug, Clone, PartialEq)]
@@ -50,7 +53,9 @@ impl Workspace {
     /// the description when there is one.
     pub fn row_tooltip(&self) -> String {
         match self.file.metadata.get("description") {
-            Some(description) if !description.is_empty() => format!("{}\n\n{description}", self.path),
+            Some(description) if !description.is_empty() => {
+                format!("{}\n\n{description}", self.path)
+            }
             Some(_) | None => self.path.clone(),
         }
     }
@@ -65,7 +70,10 @@ pub enum WorkspaceEvent {
     /// The display name or description changed (the worktree registry keeps them).
     LabelsChanged,
     /// Review's merge buttons: merge this workspace into its parent (the session runs it).
-    MergeRequested { squash: bool, after: crate::session_store::AfterMerge },
+    MergeRequested {
+        squash: bool,
+        after: crate::session_store::AfterMerge,
+    },
     /// Review's "Close and Clean" in tab `tab`: remove this workspace, keeping its branch
     /// (a refusal goes back to that tab, [`WorkspaceStore::close_failed`]).
     CloseAndCleanRequested { tab: String },
@@ -103,7 +111,11 @@ impl MergeOutput {
             "{} {}{}",
             if self.squash { "Squash merge" } else { "Merge" },
             self.branch,
-            if self.after == crate::session_store::AfterMerge::Remove { " and remove worktree" } else { "" }
+            if self.after == crate::session_store::AfterMerge::Remove {
+                " and remove worktree"
+            } else {
+                ""
+            }
         )
     }
 }
@@ -162,7 +174,9 @@ impl ActivityStyle for ActivityState {
             ActivityState::Idle => "○",
             ActivityState::Working => "◌",
             ActivityState::UserInputRequired => "▶",
-            ActivityState::PermissionRequest | ActivityState::SafePermissionRequested | ActivityState::Error => "●",
+            ActivityState::PermissionRequest
+            | ActivityState::SafePermissionRequested
+            | ActivityState::Error => "●",
             ActivityState::Completed => "✓",
             ActivityState::ApplicationError => "✗",
         }
@@ -378,7 +392,8 @@ pub const NO_AI_HARNESS_TAB: &str = "No AI Harness tab open — the labeller has
 
 /// A refresh whose analyzer went first: its tab closed, its PTY was replaced, or the
 /// workspace was unloaded.
-pub const REFRESH_ANALYZER_GONE: &str = "The AI Harness terminal went away before the labeller finished";
+pub const REFRESH_ANALYZER_GONE: &str =
+    "The AI Harness terminal went away before the labeller finished";
 
 /// `isAiHarnessState`: a terminal's state (`ptyId` a string or null) with a `sandbox` that
 /// JavaScript's `typeof` calls an object (so also an array or null).
@@ -387,7 +402,10 @@ pub(crate) fn is_ai_harness_state(state: &Value) -> bool {
         return false;
     };
     matches!(state.get("ptyId"), Some(Value::String(_) | Value::Null))
-        && matches!(state.get("sandbox"), Some(Value::Object(_) | Value::Array(_) | Value::Null))
+        && matches!(
+            state.get("sandbox"),
+            Some(Value::Object(_) | Value::Array(_) | Value::Null)
+        )
 }
 
 pub(crate) fn new_tab_id() -> String {
@@ -395,7 +413,12 @@ pub(crate) fn new_tab_id() -> String {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or_default();
-    let suffix: String = uuid::Uuid::new_v4().simple().to_string().chars().take(7).collect();
+    let suffix: String = uuid::Uuid::new_v4()
+        .simple()
+        .to_string()
+        .chars()
+        .take(7)
+        .collect();
     format!("tab-{millis}-{suffix}")
 }
 
@@ -471,23 +494,30 @@ impl WorkspaceStore {
         use crate::file_browser::FileView;
         use crate::text_editor::EditorDoc;
         let text = |tab: &TabRef| match tab {
-            TabRef::Editor { model, .. } if model.entity_id() != except => match model.read(cx).doc() {
-                EditorDoc::Ready { current, .. } => (model.read(cx).language() == language).then(|| current.clone()),
-                EditorDoc::Loading | EditorDoc::Error(_) => None,
-            },
-            TabRef::Files { model, .. } if model.entity_id() != except => match model.read(cx).view() {
-                FileView::Text { path, text } => {
-                    (treeterm_core::files::detect_monaco_language(path) == language).then(|| text.clone())
+            TabRef::Editor { model, .. } if model.entity_id() != except => {
+                match model.read(cx).doc() {
+                    EditorDoc::Ready { current, .. } => {
+                        (model.read(cx).language() == language).then(|| current.clone())
+                    }
+                    EditorDoc::Loading | EditorDoc::Error(_) => None,
                 }
-                FileView::Nothing
-                | FileView::Loading(_)
-                | FileView::Image { .. }
-                | FileView::Pdf { .. }
-                | FileView::Model { .. }
-                | FileView::Binary { .. }
-                | FileView::TooLarge { .. }
-                | FileView::Failed { .. } => None,
-            },
+            }
+            TabRef::Files { model, .. } if model.entity_id() != except => {
+                match model.read(cx).view() {
+                    FileView::Text { path, text } => {
+                        (treeterm_core::files::detect_monaco_language(path) == language)
+                            .then(|| text.clone())
+                    }
+                    FileView::Nothing
+                    | FileView::Loading(_)
+                    | FileView::Image { .. }
+                    | FileView::Pdf { .. }
+                    | FileView::Model { .. }
+                    | FileView::Binary { .. }
+                    | FileView::TooLarge { .. }
+                    | FileView::Failed { .. } => None,
+                }
+            }
             TabRef::Editor { .. }
             | TabRef::Files { .. }
             | TabRef::Terminal(_)
@@ -503,27 +533,44 @@ impl WorkspaceStore {
         let tab = self.workspace.file.app_states.get(tab_id)?;
         if let Some(web_app) = self.web_apps.get(tab_id) {
             let server = match self.tabs.get(tab_id) {
-                Some(TabRef::Terminal(TerminalTab::Attached { model, .. })) => ServerTerminal::Attached(model.clone()),
-                Some(TabRef::Terminal(TerminalTab::Failed(error))) => ServerTerminal::Failed(error.clone()),
+                Some(TabRef::Terminal(TerminalTab::Attached { model, .. })) => {
+                    ServerTerminal::Attached(model.clone())
+                }
+                Some(TabRef::Terminal(TerminalTab::Failed(error))) => {
+                    ServerTerminal::Failed(error.clone())
+                }
                 Some(_) | None => ServerTerminal::Starting,
             };
-            return Some(TabContent::WebApp { app: web_app.model.clone(), server, forward: web_app.forward.clone() });
+            return Some(TabContent::WebApp {
+                app: web_app.model.clone(),
+                server,
+                forward: web_app.forward.clone(),
+            });
         }
         // `AiHarness` checks the state before anything else.
-        let harness =
-            self.registry.get(&tab.application_id).is_some_and(|app| matches!(app.kind, AppKind::AiHarness { .. }));
+        let harness = self
+            .registry
+            .get(&tab.application_id)
+            .is_some_and(|app| matches!(app.kind, AppKind::AiHarness { .. }));
         if harness && !is_ai_harness_state(&tab.state) {
             return Some(TabContent::InvalidHarnessState);
         }
         Some(match self.tabs.get(tab_id) {
-            Some(TabRef::Terminal(TerminalTab::Attached { model, .. })) => TabContent::Terminal(model.clone()),
-            Some(TabRef::Terminal(TerminalTab::Creating(_))) if harness => TabContent::StartingHarness,
+            Some(TabRef::Terminal(TerminalTab::Attached { model, .. })) => {
+                TabContent::Terminal(model.clone())
+            }
+            Some(TabRef::Terminal(TerminalTab::Creating(_))) if harness => {
+                TabContent::StartingHarness
+            }
             Some(TabRef::Terminal(TerminalTab::Creating(_))) => TabContent::StartingTerminal,
             Some(TabRef::Terminal(TerminalTab::Failed(error))) => TabContent::Failed(error.clone()),
             Some(TabRef::Files { model, .. }) => TabContent::Files(model.clone()),
             Some(TabRef::Editor { model, .. }) => TabContent::Editor(model.clone()),
             Some(TabRef::Review { model, .. }) => TabContent::Review(model.clone()),
-            Some(TabRef::Browser { page, forward, .. }) => TabContent::Browser { page: page.clone(), forward: forward.clone() },
+            Some(TabRef::Browser { page, forward, .. }) => TabContent::Browser {
+                page: page.clone(),
+                forward: forward.clone(),
+            },
             Some(TabRef::Tool(tool)) => tool.content(),
             None => TabContent::NotPorted(tab.application_id.clone()),
         })
@@ -532,7 +579,8 @@ impl WorkspaceStore {
     /// The workspace's most urgent tab activity, for the tree (anything needing the user
     /// first, then work in progress).
     pub fn overall_activity(&self) -> ActivityState {
-        self.activity.workspace_state(self.workspace.file.app_states.keys().map(String::as_str))
+        self.activity
+            .workspace_state(self.workspace.file.app_states.keys().map(String::as_str))
     }
 
     /// Every activity state and its transitions (debugging, attention).
@@ -543,7 +591,10 @@ impl WorkspaceStore {
     /// The analyzer of an AI-harness tab.
     pub fn analyzer(&self, tab_id: &str) -> Option<Entity<AnalyzerModel>> {
         match self.tabs.get(tab_id) {
-            Some(TabRef::Terminal(TerminalTab::Attached { analyzer: Some((analyzer, _)), .. })) => Some(analyzer.clone()),
+            Some(TabRef::Terminal(TerminalTab::Attached {
+                analyzer: Some((analyzer, _)),
+                ..
+            })) => Some(analyzer.clone()),
             Some(_) | None => None,
         }
     }
@@ -561,7 +612,11 @@ impl WorkspaceStore {
     /// Re-consult the LLM through an AI-harness tab's analyzer, the active tab's first
     /// (`refreshTitleAndDescription` / `refreshBranchName`). Resolves once it finished;
     /// failures carry a message fit to show the user.
-    pub fn refresh_labels(&mut self, refresh: Refresh, cx: &mut Context<Self>) -> Task<Result<(), String>> {
+    pub fn refresh_labels(
+        &mut self,
+        refresh: Refresh,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<(), String>> {
         let Some(analyzer) = self.find_ai_harness_analyzer() else {
             return Task::ready(Err(NO_AI_HARNESS_TAB.to_owned()));
         };
@@ -577,17 +632,29 @@ impl WorkspaceStore {
 
     /// A refresh of this kind runs through one of the workspace's AI-harness tabs.
     pub fn is_refreshing(&self, refresh: Refresh, cx: &App) -> bool {
-        self.tabs.keys().filter_map(|tab| self.analyzer(tab)).any(|a| a.read(cx).is_refreshing(refresh))
+        self.tabs
+            .keys()
+            .filter_map(|tab| self.analyzer(tab))
+            .any(|a| a.read(cx).is_refreshing(refresh))
     }
 
     pub fn is_favourite(&self) -> bool {
-        self.workspace.file.metadata.get("isFavourite").map(String::as_str) == Some("true")
+        self.workspace
+            .file
+            .metadata
+            .get("isFavourite")
+            .map(String::as_str)
+            == Some("true")
     }
 
     /// `promptHarness`: type `text` and Enter into the running harness's PTY through the
     /// background writer, and once it landed show that tab. Fails when no harness runs or the
     /// write failed twice.
-    pub fn prompt_harness(&mut self, text: &str, cx: &mut Context<Self>) -> Task<Result<(), String>> {
+    pub fn prompt_harness(
+        &mut self,
+        text: &str,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<(), String>> {
         let Some((tab_id, _)) = self.running_harness() else {
             return Task::ready(Err(NO_RUNNING_HARNESS.to_owned()));
         };
@@ -604,12 +671,18 @@ impl WorkspaceStore {
     /// [`Self::prompt_harness`] without showing the harness's tab. Pasted to an agent that
     /// tells pastes from keys: one that gets so many keys at once takes them for a paste by
     /// itself, and the Enter for part of it.
-    pub fn send_to_harness(&mut self, text: &str, cx: &mut Context<Self>) -> Task<Result<(), String>> {
+    pub fn send_to_harness(
+        &mut self,
+        text: &str,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<(), String>> {
         let Some((tab_id, pty_id)) = self.running_harness() else {
             return Task::ready(Err(NO_RUNNING_HARNESS.to_owned()));
         };
         let mode = match self.tabs.get(&tab_id) {
-            Some(TabRef::Terminal(TerminalTab::Attached { model, .. })) => *model.read(cx).term().lock().mode(),
+            Some(TabRef::Terminal(TerminalTab::Attached { model, .. })) => {
+                *model.read(cx).term().lock().mode()
+            }
             Some(_) | None => TermMode::NONE, // attaching
         };
         let mut bytes = if mode.contains(TermMode::BRACKETED_PASTE) {
@@ -620,13 +693,19 @@ impl WorkspaceStore {
         bytes.push(b'\r');
         let write = self.write_to_pty(&pty_id, bytes, cx);
         cx.background_spawn(async move {
-            write.await.map_err(|error| format!("Failed to write to the AI harness: {error}"))
+            write
+                .await
+                .map_err(|error| format!("Failed to write to the AI harness: {error}"))
         })
     }
 
     /// An AI-harness tab, running or not.
     pub fn has_harness_tab(&self) -> bool {
-        self.workspace.file.app_states.values().any(|tab| tab.application_id.starts_with(AI_HARNESS_PREFIX))
+        self.workspace
+            .file
+            .app_states
+            .values()
+            .any(|tab| tab.application_id.starts_with(AI_HARNESS_PREFIX))
     }
 
     /// `findRunningHarness`: an AI-harness tab has a PTY (the prompt buttons show).
@@ -642,11 +721,17 @@ impl WorkspaceStore {
     pub fn description_prompt(&self) -> Option<&str> {
         let file = &self.workspace.file;
         let active = file.app_states.get(file.active_tab_id.as_deref()?)?;
-        let prompted = file.metadata.get(DESCRIPTION_PROMPTED).is_some_and(|value| !value.is_empty());
+        let prompted = file
+            .metadata
+            .get(DESCRIPTION_PROMPTED)
+            .is_some_and(|value| !value.is_empty());
         if !active.application_id.starts_with(AI_HARNESS_PREFIX) || prompted {
             return None;
         }
-        file.metadata.get("description").map(String::as_str).filter(|description| !description.is_empty())
+        file.metadata
+            .get("description")
+            .map(String::as_str)
+            .filter(|description| !description.is_empty())
     }
 
     /// "Prompt Description": type the offered description into the AI harness and, as
@@ -679,7 +764,12 @@ impl WorkspaceStore {
 
     /// Write `data` to `pty_id` through the background writer; a failed write is retried
     /// once through a fresh writer (`promptHarness`).
-    fn write_to_pty(&mut self, pty_id: &str, data: Vec<u8>, cx: &mut Context<Self>) -> Task<Result<(), String>> {
+    fn write_to_pty(
+        &mut self,
+        pty_id: &str,
+        data: Vec<u8>,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<(), String>> {
         let first = self.pty_writer(pty_id, cx).write(&data);
         let pty_id = pty_id.to_owned();
         cx.spawn(async move |this, cx| {
@@ -716,13 +806,19 @@ impl WorkspaceStore {
     /// its application id's prefix, as Electron does, so a tab whose instance left the
     /// settings is still prompted while its PTY lives.
     pub fn running_harness(&self) -> Option<(String, String)> {
-        self.workspace.file.app_states.iter().find_map(|(tab_id, tab)| {
-            if !tab.application_id.starts_with(AI_HARNESS_PREFIX) || !is_ai_harness_state(&tab.state) {
-                return None;
-            }
-            let pty_id = tab.state.get("ptyId")?.as_str()?;
-            Some((tab_id.clone(), pty_id.to_owned()))
-        })
+        self.workspace
+            .file
+            .app_states
+            .iter()
+            .find_map(|(tab_id, tab)| {
+                if !tab.application_id.starts_with(AI_HARNESS_PREFIX)
+                    || !is_ai_harness_state(&tab.state)
+                {
+                    return None;
+                }
+                let pty_id = tab.state.get("ptyId")?.as_str()?;
+                Some((tab_id.clone(), pty_id.to_owned()))
+            })
     }
 
     /// The status bar's "Auto-approve safe" switch. Like Electron's, it lives in the
@@ -743,16 +839,26 @@ impl WorkspaceStore {
         // Review tabs following the parent (no `baseBranchOverride`) compare against its new
         // branch, keeping their view (Electron's effect on `effectiveBaseBranch`); the others
         // check their conflicts against it.
-        let reviews: Vec<(Entity<crate::review::ReviewModel>, crate::review::ReviewBase)> = self
+        let reviews: Vec<(
+            Entity<crate::review::ReviewModel>,
+            crate::review::ReviewBase,
+        )> = self
             .workspace
             .file
             .app_states
             .iter()
             .filter_map(|(tab_id, tab)| match self.tabs.get(tab_id) {
-                Some(TabRef::Review { model, .. }) => {
-                    Some((model.clone(), review_base(&tab.state, self.parent_branch.as_deref())))
-                }
-                Some(TabRef::Terminal(_) | TabRef::Files { .. } | TabRef::Editor { .. } | TabRef::Browser { .. } | TabRef::Tool(_))
+                Some(TabRef::Review { model, .. }) => Some((
+                    model.clone(),
+                    review_base(&tab.state, self.parent_branch.as_deref()),
+                )),
+                Some(
+                    TabRef::Terminal(_)
+                    | TabRef::Files { .. }
+                    | TabRef::Editor { .. }
+                    | TabRef::Browser { .. }
+                    | TabRef::Tool(_),
+                )
                 | None => None,
             })
             .collect();
@@ -768,7 +874,11 @@ impl WorkspaceStore {
             .values()
             .filter_map(|tab| match tab {
                 TabRef::Review { model, .. } => Some(model.clone()),
-                TabRef::Terminal(_) | TabRef::Files { .. } | TabRef::Editor { .. } | TabRef::Browser { .. } | TabRef::Tool(_) => None,
+                TabRef::Terminal(_)
+                | TabRef::Files { .. }
+                | TabRef::Editor { .. }
+                | TabRef::Browser { .. }
+                | TabRef::Tool(_) => None,
             })
             .collect()
     }
@@ -788,7 +898,11 @@ impl WorkspaceStore {
     /// Set by the session whenever the favourite paths the ancestors list change (theirs,
     /// or which workspaces they are). The Files and Review tabs resolve their favourites
     /// again when [`Self::all_favourite_paths`] changes (`favouritePathsRevision`).
-    pub(crate) fn set_ancestor_favourite_paths(&mut self, paths: Vec<String>, cx: &mut Context<Self>) {
+    pub(crate) fn set_ancestor_favourite_paths(
+        &mut self,
+        paths: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
         if self.ancestor_favourite_paths == paths {
             return;
         }
@@ -807,8 +921,15 @@ impl WorkspaceStore {
 
     /// Every call is logged, the same state again included (each classification, with its
     /// reason, is a row of Activity History).
-    fn set_activity(&mut self, tab_id: &str, state: ActivityState, detail: TransitionDetail, cx: &mut Context<Self>) {
-        self.activity.set_tab_state(tab_id, state, detail, std::time::SystemTime::now());
+    fn set_activity(
+        &mut self,
+        tab_id: &str,
+        state: ActivityState,
+        detail: TransitionDetail,
+        cx: &mut Context<Self>,
+    ) {
+        self.activity
+            .set_tab_state(tab_id, state, detail, std::time::SystemTime::now());
         self.activity_version += 1;
         self.observe_attention(true, cx);
         cx.notify();
@@ -826,7 +947,11 @@ impl WorkspaceStore {
 
     /// The session's connection went down or came back. Down, attention forgets what each
     /// tab was doing and records nothing; back, it starts again from the current state.
-    pub(crate) fn set_connection_status(&mut self, status: ConnectionStatus, cx: &mut Context<Self>) {
+    pub(crate) fn set_connection_status(
+        &mut self,
+        status: ConnectionStatus,
+        cx: &mut Context<Self>,
+    ) {
         if self.connection != status {
             self.connection = status;
             self.observe_attention(false, cx);
@@ -838,14 +963,27 @@ impl WorkspaceStore {
         // Before the tracker: the flash compares the unread marker from before this change,
         // which may record attention below.
         let unread_before = self.has_unread_attention();
-        self.flash.observe(self.overall_activity(), unread_before, cx.background_executor().now());
+        self.flash.observe(
+            self.overall_activity(),
+            unread_before,
+            cx.background_executor().now(),
+        );
         let observed = [ObservedWorkspace {
             id: &self.workspace.id,
-            tab_ids: self.workspace.file.app_states.keys().map(String::as_str).collect(),
+            tab_ids: self
+                .workspace
+                .file
+                .app_states
+                .keys()
+                .map(String::as_str)
+                .collect(),
             metadata: &self.workspace.file.metadata,
         }];
         let view = if self.viewed {
-            AttentionView::Workspace { session_id: "", workspace_id: &self.workspace.id }
+            AttentionView::Workspace {
+                session_id: "",
+                workspace_id: &self.workspace.id,
+            }
         } else {
             AttentionView::Other
         };
@@ -853,18 +991,29 @@ impl WorkspaceStore {
             ConnectionStatus::Connected => SessionStatus::Ready(&observed),
             ConnectionStatus::Disconnected => SessionStatus::Unavailable,
         };
-        let session = ObservedSession { session_id: "", status };
-        let actions = match self.attention_tracker.observe(session, &self.activity, view, activity_changed) {
-            Ok(actions) => actions,
-            Err(error) => return tracing::warn!(%error, workspace = %self.workspace.id, "attention"),
+        let session = ObservedSession {
+            session_id: "",
+            status,
         };
+        let actions =
+            match self
+                .attention_tracker
+                .observe(session, &self.activity, view, activity_changed)
+            {
+                Ok(actions) => actions,
+                Err(error) => {
+                    return tracing::warn!(%error, workspace = %self.workspace.id, "attention");
+                }
+            };
         for action in actions {
             match action {
                 AttentionAction::Record { .. } => {
                     self.record_attention(cx);
                     cx.emit(WorkspaceEvent::AttentionRecorded);
                 }
-                AttentionAction::Acknowledge { revision, .. } => self.acknowledge_attention(&revision, cx),
+                AttentionAction::Acknowledge { revision, .. } => {
+                    self.acknowledge_attention(&revision, cx)
+                }
             }
         }
     }
@@ -898,12 +1047,11 @@ impl WorkspaceStore {
 
     /// Why the user should look at the workspace, if they should.
     pub fn needs_user(&self) -> Option<NeedsUser> {
-        let waiting = self
-            .workspace
-            .file
-            .app_states
-            .keys()
-            .find(|tab| self.activity.get(tab).is_some_and(ActivityState::waits_for_user));
+        let waiting = self.workspace.file.app_states.keys().find(|tab| {
+            self.activity
+                .get(tab)
+                .is_some_and(ActivityState::waits_for_user)
+        });
         match waiting {
             Some(tab) => Some(NeedsUser::Tab(tab.clone())),
             None => self.has_unread_attention().then_some(NeedsUser::Unread),
@@ -948,7 +1096,12 @@ impl WorkspaceStore {
     /// (`reconcileAttentionWrite`): pending attention edits it already shows, and those our
     /// write of `sha` carried, are committed and no longer re-applied over later bodies. On
     /// an own echo local metadata already shows them, and keeps any edit made since.
-    pub(crate) fn commit_attention(&mut self, watched: &Metadata, sha: &str, cx: &mut Context<Self>) {
+    pub(crate) fn commit_attention(
+        &mut self,
+        watched: &Metadata,
+        sha: &str,
+        cx: &mut Context<Self>,
+    ) {
         let pending = self.attention.has_pending();
         // The session rejects bodies with unreadable attention before they get here.
         if let Err(error) = self.attention.reconcile_write(watched, sha) {
@@ -1081,7 +1234,12 @@ impl WorkspaceStore {
     fn background(&self, tab_id: &str) -> Rgb {
         let tab = &self.workspace.file.app_states[tab_id];
         let sandboxed = Sandbox::from_tab_state(&tab.state).is_some_and(|sandbox| sandbox.enabled);
-        match (self.registry.get(&tab.application_id).and_then(AppDef::background), sandboxed) {
+        match (
+            self.registry
+                .get(&tab.application_id)
+                .and_then(AppDef::background),
+            sandboxed,
+        ) {
             (Some(color), _) => color,
             (None, true) => SANDBOX_BACKGROUND,
             (None, false) => DEFAULT_BACKGROUND,
@@ -1133,8 +1291,12 @@ impl WorkspaceStore {
         for (tab_id, tab) in &self.tabs {
             let state = &self.workspace.file.app_states[tab_id].state;
             match tab {
-                TabRef::Files { model, .. } => model.update(cx, |model, cx| model.follow_state(state, cx)),
-                TabRef::Editor { model, .. } => model.update(cx, |model, cx| model.follow_state(state, cx)),
+                TabRef::Files { model, .. } => {
+                    model.update(cx, |model, cx| model.follow_state(state, cx))
+                }
+                TabRef::Editor { model, .. } => {
+                    model.update(cx, |model, cx| model.follow_state(state, cx))
+                }
                 TabRef::Tool(crate::tool_tabs::ToolTab::PromptDebugger { model, .. }) => {
                     model.update(cx, |model, cx| model.follow_state(state, cx));
                 }
@@ -1153,7 +1315,12 @@ impl WorkspaceStore {
     }
 
     /// The status bar's "Idle detector" switch, persisted per tab.
-    pub fn set_idle_detector_enabled(&mut self, tab_id: &str, enabled: bool, cx: &mut Context<Self>) {
+    pub fn set_idle_detector_enabled(
+        &mut self,
+        tab_id: &str,
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) {
         self.update_tab_state(
             tab_id,
             |state| {
@@ -1200,104 +1367,185 @@ impl WorkspaceStore {
             AppKind::WebApp { command, .. } => {
                 let port = crate::web_app::saved_port(&tab.state, "port");
                 let local_port = crate::web_app::saved_port(&tab.state, "localPort");
-                let pty = tab.state.get("ptyId").and_then(Value::as_str).map(str::to_owned);
-                let (exec, owned, remote) = (self.conn.exec_client(), tab_id.to_owned(), self.remote.clone());
-                let model = cx.new(|cx| crate::web_app::WebAppModel::new(exec, owned, port, local_port, remote, cx));
-                let owned_tab = tab_id.to_owned();
-                let events = cx.subscribe(&model, move |store, _, event: &crate::web_app::WebAppEvent, cx| {
-                    store.on_web_app_event(&owned_tab, *event, cx);
+                let pty = tab
+                    .state
+                    .get("ptyId")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                let (exec, owned, remote) = (
+                    self.conn.exec_client(),
+                    tab_id.to_owned(),
+                    self.remote.clone(),
+                );
+                let model = cx.new(|cx| {
+                    crate::web_app::WebAppModel::new(exec, owned, port, local_port, remote, cx)
                 });
+                let owned_tab = tab_id.to_owned();
+                let events = cx.subscribe(
+                    &model,
+                    move |store, _, event: &crate::web_app::WebAppEvent, cx| {
+                        store.on_web_app_event(&owned_tab, *event, cx);
+                    },
+                );
                 let forward = self.page_host(tab_id, &model, cx);
                 let command = command.clone();
-                self.web_apps.insert(tab_id.to_owned(), WebAppTab { model, command, forward, _events: events });
+                self.web_apps.insert(
+                    tab_id.to_owned(),
+                    WebAppTab {
+                        model,
+                        command,
+                        forward,
+                        _events: events,
+                    },
+                );
                 // A server already running shows at once; otherwise its PTY is created when
                 // the start-up asks for it (`ServerPtyNeeded`).
                 if let Some(pty_id) = pty {
                     let terminal = self.attach_terminal(tab_id, pty_id, cx);
-                    self.tabs.insert(tab_id.to_owned(), TabRef::Terminal(terminal));
+                    self.tabs
+                        .insert(tab_id.to_owned(), TabRef::Terminal(terminal));
                 }
             }
             AppKind::Files => {
                 let (state, workspace) = (tab.state.clone(), cx.entity());
                 let model = cx.new(|cx| self.file_browser(&workspace, &state, cx));
                 let owned_tab = tab_id.to_owned();
-                let events = cx.subscribe(&model, move |store, _, event: &crate::file_browser::FileBrowserEvent, cx| {
-                    match event {
+                let events = cx.subscribe(
+                    &model,
+                    move |store, _, event: &crate::file_browser::FileBrowserEvent, cx| match event {
                         crate::file_browser::FileBrowserEvent::StateChanged(next) => {
                             store.merge_tab_state(&owned_tab, next.clone(), cx);
                         }
                         crate::file_browser::FileBrowserEvent::StateRemoved(key) => {
                             store.remove_tab_state_key(&owned_tab, key, cx);
                         }
-                    }
-                });
-                self.tabs.insert(tab_id.to_owned(), TabRef::Files { model, _events: events });
+                    },
+                );
+                self.tabs.insert(
+                    tab_id.to_owned(),
+                    TabRef::Files {
+                        model,
+                        _events: events,
+                    },
+                );
             }
             AppKind::Browser { url } => {
                 let local_port = crate::web_app::saved_port(&tab.state, "localPort");
                 let (home, owned, remote) = (url.clone(), tab_id.to_owned(), self.remote.clone());
-                let page = cx.new(|cx| crate::browser_page::BrowserPageModel::new(home, owned, local_port, remote, cx));
-                let owned_tab = tab_id.to_owned();
-                let events = cx.subscribe(&page, move |store, _, event: &crate::web_app::WebAppEvent, cx| {
-                    store.on_web_app_event(&owned_tab, *event, cx);
+                let page = cx.new(|cx| {
+                    crate::browser_page::BrowserPageModel::new(home, owned, local_port, remote, cx)
                 });
+                let owned_tab = tab_id.to_owned();
+                let events = cx.subscribe(
+                    &page,
+                    move |store, _, event: &crate::web_app::WebAppEvent, cx| {
+                        store.on_web_app_event(&owned_tab, *event, cx);
+                    },
+                );
                 let forward = self.page_host(tab_id, &page, cx);
-                self.tabs.insert(tab_id.to_owned(), TabRef::Browser { page, forward, _events: events });
+                self.tabs.insert(
+                    tab_id.to_owned(),
+                    TabRef::Browser {
+                        page,
+                        forward,
+                        _events: events,
+                    },
+                );
             }
             AppKind::Review => {
                 let base = review_base(&tab.state, self.parent_branch.as_deref());
-                let (exec, git, path, state) =
-                    (self.conn.exec_client(), self.conn.git(), self.workspace.path.clone(), tab.state.clone());
+                let (exec, git, path, state) = (
+                    self.conn.exec_client(),
+                    self.conn.git(),
+                    self.workspace.path.clone(),
+                    tab.state.clone(),
+                );
                 let workspace = cx.entity();
-                let model = cx.new(|cx| crate::review::ReviewModel::new(exec, git, path, base, &state, &workspace, cx));
+                let model = cx.new(|cx| {
+                    crate::review::ReviewModel::new(exec, git, path, base, &state, &workspace, cx)
+                });
                 let owned_tab = tab_id.to_owned();
-                let events = cx.subscribe(&model, move |store, _, event: &crate::review::ReviewEvent, cx| {
-                    match event {
+                let events = cx.subscribe(
+                    &model,
+                    move |store, _, event: &crate::review::ReviewEvent, cx| match event {
                         crate::review::ReviewEvent::StateChanged(next) => {
                             store.merge_tab_state(&owned_tab, next.clone(), cx);
                         }
-                        crate::review::ReviewEvent::StateRemoved(key) => store.remove_tab_state_key(&owned_tab, key, cx),
-                        crate::review::ReviewEvent::Committed | crate::review::ReviewEvent::GitChanged => {
+                        crate::review::ReviewEvent::StateRemoved(key) => {
+                            store.remove_tab_state_key(&owned_tab, key, cx)
+                        }
+                        crate::review::ReviewEvent::Committed
+                        | crate::review::ReviewEvent::GitChanged => {
                             cx.emit(WorkspaceEvent::GitRefreshRequested);
                         }
-                        crate::review::ReviewEvent::CloseRequested => store.remove_tab(&owned_tab, cx),
+                        crate::review::ReviewEvent::CloseRequested => {
+                            store.remove_tab(&owned_tab, cx)
+                        }
                         crate::review::ReviewEvent::MergeRequested { squash, after } => {
-                            cx.emit(WorkspaceEvent::MergeRequested { squash: *squash, after: *after });
+                            cx.emit(WorkspaceEvent::MergeRequested {
+                                squash: *squash,
+                                after: *after,
+                            });
                         }
                         crate::review::ReviewEvent::CloseAndCleanRequested => {
-                            cx.emit(WorkspaceEvent::CloseAndCleanRequested { tab: owned_tab.clone() });
+                            cx.emit(WorkspaceEvent::CloseAndCleanRequested {
+                                tab: owned_tab.clone(),
+                            });
                         }
-                        crate::review::ReviewEvent::Alert(_) | crate::review::ReviewEvent::ConfirmMerge { .. } => {}
-                    }
-                });
-                self.tabs.insert(tab_id.to_owned(), TabRef::Review { model, _events: events });
+                        crate::review::ReviewEvent::Alert(_)
+                        | crate::review::ReviewEvent::ConfirmMerge { .. } => {}
+                    },
+                );
+                self.tabs.insert(
+                    tab_id.to_owned(),
+                    TabRef::Review {
+                        model,
+                        _events: events,
+                    },
+                );
             }
             AppKind::Editor => {
                 let fs = self.conn.fs_client();
-                let exec: std::sync::Arc<dyn treeterm_core::exec::ExecApi> = std::sync::Arc::new(self.conn.exec_client());
+                let exec: std::sync::Arc<dyn treeterm_core::exec::ExecApi> =
+                    std::sync::Arc::new(self.conn.exec_client());
                 let root = self.workspace.path.clone();
                 let state = tab.state.clone();
                 let workspace = cx.weak_entity();
-                let model =
-                    cx.new(|cx| crate::text_editor::TextEditor::new(fs, exec, workspace, root, &state, cx));
+                let model = cx.new(|cx| {
+                    crate::text_editor::TextEditor::new(fs, exec, workspace, root, &state, cx)
+                });
                 let owned_tab = tab_id.to_owned();
-                let events = cx.subscribe(&model, move |store, _, event: &crate::text_editor::TextEditorEvent, cx| {
-                    match event {
-                        crate::text_editor::TextEditorEvent::StateChanged(next) => {
-                            store.merge_tab_state(&owned_tab, next.clone(), cx);
-                            // `FileEditor`: the title is the file name, marked while unsaved.
-                            if let Some(title) = crate::text_editor::tab_title_of_state(next)
-                                && store.workspace.file.app_states.get(&owned_tab).is_some_and(|tab| tab.title != title)
-                            {
-                                store.update_tab_title(&owned_tab, &title, cx);
+                let events = cx.subscribe(
+                    &model,
+                    move |store, _, event: &crate::text_editor::TextEditorEvent, cx| {
+                        match event {
+                            crate::text_editor::TextEditorEvent::StateChanged(next) => {
+                                store.merge_tab_state(&owned_tab, next.clone(), cx);
+                                // `FileEditor`: the title is the file name, marked while unsaved.
+                                if let Some(title) = crate::text_editor::tab_title_of_state(next)
+                                    && store
+                                        .workspace
+                                        .file
+                                        .app_states
+                                        .get(&owned_tab)
+                                        .is_some_and(|tab| tab.title != title)
+                                {
+                                    store.update_tab_title(&owned_tab, &title, cx);
+                                }
+                            }
+                            crate::text_editor::TextEditorEvent::StateRemoved(key) => {
+                                store.remove_tab_state_key(&owned_tab, key, cx);
                             }
                         }
-                        crate::text_editor::TextEditorEvent::StateRemoved(key) => {
-                            store.remove_tab_state_key(&owned_tab, key, cx);
-                        }
-                    }
-                });
-                self.tabs.insert(tab_id.to_owned(), TabRef::Editor { model, _events: events });
+                    },
+                );
+                self.tabs.insert(
+                    tab_id.to_owned(),
+                    TabRef::Editor {
+                        model,
+                        _events: events,
+                    },
+                );
             }
             AppKind::Tool(tool) => {
                 let (tool, state) = (*tool, tab.state.clone());
@@ -1317,7 +1565,8 @@ impl WorkspaceStore {
                         self.create_pty(tab_id, handle, sandbox, launch, cx)
                     }
                 };
-                self.tabs.insert(tab_id.to_owned(), TabRef::Terminal(terminal));
+                self.tabs
+                    .insert(tab_id.to_owned(), TabRef::Terminal(terminal));
             }
         }
     }
@@ -1328,7 +1577,14 @@ impl WorkspaceStore {
         match &app.kind {
             AppKind::AiHarness { command, agent, .. } => {
                 let prompt = self.first_prompts.get(tab_id).unwrap_or(&FirstPrompt::None);
-                agent_launch::launch(*agent, command, &self.tools, prompt, &self.workspace.id, tab_id)
+                agent_launch::launch(
+                    *agent,
+                    command,
+                    &self.tools,
+                    prompt,
+                    &self.workspace.id,
+                    tab_id,
+                )
             }
             AppKind::Terminal { .. }
             | AppKind::CustomRunner { .. }
@@ -1337,9 +1593,10 @@ impl WorkspaceStore {
             | AppKind::Editor
             | AppKind::Review
             | AppKind::Browser { .. }
-            | AppKind::Tool(_) => {
-                Launch { command: app.startup_command(&self.workspace.path), env: self.terminal_env(tab_id) }
-            }
+            | AppKind::Tool(_) => Launch {
+                command: app.startup_command(&self.workspace.path),
+                env: self.terminal_env(tab_id),
+            },
         }
     }
 
@@ -1356,20 +1613,31 @@ impl WorkspaceStore {
         cx: &mut Context<Self>,
     ) -> crate::tool_tabs::ToolTab {
         use crate::apps::ToolApp;
-        use crate::tool_tabs::{ToolTab, analyzer_history, chat, comments, prompt_debugger, ssh_upload, tty_list};
+        use crate::tool_tabs::{
+            ToolTab, analyzer_history, chat, comments, prompt_debugger, ssh_upload, tty_list,
+        };
         let (workspace, weak) = (cx.entity(), cx.weak_entity());
         match tool {
             ToolApp::GitHub => ToolTab::GitHub,
             ToolApp::WorkspaceSettings => ToolTab::WorkspaceSettings,
             ToolApp::AnalyzerHistory => {
-                let source = state.get("sourceTabId").and_then(Value::as_str).and_then(|tab| self.analyzer(tab));
-                ToolTab::AnalyzerHistory(
-                    cx.new(|cx| analyzer_history::AnalyzerHistory::new(state, &workspace, source, cx)),
-                )
+                let source = state
+                    .get("sourceTabId")
+                    .and_then(Value::as_str)
+                    .and_then(|tab| self.analyzer(tab));
+                ToolTab::AnalyzerHistory(cx.new(|cx| {
+                    analyzer_history::AnalyzerHistory::new(state, &workspace, source, cx)
+                }))
             }
             ToolApp::Comments => {
-                let (fs, git, root) = (self.conn.fs_client(), self.conn.git(), self.workspace.path.clone());
-                ToolTab::Comments(cx.new(|cx| comments::CommentsModel::new(fs, git, root, &workspace, cx)))
+                let (fs, git, root) = (
+                    self.conn.fs_client(),
+                    self.conn.git(),
+                    self.workspace.path.clone(),
+                );
+                ToolTab::Comments(
+                    cx.new(|cx| comments::CommentsModel::new(fs, git, root, &workspace, cx)),
+                )
             }
             ToolApp::TtyList => {
                 let (conn, path) = (self.conn.clone(), self.workspace.path.clone());
@@ -1383,28 +1651,40 @@ impl WorkspaceStore {
                     let chat::ChatEvent::StateChanged(next) = event;
                     store.merge_tab_state(&owned_tab, next.clone(), cx);
                 });
-                ToolTab::Chat { model, _events: events }
+                ToolTab::Chat {
+                    model,
+                    _events: events,
+                }
             }
             ToolApp::PromptDebugger => {
                 let (llm, settings) = (self.llm.clone(), self.settings.clone());
-                let model = cx.new(|_| prompt_debugger::PromptDebugger::new(llm, &settings, state, weak));
+                let model =
+                    cx.new(|_| prompt_debugger::PromptDebugger::new(llm, &settings, state, weak));
                 let owned_tab = tab_id.to_owned();
-                let events = cx.subscribe(&model, move |store, _, event: &prompt_debugger::PromptDebuggerEvent, cx| {
-                    match event {
-                        prompt_debugger::PromptDebuggerEvent::SetActivity { state, detail } => {
-                            store.set_activity(&owned_tab, *state, detail.clone(), cx);
+                let events = cx.subscribe(
+                    &model,
+                    move |store, _, event: &prompt_debugger::PromptDebuggerEvent, cx| {
+                        match event {
+                            prompt_debugger::PromptDebuggerEvent::SetActivity { state, detail } => {
+                                store.set_activity(&owned_tab, *state, detail.clone(), cx);
+                            }
+                            // For the view's buffer field.
+                            prompt_debugger::PromptDebuggerEvent::BufferReplaced(_) => {}
                         }
-                        // For the view's buffer field.
-                        prompt_debugger::PromptDebuggerEvent::BufferReplaced(_) => {}
-                    }
-                });
-                ToolTab::PromptDebugger { model, _events: events }
+                    },
+                );
+                ToolTab::PromptDebugger {
+                    model,
+                    _events: events,
+                }
             }
             // On an ssh session the tab's model outlives this connection generation.
             ToolApp::SshUpload => ToolTab::SshUpload(match &self.remote {
                 Some(remote) => {
                     let workspace = &self.workspace.id;
-                    remote.uploads.update(cx, |uploads, cx| uploads.tab(remote, workspace, tab_id, cx))
+                    remote
+                        .uploads
+                        .update(cx, |uploads, cx| uploads.tab(remote, workspace, tab_id, cx))
                 }
                 None => cx.new(|cx| ssh_upload::SshUpload::new(None, cx)),
             }),
@@ -1419,7 +1699,9 @@ impl WorkspaceStore {
             pty_id,
             background: self.background(tab_id),
             settings: settings.terminal.clone(),
-            role: TerminalRole::Tab { keep_on_exit: flag("keepOnExit") },
+            role: TerminalRole::Tab {
+                keep_on_exit: flag("keepOnExit"),
+            },
             width_limit: self.width_limit(tab_id),
             scrollbar: self.scrollbar(tab_id),
             // Always detecting: the per-tab switch gates only the Working edge, read when it
@@ -1432,37 +1714,47 @@ impl WorkspaceStore {
         }
     }
 
-    fn attach_terminal(&mut self, tab_id: &str, pty_id: String, cx: &mut Context<Self>) -> TerminalTab {
+    fn attach_terminal(
+        &mut self,
+        tab_id: &str,
+        pty_id: String,
+        cx: &mut Context<Self>,
+    ) -> TerminalTab {
         let options = self.terminal_options(tab_id, pty_id);
         let conn = self.conn.clone();
         let model = cx.new(|cx| TerminalModel::new(conn, options, cx));
         let analyzer = self.start_analyzer(tab_id, &model, cx);
         let analyzed = analyzer.is_some();
         let owned_tab = tab_id.to_owned();
-        let events = cx.subscribe(&model, move |store, _, event: &TerminalEvent, cx| match event {
-            TerminalEvent::CloseRequested { .. } => store.remove_tab(&owned_tab, cx),
-            // An analyzed tab's activity comes from its analyzer.
-            TerminalEvent::Activity(snapshot) if !analyzed => {
-                if !store.tab_flag(&owned_tab, "idleDetectorDisabled") {
-                    let detail = TransitionDetail::ViewportChanged { snapshot: snapshot.clone() };
-                    store.set_activity(&owned_tab, ActivityState::Working, detail, cx);
+        let events = cx.subscribe(
+            &model,
+            move |store, _, event: &TerminalEvent, cx| match event {
+                TerminalEvent::CloseRequested { .. } => store.remove_tab(&owned_tab, cx),
+                // An analyzed tab's activity comes from its analyzer.
+                TerminalEvent::Activity(snapshot) if !analyzed => {
+                    if !store.tab_flag(&owned_tab, "idleDetectorDisabled") {
+                        let detail = TransitionDetail::ViewportChanged {
+                            snapshot: snapshot.clone(),
+                        };
+                        store.set_activity(&owned_tab, ActivityState::Working, detail, cx);
+                    }
                 }
-            }
-            TerminalEvent::Idle(edge) if !analyzed => {
-                let detail = TransitionDetail::ViewportIdle {
-                    snapshot: edge.snapshot.clone(),
-                    idle_timeout: edge.idle_timeout,
-                };
-                store.set_activity(&owned_tab, ActivityState::Idle, detail, cx);
-            }
-            TerminalEvent::Activity(_)
-            | TerminalEvent::Idle(_)
-            | TerminalEvent::Clipboard(_)
-            | TerminalEvent::Bell
-            | TerminalEvent::TitleChanged
-            | TerminalEvent::Input(_)
-            | TerminalEvent::Exited(_) => {}
-        });
+                TerminalEvent::Idle(edge) if !analyzed => {
+                    let detail = TransitionDetail::ViewportIdle {
+                        snapshot: edge.snapshot.clone(),
+                        idle_timeout: edge.idle_timeout,
+                    };
+                    store.set_activity(&owned_tab, ActivityState::Idle, detail, cx);
+                }
+                TerminalEvent::Activity(_)
+                | TerminalEvent::Idle(_)
+                | TerminalEvent::Clipboard(_)
+                | TerminalEvent::Bell
+                | TerminalEvent::TitleChanged
+                | TerminalEvent::Input(_)
+                | TerminalEvent::Exited(_) => {}
+            },
+        );
         TerminalTab::Attached {
             model,
             analyzer,
@@ -1485,21 +1777,41 @@ impl WorkspaceStore {
         let llm = self.llm.clone()?;
         let rules = llm.rules().for_command(command);
         let cwd = self.workspace.path.clone();
-        let repo_path = self.workspace.file.git_root_path.clone().unwrap_or_else(|| cwd.clone());
+        let repo_path = self
+            .workspace
+            .file
+            .git_root_path
+            .clone()
+            .unwrap_or_else(|| cwd.clone());
         let pty_id = terminal.read(cx).pty_id().to_owned();
-        let (settings, git, terminal, workspace, owned_tab) =
-            (self.settings.clone(), self.conn.git(), terminal.clone(), cx.weak_entity(), tab_id.to_owned());
-        let analyzer =
-            cx.new(|cx| AnalyzerModel::new(&settings, rules, cwd, repo_path, llm, git, terminal, workspace, owned_tab, cx));
-        let owned_tab = tab_id.to_owned();
-        let events = cx.subscribe(&analyzer, move |store, _, event: &AnalyzerEvent, cx| match event {
-            AnalyzerEvent::SetActivity { state, detail } => store.set_activity(&owned_tab, *state, detail.clone(), cx),
-            AnalyzerEvent::UpdateMetadata { key, value } => store.update_metadata(key, value, cx),
-            AnalyzerEvent::BranchRenamed(branch) => store.set_git_branch(branch, cx),
-            AnalyzerEvent::RefreshGit => store.refresh_git(cx),
-            AnalyzerEvent::Write(text) => store.write_for_analyzer(&pty_id, text, cx),
-            AnalyzerEvent::RefreshFinished => cx.notify(), // is_refreshing
+        let (settings, git, terminal, workspace, owned_tab) = (
+            self.settings.clone(),
+            self.conn.git(),
+            terminal.clone(),
+            cx.weak_entity(),
+            tab_id.to_owned(),
+        );
+        let analyzer = cx.new(|cx| {
+            AnalyzerModel::new(
+                &settings, rules, cwd, repo_path, llm, git, terminal, workspace, owned_tab, cx,
+            )
         });
+        let owned_tab = tab_id.to_owned();
+        let events = cx.subscribe(
+            &analyzer,
+            move |store, _, event: &AnalyzerEvent, cx| match event {
+                AnalyzerEvent::SetActivity { state, detail } => {
+                    store.set_activity(&owned_tab, *state, detail.clone(), cx)
+                }
+                AnalyzerEvent::UpdateMetadata { key, value } => {
+                    store.update_metadata(key, value, cx)
+                }
+                AnalyzerEvent::BranchRenamed(branch) => store.set_git_branch(branch, cx),
+                AnalyzerEvent::RefreshGit => store.refresh_git(cx),
+                AnalyzerEvent::Write(text) => store.write_for_analyzer(&pty_id, text, cx),
+                AnalyzerEvent::RefreshFinished => cx.notify(), // is_refreshing
+            },
+        );
         Some((analyzer, events))
     }
 
@@ -1556,12 +1868,22 @@ impl WorkspaceStore {
                 }
             }
         });
-        TerminalTab::Creating(PtyCreation { handle, on_created, task })
+        TerminalTab::Creating(PtyCreation {
+            handle,
+            on_created,
+            task,
+        })
     }
 
     /// A tab's PTY was created or failed to start. A web app's start-up waiting for it goes
     /// on, or shows the error (with Retry).
-    fn on_pty_created(&mut self, tab_id: &str, handle: &str, result: Result<String, String>, cx: &mut Context<Self>) {
+    fn on_pty_created(
+        &mut self,
+        tab_id: &str,
+        handle: &str,
+        result: Result<String, String>,
+        cx: &mut Context<Self>,
+    ) {
         let pty_id = match result {
             Ok(pty_id) => pty_id,
             Err(error) => {
@@ -1569,12 +1891,16 @@ impl WorkspaceStore {
                 if self.tabs.contains_key(tab_id) {
                     self.tabs.insert(
                         tab_id.to_owned(),
-                        TabRef::Terminal(TerminalTab::Failed(format!("Failed to start terminal: {error}"))),
+                        TabRef::Terminal(TerminalTab::Failed(format!(
+                            "Failed to start terminal: {error}"
+                        ))),
                     );
                     cx.notify();
                 }
                 if let Some(web_app) = self.web_apps.get(tab_id) {
-                    web_app.model.update(cx, |app, _| app.server_pty_settled(Err(error)));
+                    web_app
+                        .model
+                        .update(cx, |app, _| app.server_pty_settled(Err(error)));
                 }
                 return;
             }
@@ -1584,7 +1910,8 @@ impl WorkspaceStore {
         // references this PTY, so kill it rather than leave it running.
         let Some(tab) = self.workspace.file.app_states.get_mut(tab_id) else {
             let conn = self.conn.clone();
-            cx.spawn(async move |_, _| kill_orphaned_pty(&conn, &pty_id).await).detach();
+            cx.spawn(async move |_, _| kill_orphaned_pty(&conn, &pty_id).await)
+                .detach();
             return;
         };
         if let Value::Object(state) = &mut tab.state {
@@ -1593,10 +1920,13 @@ impl WorkspaceStore {
         }
         self.first_prompts.remove(tab_id); // its agent has it
         let terminal = self.attach_terminal(tab_id, pty_id, cx);
-        self.tabs.insert(tab_id.to_owned(), TabRef::Terminal(terminal));
+        self.tabs
+            .insert(tab_id.to_owned(), TabRef::Terminal(terminal));
         self.changed(cx);
         if let Some(web_app) = self.web_apps.get(tab_id) {
-            web_app.model.update(cx, |app, _| app.server_pty_settled(Ok(())));
+            web_app
+                .model
+                .update(cx, |app, _| app.server_pty_settled(Ok(())));
         }
     }
 
@@ -1631,19 +1961,34 @@ impl WorkspaceStore {
     /// Release a tab's runtime state without touching the body (`disposeTabResources`).
     /// Detaches its terminal; never kills the PTY.
     /// On an ssh session, the monitor of the forward `page` owns (the Port Forward sub-tab).
-    fn page_host<T: 'static>(&self, tab_id: &str, page: &Entity<T>, cx: &mut Context<Self>) -> PageHost {
+    fn page_host<T: 'static>(
+        &self,
+        tab_id: &str,
+        page: &Entity<T>,
+        cx: &mut Context<Self>,
+    ) -> PageHost {
         match &self.remote {
             None => PageHost::Local,
             Some(remote) => {
-                let (app, id) = (remote.app.clone(), crate::web_app::forward_id_for_tab(tab_id));
-                PageHost::Remote(cx.new(|cx| crate::forward_monitor::ForwardMonitor::new(app, id, page, cx)))
+                let (app, id) = (
+                    remote.app.clone(),
+                    crate::web_app::forward_id_for_tab(tab_id),
+                );
+                PageHost::Remote(
+                    cx.new(|cx| crate::forward_monitor::ForwardMonitor::new(app, id, page, cx)),
+                )
             }
         }
     }
 
     /// A web app or browser page picked its port or its local forward port (persisted), or
     /// a web app's start-up needs its server's terminal.
-    fn on_web_app_event(&mut self, tab_id: &str, event: crate::web_app::WebAppEvent, cx: &mut Context<Self>) {
+    fn on_web_app_event(
+        &mut self,
+        tab_id: &str,
+        event: crate::web_app::WebAppEvent,
+        cx: &mut Context<Self>,
+    ) {
         use crate::web_app::WebAppEvent;
         let (key, port) = match event {
             WebAppEvent::PortAssigned(port) => ("port", port),
@@ -1654,7 +1999,10 @@ impl WorkspaceStore {
             tab_id,
             |state| {
                 if let Value::Object(state) = state {
-                    state.insert(key.into(), serde_json::json!({ "status": "assigned", "port": port }));
+                    state.insert(
+                        key.into(),
+                        serde_json::json!({ "status": "assigned", "port": port }),
+                    );
                 }
             },
             cx,
@@ -1671,7 +2019,9 @@ impl WorkspaceStore {
         };
         match self.tabs.get(tab_id) {
             Some(TabRef::Terminal(TerminalTab::Attached { .. })) => {
-                web_app.model.update(cx, |app, _| app.server_pty_settled(Ok(())));
+                web_app
+                    .model
+                    .update(cx, |app, _| app.server_pty_settled(Ok(())));
                 return;
             }
             Some(TabRef::Terminal(TerminalTab::Creating(_))) => return,
@@ -1686,18 +2036,33 @@ impl WorkspaceStore {
             ) => return,
         }
         let command = crate::web_app::resolve_command(&web_app.command, port);
-        let handle = match self.workspace.file.app_states.get(tab_id).and_then(|tab| tab.state.get("ptyHandle")) {
+        let handle = match self
+            .workspace
+            .file
+            .app_states
+            .get(tab_id)
+            .and_then(|tab| tab.state.get("ptyHandle"))
+        {
             Some(Value::String(handle)) => handle.clone(),
             Some(_) | None => uuid::Uuid::new_v4().to_string(),
         };
-        let launch = Launch { command: Some(command), env: self.terminal_env(tab_id) };
+        let launch = Launch {
+            command: Some(command),
+            env: self.terminal_env(tab_id),
+        };
         let terminal = self.create_pty(tab_id, handle, None, launch, cx);
-        self.tabs.insert(tab_id.to_owned(), TabRef::Terminal(terminal));
+        self.tabs
+            .insert(tab_id.to_owned(), TabRef::Terminal(terminal));
         cx.notify();
     }
 
     fn dispose_tab(&mut self, tab_id: &str) {
-        let pty_id = self.workspace.file.app_states.get(tab_id).and_then(|tab| tab.state.get("ptyId"));
+        let pty_id = self
+            .workspace
+            .file
+            .app_states
+            .get(tab_id)
+            .and_then(|tab| tab.state.get("ptyId"));
         if let Some(Value::String(pty_id)) = pty_id {
             self.writers.remove(pty_id);
         }
@@ -1712,7 +2077,9 @@ impl WorkspaceStore {
     fn forget_upload(&self, tab_id: &str, cx: &mut Context<Self>) {
         if let Some(remote) = &self.remote {
             let workspace = &self.workspace.id;
-            remote.uploads.update(cx, |uploads, _| uploads.forget_tab(&remote.connection, workspace, tab_id));
+            remote.uploads.update(cx, |uploads, _| {
+                uploads.forget_tab(&remote.connection, workspace, tab_id)
+            });
         }
     }
 
@@ -1771,9 +2138,18 @@ impl WorkspaceStore {
     /// and merge against it.
     fn initial_tab_state(&self, app: &crate::apps::AppDef) -> Value {
         let mut state = app.initial_state();
-        let parent = self.workspace.file.parent_id.as_deref().filter(|id| !id.is_empty());
-        if let (AppKind::Review, Some(parent), Value::Object(state)) = (&app.kind, parent, &mut state) {
-            state.entry("parentWorkspaceId").or_insert_with(|| Value::String(parent.to_owned()));
+        let parent = self
+            .workspace
+            .file
+            .parent_id
+            .as_deref()
+            .filter(|id| !id.is_empty());
+        if let (AppKind::Review, Some(parent), Value::Object(state)) =
+            (&app.kind, parent, &mut state)
+        {
+            state
+                .entry("parentWorkspaceId")
+                .or_insert_with(|| Value::String(parent.to_owned()));
         }
         state
     }
@@ -1781,7 +2157,11 @@ impl WorkspaceStore {
     /// Merge `next`'s keys over the tab's state (keys the other app wrote survive). A state
     /// that already says it all is not written again.
     fn merge_tab_state(&mut self, tab_id: &str, next: Value, cx: &mut Context<Self>) {
-        let Some(AppState { state: Value::Object(state), .. }) = self.workspace.file.app_states.get_mut(tab_id) else {
+        let Some(AppState {
+            state: Value::Object(state),
+            ..
+        }) = self.workspace.file.app_states.get_mut(tab_id)
+        else {
             return;
         };
         let Value::Object(next) = next else {
@@ -1801,7 +2181,11 @@ impl WorkspaceStore {
 
     /// Drop `key` from the tab's state (`key: undefined`), if it has it.
     fn remove_tab_state_key(&mut self, tab_id: &str, key: &str, cx: &mut Context<Self>) {
-        let Some(AppState { state: Value::Object(state), .. }) = self.workspace.file.app_states.get_mut(tab_id) else {
+        let Some(AppState {
+            state: Value::Object(state),
+            ..
+        }) = self.workspace.file.app_states.get_mut(tab_id)
+        else {
             return;
         };
         if state.remove(key).is_some() {
@@ -1816,7 +2200,8 @@ impl WorkspaceStore {
         state: &Value,
         cx: &mut Context<crate::file_browser::FileBrowser>,
     ) -> crate::file_browser::FileBrowser {
-        let exec: std::sync::Arc<dyn treeterm_core::exec::ExecApi> = std::sync::Arc::new(self.conn.exec_client());
+        let exec: std::sync::Arc<dyn treeterm_core::exec::ExecApi> =
+            std::sync::Arc::new(self.conn.exec_client());
         crate::file_browser::FileBrowser::new(
             self.conn.fs_client(),
             exec,
@@ -1832,7 +2217,11 @@ impl WorkspaceStore {
 
     /// A file viewer on `path` inside another tab (Review's favourites): the Files tab's
     /// model, its state kept nowhere.
-    pub fn file_viewer(&self, path: &str, cx: &mut Context<Self>) -> Entity<crate::file_browser::FileBrowser> {
+    pub fn file_viewer(
+        &self,
+        path: &str,
+        cx: &mut Context<Self>,
+    ) -> Entity<crate::file_browser::FileBrowser> {
         let state = serde_json::json!({ "selectedPath": path, "expandedDirs": [] });
         let workspace = cx.entity();
         cx.new(|cx| self.file_browser(&workspace, &state, cx).embedded())
@@ -1840,7 +2229,12 @@ impl WorkspaceStore {
 
     /// Add a tab with `overrides` merged over the application's initial state
     /// (`addTab(applicationId, initialState)`), e.g. an editor for a given file.
-    pub fn add_tab_with(&mut self, application_id: &str, overrides: Value, cx: &mut Context<Self>) -> Option<String> {
+    pub fn add_tab_with(
+        &mut self,
+        application_id: &str,
+        overrides: Value,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
         let app = self.registry.get(application_id)?.clone();
         let tab_id = new_tab_id();
         let existing = self
@@ -1874,7 +2268,11 @@ impl WorkspaceStore {
 
     /// Open `path` in an Editor tab, titled after the file.
     pub fn open_in_editor(&mut self, path: &str, cx: &mut Context<Self>) -> Option<String> {
-        let tab = self.add_tab_with("editor", serde_json::json!({ "status": "loading", "filePath": path }), cx)?;
+        let tab = self.add_tab_with(
+            "editor",
+            serde_json::json!({ "status": "loading", "filePath": path }),
+            cx,
+        )?;
         let title = path.rsplit('/').next().unwrap_or(path).to_owned();
         self.update_tab_title(&tab, &title, cx);
         Some(tab)
@@ -1882,8 +2280,14 @@ impl WorkspaceStore {
 
     /// Open `path` in an Editor tab moved to 1-based `line` (go to definition's
     /// `openFileAtLine`).
-    pub fn open_in_editor_at(&mut self, path: &str, line: usize, cx: &mut Context<Self>) -> Option<String> {
-        let state = serde_json::json!({ "status": "loading", "filePath": path, "scrollToLine": line });
+    pub fn open_in_editor_at(
+        &mut self,
+        path: &str,
+        line: usize,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
+        let state =
+            serde_json::json!({ "status": "loading", "filePath": path, "scrollToLine": line });
         let tab = self.add_tab_with("editor", state, cx)?;
         let title = path.rsplit('/').next().unwrap_or(path).to_owned();
         self.update_tab_title(&tab, &title, cx);
@@ -1901,12 +2305,18 @@ impl WorkspaceStore {
                 self.open_in_editor_at(&path, line, cx);
             }
             // Monaco reports the URI error and opens nothing.
-            Opening::Unreadable => tracing::warn!("link not opened: not a URI vscode-uri reads: {url}"),
+            Opening::Unreadable => {
+                tracing::warn!("link not opened: not a URI vscode-uri reads: {url}")
+            }
         }
     }
 
     /// `openOrFocusTab`: show the first tab running `application_id`, else add one.
-    pub fn open_or_focus_tab(&mut self, application_id: &str, cx: &mut Context<Self>) -> Option<String> {
+    pub fn open_or_focus_tab(
+        &mut self,
+        application_id: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
         let existing = self
             .workspace
             .file
@@ -1925,26 +2335,47 @@ impl WorkspaceStore {
 
     /// The System Prompt Debugger, seeded with `buffer` (`addTab('system-prompt-debugger', …)`).
     pub fn open_prompt_debugger(&mut self, buffer: &str, cx: &mut Context<Self>) -> Option<String> {
-        self.add_tab_with("system-prompt-debugger", serde_json::json!({ "bufferText": buffer }), cx)
+        self.add_tab_with(
+            "system-prompt-debugger",
+            serde_json::json!({ "bufferText": buffer }),
+            cx,
+        )
     }
 
     /// The activity badge's "Debug System Prompt": the debugger on what an AI harness's
     /// analyzer reads (`getBufferText() ?? ''`), a plain terminal's current viewport, or
     /// nothing when the tab has no terminal.
-    pub fn open_prompt_debugger_for_tab(&mut self, tab_id: &str, cx: &mut Context<Self>) -> Option<String> {
+    pub fn open_prompt_debugger_for_tab(
+        &mut self,
+        tab_id: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
         let buffer = match self.tabs.get(tab_id) {
-            Some(TabRef::Terminal(TerminalTab::Attached { analyzer: Some((analyzer, _)), .. })) => {
-                analyzer.read(cx).buffer_text(cx)
-            }
-            Some(TabRef::Terminal(TerminalTab::Attached { model, analyzer: None, .. })) => model.read(cx).viewport(),
+            Some(TabRef::Terminal(TerminalTab::Attached {
+                analyzer: Some((analyzer, _)),
+                ..
+            })) => analyzer.read(cx).buffer_text(cx),
+            Some(TabRef::Terminal(TerminalTab::Attached {
+                model,
+                analyzer: None,
+                ..
+            })) => model.read(cx).viewport(),
             Some(_) | None => String::new(),
         };
         self.open_prompt_debugger(&buffer, cx)
     }
 
     /// The activity badge's "History": the tab's transitions and analyzer calls.
-    pub fn open_activity_history(&mut self, source_tab: &str, cx: &mut Context<Self>) -> Option<String> {
-        self.add_tab_with("analyzer-history", serde_json::json!({ "sourceTabId": source_tab }), cx)
+    pub fn open_activity_history(
+        &mut self,
+        source_tab: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
+        self.add_tab_with(
+            "analyzer-history",
+            serde_json::json!({ "sourceTabId": source_tab }),
+            cx,
+        )
     }
 
     /// The application registry this workspace's tabs follow.
@@ -2065,7 +2496,9 @@ impl WorkspaceStore {
         layout.select(tab_id);
         let file = &self.workspace.file;
         let json = layout.to_json();
-        if file.active_tab_id.as_deref() == Some(tab_id) && file.metadata.get(LAYOUT_MODEL) == Some(&json) {
+        if file.active_tab_id.as_deref() == Some(tab_id)
+            && file.metadata.get(LAYOUT_MODEL) == Some(&json)
+        {
             return;
         }
         self.workspace.file.active_tab_id = Some(tab_id.to_owned());
@@ -2126,7 +2559,10 @@ impl WorkspaceStore {
 
     /// Save a layout model in the body and report the change.
     fn put_layout(&mut self, json: String, cx: &mut Context<Self>) {
-        self.workspace.file.metadata.insert(LAYOUT_MODEL.to_owned(), json);
+        self.workspace
+            .file
+            .metadata
+            .insert(LAYOUT_MODEL.to_owned(), json);
         self.changed(cx);
     }
 
@@ -2143,11 +2579,18 @@ impl WorkspaceStore {
                 id,
                 title: &tab.title,
                 application_id: &tab.application_id,
-                can_close: self.registry.get(&tab.application_id).is_some_and(|app| app.can_close),
+                can_close: self
+                    .registry
+                    .get(&tab.application_id)
+                    .is_some_and(|app| app.can_close),
             })
             .collect();
-        let saved = file.metadata.get(LAYOUT_MODEL).and_then(|json| Layout::parse(json));
-        let mut layout = saved.unwrap_or_else(|| Layout::default_for(&tabs, file.active_tab_id.as_deref()));
+        let saved = file
+            .metadata
+            .get(LAYOUT_MODEL)
+            .and_then(|json| Layout::parse(json));
+        let mut layout =
+            saved.unwrap_or_else(|| Layout::default_for(&tabs, file.active_tab_id.as_deref()));
         layout.reconcile(&tabs);
         if let Some(active) = &file.active_tab_id {
             layout.show(active);
@@ -2159,7 +2602,11 @@ impl WorkspaceStore {
     /// tab the layout selects, as Electron's layout keeps showing its own selection.
     pub fn shown_tab(&self) -> Option<String> {
         let file = &self.workspace.file;
-        match file.active_tab_id.as_ref().filter(|tab| file.app_states.contains_key(*tab)) {
+        match file
+            .active_tab_id
+            .as_ref()
+            .filter(|tab| file.app_states.contains_key(*tab))
+        {
             Some(active) => Some(active.clone()),
             None => self.layout().selected_tab(),
         }
@@ -2170,7 +2617,10 @@ impl WorkspaceStore {
     /// caller reports the change.
     fn save_layout(&mut self) {
         let layout = self.layout();
-        self.workspace.file.metadata.insert(LAYOUT_MODEL.to_owned(), layout.to_json());
+        self.workspace
+            .file
+            .metadata
+            .insert(LAYOUT_MODEL.to_owned(), layout.to_json());
     }
 
     pub fn update_tab_title(&mut self, tab_id: &str, title: &str, cx: &mut Context<Self>) {
@@ -2183,7 +2633,12 @@ impl WorkspaceStore {
 
     /// Replace a tab's state. Skipped for a tab that is already gone, so a late update
     /// cannot resurrect it.
-    pub fn update_tab_state(&mut self, tab_id: &str, update: impl FnOnce(&mut Value), cx: &mut Context<Self>) {
+    pub fn update_tab_state(
+        &mut self,
+        tab_id: &str,
+        update: impl FnOnce(&mut Value),
+        cx: &mut Context<Self>,
+    ) {
         let Some(tab) = self.workspace.file.app_states.get_mut(tab_id) else {
             return;
         };
@@ -2196,8 +2651,16 @@ impl WorkspaceStore {
     /// page shown is opened on whatever origin the page has this time (a new forward).
     /// Tabs saved before the path was remembered have none: the start page.
     pub fn page_url(&self, tab_id: &str, home: &str) -> Result<String, String> {
-        let state = self.workspace.file.app_states.get(tab_id).map(|tab| &tab.state);
-        let path = state.and_then(|state| state.get("path")).and_then(Value::as_str).unwrap_or_default();
+        let state = self
+            .workspace
+            .file
+            .app_states
+            .get(tab_id)
+            .map(|tab| &tab.state);
+        let path = state
+            .and_then(|state| state.get("path"))
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         crate::apps::page_url(home, path)
     }
 
@@ -2225,7 +2688,10 @@ impl WorkspaceStore {
         if self.workspace.file.metadata.get(key).map(String::as_str) == Some(value) {
             return;
         }
-        self.workspace.file.metadata.insert(key.to_owned(), value.to_owned());
+        self.workspace
+            .file
+            .metadata
+            .insert(key.to_owned(), value.to_owned());
         self.sync_idle_timeouts(cx);
         self.changed(cx);
         if key == "displayName" || key == "description" {
@@ -2241,7 +2707,12 @@ impl WorkspaceStore {
     }
 
     /// Moved in the tree (`moveWorkspace`): a new parent and/or sort order.
-    pub fn set_placement(&mut self, parent_id: Option<String>, sort_order: i64, cx: &mut Context<Self>) {
+    pub fn set_placement(
+        &mut self,
+        parent_id: Option<String>,
+        sort_order: i64,
+        cx: &mut Context<Self>,
+    ) {
         let order = sort_order.to_string();
         let file = &mut self.workspace.file;
         if file.parent_id == parent_id && file.metadata.get("sortOrder") == Some(&order) {
@@ -2260,7 +2731,11 @@ impl WorkspaceStore {
 
     /// Hide a finished merge's output (a running one cannot be hidden).
     pub fn dismiss_merge_output(&mut self, cx: &mut Context<Self>) {
-        if self.merge_output.as_ref().is_some_and(|o| o.state != MergeState::Running) {
+        if self
+            .merge_output
+            .as_ref()
+            .is_some_and(|o| o.state != MergeState::Running)
+        {
             self.merge_output = None;
             cx.notify();
         }
@@ -2282,11 +2757,18 @@ impl WorkspaceStore {
         let Some(TabRef::Review { model, .. }) = self.tabs.get(tab_id) else {
             return; // not a Review tab: it closed and its id was reused
         };
-        model.clone().update(cx, |review, cx| review.close_failed(error, cx));
+        model
+            .clone()
+            .update(cx, |review, cx| review.close_failed(error, cx));
     }
 
     /// The session started merging this workspace into its parent.
-    pub(crate) fn start_merge_output(&mut self, squash: bool, after: crate::session_store::AfterMerge, cx: &mut Context<Self>) {
+    pub(crate) fn start_merge_output(
+        &mut self,
+        squash: bool,
+        after: crate::session_store::AfterMerge,
+        cx: &mut Context<Self>,
+    ) {
         self.merge_output = Some(MergeOutput {
             squash,
             after,
@@ -2306,14 +2788,20 @@ impl WorkspaceStore {
 
     /// `finishMergeOutput`. A merge that kept the workspace changed what its Review tabs
     /// compare, so they reload (`handleMergeAndKeep`).
-    pub(crate) fn finish_merge_output(&mut self, result: &Result<(), String>, cx: &mut Context<Self>) {
+    pub(crate) fn finish_merge_output(
+        &mut self,
+        result: &Result<(), String>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(output) = &mut self.merge_output else {
             return;
         };
         match result {
             Ok(()) => output.state = MergeState::Succeeded,
             Err(error) => {
-                output.output.push_str(&format!("\n{}\n", merge_failure_line(error)));
+                output
+                    .output
+                    .push_str(&format!("\n{}\n", merge_failure_line(error)));
                 output.state = MergeState::Failed;
             }
         }
@@ -2325,7 +2813,11 @@ impl WorkspaceStore {
         cx.notify();
     }
 
-    pub fn set_status(&mut self, status: treeterm_core::wire::workspace_file::WorkspaceStatus, cx: &mut Context<Self>) {
+    pub fn set_status(
+        &mut self,
+        status: treeterm_core::wire::workspace_file::WorkspaceStatus,
+        cx: &mut Context<Self>,
+    ) {
         if self.workspace.file.status != status {
             self.workspace.file.status = status;
             self.changed(cx);
@@ -2355,7 +2847,10 @@ impl WorkspaceStore {
         };
         let file = &self.workspace.file;
         let branch_changed = file.git_branch.as_ref() != git_branch;
-        if file.is_git_repo == is_git_repo && !branch_changed && file.git_root_path.as_ref() == git_root_path {
+        if file.is_git_repo == is_git_repo
+            && !branch_changed
+            && file.git_root_path.as_ref() == git_root_path
+        {
             return;
         }
         let file = &mut self.workspace.file;
@@ -2369,7 +2864,14 @@ impl WorkspaceStore {
     }
 
     pub fn toggle_favourite(&mut self, cx: &mut Context<Self>) {
-        if self.workspace.file.metadata.get("isFavourite").map(String::as_str) == Some("true") {
+        if self
+            .workspace
+            .file
+            .metadata
+            .get("isFavourite")
+            .map(String::as_str)
+            == Some("true")
+        {
             self.delete_metadata("isFavourite", cx);
         } else {
             self.update_metadata("isFavourite", "true", cx);
@@ -2394,7 +2896,9 @@ impl WorkspaceStore {
     /// included, is not added.
     pub fn add_favourite_path(&mut self, raw_path: &str, cx: &mut Context<Self>) {
         let path = treeterm_core::files::normalize_favourite_path(raw_path);
-        if path.is_empty() || crate::file_browser::is_favourite_path(&path, &self.all_favourite_paths()) {
+        if path.is_empty()
+            || crate::file_browser::is_favourite_path(&path, &self.all_favourite_paths())
+        {
             return;
         }
         self.workspace.file.favourite_paths.push(path);
@@ -2405,7 +2909,10 @@ impl WorkspaceStore {
     pub fn remove_favourite_path(&mut self, raw_path: &str, cx: &mut Context<Self>) {
         let path = treeterm_core::files::normalize_favourite_path(raw_path);
         let before = self.workspace.file.favourite_paths.len();
-        self.workspace.file.favourite_paths.retain(|favourite| *favourite != path);
+        self.workspace
+            .file
+            .favourite_paths
+            .retain(|favourite| *favourite != path);
         if self.workspace.file.favourite_paths.len() != before {
             self.changed(cx);
         }
@@ -2439,7 +2946,8 @@ impl WorkspaceStore {
             .app_states
             .iter()
             .filter_map(|(id, tab)| {
-                let Some(TabRef::Terminal(TerminalTab::Attached { model, .. })) = self.tabs.get(id) else {
+                let Some(TabRef::Terminal(TerminalTab::Attached { model, .. })) = self.tabs.get(id)
+                else {
                     return None;
                 };
                 let incoming = tab.state.get("ptyId").and_then(Value::as_str)?;
@@ -2476,13 +2984,21 @@ impl WorkspaceStore {
     /// New settings: the registry decides which tabs are native and how new ones start;
     /// live terminals take the emulator and font settings, the DEBUG badge and their
     /// application's Disable Scrollbar and background.
-    pub fn apply_settings(&mut self, registry: Rc<AppRegistry>, settings: Rc<Settings>, cx: &mut Context<Self>) {
+    pub fn apply_settings(
+        &mut self,
+        registry: Rc<AppRegistry>,
+        settings: Rc<Settings>,
+        cx: &mut Context<Self>,
+    ) {
         self.registry = registry;
         self.settings = settings;
         // Before the analyzers: a configuration change arms their idle timers.
         self.sync_idle_timeouts(cx);
         for tab in self.tabs.values() {
-            if let TabRef::Terminal(TerminalTab::Attached { model, analyzer, .. }) = tab {
+            if let TabRef::Terminal(TerminalTab::Attached {
+                model, analyzer, ..
+            }) = tab
+            {
                 let terminal = self.settings.terminal.clone();
                 model.update(cx, |model, cx| model.apply_settings(terminal, cx));
                 if let Some((analyzer, _)) = analyzer {
@@ -2502,7 +3018,11 @@ impl WorkspaceStore {
 
     /// The workspace is being removed: kill every tab's daemon resources (`ref.close()`).
     pub fn close_all_tabs(&mut self, cx: &mut Context<Self>) {
-        let apps: Vec<Entity<crate::web_app::WebAppModel>> = self.web_apps.values().map(|app| app.model.clone()).collect();
+        let apps: Vec<Entity<crate::web_app::WebAppModel>> = self
+            .web_apps
+            .values()
+            .map(|app| app.model.clone())
+            .collect();
         for app in apps {
             app.update(cx, |app, cx| app.close(cx));
         }
@@ -2549,8 +3069,13 @@ async fn kill_orphaned_pty(conn: &DaemonConnection, pty_id: &str) {
 /// A Review tab's base: its `baseBranchOverride`, else the parent's branch
 /// (`effectiveBaseBranch`), else none.
 fn review_base(state: &Value, parent: Option<&str>) -> crate::review::ReviewBase {
-    match (state.get("baseBranchOverride").and_then(Value::as_str), parent) {
-        (Some(branch), _) if !branch.is_empty() => crate::review::ReviewBase::Branch(branch.to_owned()),
+    match (
+        state.get("baseBranchOverride").and_then(Value::as_str),
+        parent,
+    ) {
+        (Some(branch), _) if !branch.is_empty() => {
+            crate::review::ReviewBase::Branch(branch.to_owned())
+        }
         (_, Some(branch)) => crate::review::ReviewBase::Branch(branch.to_owned()),
         (_, None) => crate::review::ReviewBase::None,
     }
@@ -2560,7 +3085,9 @@ fn review_base(state: &Value, parent: Option<&str>) -> crate::review::ReviewBase
 /// writes every failure. An error that already says how the merge went is kept as it is
 /// (Electron doubled git's own "Merge failed: ").
 fn merge_failure_line(error: &str) -> String {
-    if error.starts_with("Merge failed: ") || error.starts_with("Merge succeeded but cleanup failed: ") {
+    if error.starts_with("Merge failed: ")
+        || error.starts_with("Merge succeeded but cleanup failed: ")
+    {
         error.to_owned()
     } else {
         format!("Merge failed: {error}")
@@ -2581,14 +3108,21 @@ mod tests {
         Workspace {
             id: "ws".to_owned(),
             path: "/repo/w".to_owned(),
-            file: treeterm_core::wire::workspace_file::parse_workspace_file(file.to_string().as_bytes()).unwrap(),
+            file: treeterm_core::wire::workspace_file::parse_workspace_file(
+                file.to_string().as_bytes(),
+            )
+            .unwrap(),
         }
     }
 
     #[test]
     fn a_row_tooltip_is_the_path_then_a_blank_line_and_the_description() {
         assert_eq!(workspace(json!({})).row_tooltip(), "/repo/w");
-        assert_eq!(workspace(json!({ "description": "" })).row_tooltip(), "/repo/w", "a blank description");
+        assert_eq!(
+            workspace(json!({ "description": "" })).row_tooltip(),
+            "/repo/w",
+            "a blank description"
+        );
         assert_eq!(
             workspace(json!({ "description": "Fix the login page" })).row_tooltip(),
             "/repo/w\n\nFix the login page"
@@ -2598,16 +3132,34 @@ mod tests {
     #[test]
     fn a_harness_state_has_a_pty_id_or_null_and_an_object_typed_sandbox() {
         let sandbox = json!({ "enabled": false, "allowNetwork": true, "allowedPaths": [] });
-        assert!(is_ai_harness_state(&json!({ "ptyId": "p1", "sandbox": sandbox })));
-        assert!(is_ai_harness_state(&json!({ "ptyId": null, "sandbox": sandbox })));
+        assert!(is_ai_harness_state(
+            &json!({ "ptyId": "p1", "sandbox": sandbox })
+        ));
+        assert!(is_ai_harness_state(
+            &json!({ "ptyId": null, "sandbox": sandbox })
+        ));
         // `typeof` is 'object' for arrays and null too.
-        assert!(is_ai_harness_state(&json!({ "ptyId": "p1", "sandbox": [] })));
-        assert!(is_ai_harness_state(&json!({ "ptyId": "p1", "sandbox": null })));
+        assert!(is_ai_harness_state(
+            &json!({ "ptyId": "p1", "sandbox": [] })
+        ));
+        assert!(is_ai_harness_state(
+            &json!({ "ptyId": "p1", "sandbox": null })
+        ));
 
-        assert!(!is_ai_harness_state(&json!({ "ptyId": "p1" })), "no sandbox");
-        assert!(!is_ai_harness_state(&json!({ "ptyId": "p1", "sandbox": true })));
-        assert!(!is_ai_harness_state(&json!({ "sandbox": sandbox })), "no ptyId");
-        assert!(!is_ai_harness_state(&json!({ "ptyId": 7, "sandbox": sandbox })));
+        assert!(
+            !is_ai_harness_state(&json!({ "ptyId": "p1" })),
+            "no sandbox"
+        );
+        assert!(!is_ai_harness_state(
+            &json!({ "ptyId": "p1", "sandbox": true })
+        ));
+        assert!(
+            !is_ai_harness_state(&json!({ "sandbox": sandbox })),
+            "no ptyId"
+        );
+        assert!(!is_ai_harness_state(
+            &json!({ "ptyId": 7, "sandbox": sandbox })
+        ));
         assert!(!is_ai_harness_state(&json!(null)));
         assert!(!is_ai_harness_state(&json!(["p1"])));
     }
@@ -2615,10 +3167,15 @@ mod tests {
     #[test]
     fn a_merge_failure_says_merge_failed_once() {
         assert_eq!(
-            merge_failure_line("Parent workspace has uncommitted changes. Commit or stash them before merging."),
+            merge_failure_line(
+                "Parent workspace has uncommitted changes. Commit or stash them before merging."
+            ),
             "Merge failed: Parent workspace has uncommitted changes. Commit or stash them before merging."
         );
-        assert_eq!(merge_failure_line("Merge failed: CONFLICT (content)"), "Merge failed: CONFLICT (content)");
+        assert_eq!(
+            merge_failure_line("Merge failed: CONFLICT (content)"),
+            "Merge failed: CONFLICT (content)"
+        );
         assert_eq!(
             merge_failure_line("Merge succeeded but cleanup failed: worktree locked"),
             "Merge succeeded but cleanup failed: worktree locked"

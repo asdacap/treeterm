@@ -93,7 +93,9 @@ async fn serve(path: PathBuf, tx: mpsc::Sender<Request>) {
                 if tx.send((line, reply_tx)).await.is_err() {
                     return;
                 }
-                let reply = reply_rx.await.unwrap_or_else(|_| json!({ "error": "app gone" }));
+                let reply = reply_rx
+                    .await
+                    .unwrap_or_else(|_| json!({ "error": "app gone" }));
                 let mut out = reply.to_string();
                 out.push('\n');
                 if write.write_all(out.as_bytes()).await.is_err() {
@@ -113,7 +115,11 @@ fn modifiers(keys: Option<&str>) -> Result<gpui_kit::Modifiers, String> {
             "ctrl" => modifiers.control = true,
             "alt" => modifiers.alt = true,
             "shift" => modifiers.shift = true,
-            _ => return Err(format!("unknown modifier {key}: cmd, ctrl, alt or shift, joined by -")),
+            _ => {
+                return Err(format!(
+                    "unknown modifier {key}: cmd, ctrl, alt or shift, joined by -"
+                ));
+            }
         }
     }
     Ok(modifiers)
@@ -131,9 +137,17 @@ fn trailing_modifiers(args: &str) -> (&str, Option<&str>) {
 fn pointer(args: &str) -> Result<(gpui_kit::Point<gpui_kit::Pixels>, gpui_kit::Modifiers), String> {
     let usage = || "usage: <x> <y> [modifiers]".to_owned();
     let mut args = args.split_whitespace();
-    let mut coord = || args.next().ok_or_else(usage)?.parse::<f32>().map_err(|_| usage());
+    let mut coord = || {
+        args.next()
+            .ok_or_else(usage)?
+            .parse::<f32>()
+            .map_err(|_| usage())
+    };
     let (x, y) = (coord()?, coord()?);
-    Ok((gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y)), modifiers(args.next())?))
+    Ok((
+        gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y)),
+        modifiers(args.next())?,
+    ))
 }
 
 fn handle(line: &str, window: AnyWindowHandle, screen: &Screen, cx: &mut AsyncApp) -> Value {
@@ -151,17 +165,26 @@ fn handle(line: &str, window: AnyWindowHandle, screen: &Screen, cx: &mut AsyncAp
             }),
             "panic" => panic!("automation panic: {rest}"),
             "select" => {
-                screen.app()?.update(cx, |view, cx| view.automation_select_workspace(rest, cx));
+                screen
+                    .app()?
+                    .update(cx, |view, cx| view.automation_select_workspace(rest, cx));
                 Ok(json!({ "ok": true }))
             }
             "tab" => {
-                let (workspace, tab) = rest.split_once(' ').ok_or("usage: tab <workspace> <tab>")?;
-                screen.app()?.update(cx, |view, cx| view.automation_select_tab(workspace, tab, cx));
+                let (workspace, tab) =
+                    rest.split_once(' ').ok_or("usage: tab <workspace> <tab>")?;
+                screen.app()?.update(cx, |view, cx| {
+                    view.automation_select_tab(workspace, tab, cx)
+                });
                 Ok(json!({ "ok": true }))
             }
             "type" => {
                 for c in rest.chars() {
-                    let key = if c == ' ' { "space".to_owned() } else { c.to_string() };
+                    let key = if c == ' ' {
+                        "space".to_owned()
+                    } else {
+                        c.to_string()
+                    };
                     let keystroke = Keystroke {
                         modifiers: Default::default(),
                         key,
@@ -173,36 +196,61 @@ fn handle(line: &str, window: AnyWindowHandle, screen: &Screen, cx: &mut AsyncAp
             }
             "newtab" => {
                 let (workspace, app) = rest.split_once(' ').unwrap_or((rest, ""));
-                let tab = screen.app()?.update(cx, |view, cx| view.automation_new_tab(workspace, app, cx));
+                let tab = screen
+                    .app()?
+                    .update(cx, |view, cx| view.automation_new_tab(workspace, app, cx));
                 Ok(json!({ "ok": tab.is_some(), "tab": tab }))
             }
             "closetab" => {
-                let (workspace, tab) = rest.split_once(' ').ok_or("usage: closetab <workspace> <tab>")?;
-                screen.app()?.update(cx, |view, cx| view.automation_close_tab(workspace, tab, cx));
+                let (workspace, tab) = rest
+                    .split_once(' ')
+                    .ok_or("usage: closetab <workspace> <tab>")?;
+                screen
+                    .app()?
+                    .update(cx, |view, cx| view.automation_close_tab(workspace, tab, cx));
                 Ok(json!({ "ok": true }))
             }
             "open" => {
-                let id = screen.app()?.update(cx, |view, cx| view.automation_open_workspace(rest.to_owned(), cx));
+                let id = screen.app()?.update(cx, |view, cx| {
+                    view.automation_open_workspace(rest.to_owned(), cx)
+                });
                 Ok(json!({ "ok": id.is_some(), "id": id }))
             }
             "workspacedialog" => {
-                let ok = screen.app()?.update(cx, |view, cx| view.automation_open_workspace_dialog(window, cx));
+                let ok = screen.app()?.update(cx, |view, cx| {
+                    view.automation_open_workspace_dialog(window, cx)
+                });
                 Ok(json!({ "ok": ok }))
             }
             "childdialog" => {
-                let session = screen.app()?.read(cx).automation_session().ok_or("not connected")?;
+                let session = screen
+                    .app()?
+                    .read(cx)
+                    .automation_session()
+                    .ok_or("not connected")?;
                 let on_created: crate::child_dialog::OnCreated = std::rc::Rc::new(|_, _, _| {});
-                crate::child_dialog::open(session, rest.to_owned(), "parent".into(), on_created, window, cx);
+                crate::child_dialog::open(
+                    session,
+                    rest.to_owned(),
+                    "parent".into(),
+                    on_created,
+                    window,
+                    cx,
+                );
                 Ok(json!({ "ok": true }))
             }
             "fork" => {
                 // `fork <workspace-id>`: the tree row's Fork button (past the upstream
                 // warning), a child workspace on a new branch, shown once added.
-                let ok = screen.app()?.update(cx, |view, cx| view.automation_fork(rest, cx));
+                let ok = screen
+                    .app()?
+                    .update(cx, |view, cx| view.automation_fork(rest, cx));
                 Ok(json!({ "ok": ok }))
             }
             "fileopen" => {
-                let ok = screen.app()?.update(cx, |view, cx| view.automation_open_file(rest, cx));
+                let ok = screen
+                    .app()?
+                    .update(cx, |view, cx| view.automation_open_file(rest, cx));
                 Ok(json!({ "ok": ok }))
             }
             "focus" => {
@@ -224,7 +272,10 @@ fn handle(line: &str, window: AnyWindowHandle, screen: &Screen, cx: &mut AsyncAp
                     None => (rest, false),
                 };
                 let (rest, keys) = trailing_modifiers(rest);
-                let coords: Vec<f32> = rest.split_whitespace().filter_map(|v| v.parse().ok()).collect();
+                let coords: Vec<f32> = rest
+                    .split_whitespace()
+                    .filter_map(|v| v.parse().ok())
+                    .collect();
                 let [x1, y1, x2, y2] = coords[..] else {
                     return Err("usage: drag <x1> <y1> <x2> <y2> [modifiers] [hold]".to_owned());
                 };
@@ -232,7 +283,11 @@ fn handle(line: &str, window: AnyWindowHandle, screen: &Screen, cx: &mut AsyncAp
                 let button = gpui_kit::MouseButton::Left;
                 let at = |x: f32, y: f32| gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y));
                 window.dispatch_event(
-                    gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent { position: at(x1, y1), pressed_button: None, modifiers }),
+                    gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent {
+                        position: at(x1, y1),
+                        pressed_button: None,
+                        modifiers,
+                    }),
                     cx,
                 );
                 window.dispatch_event(
@@ -249,14 +304,23 @@ fn handle(line: &str, window: AnyWindowHandle, screen: &Screen, cx: &mut AsyncAp
                     let t = step as f32 / 10.;
                     let position = at(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t);
                     window.dispatch_event(
-                        gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent { position, pressed_button: Some(button), modifiers }),
+                        gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent {
+                            position,
+                            pressed_button: Some(button),
+                            modifiers,
+                        }),
                         cx,
                     );
                     window.refresh();
                 }
                 if !hold {
                     window.dispatch_event(
-                        gpui_kit::PlatformInput::MouseUp(gpui_kit::MouseUpEvent { button, position: at(x2, y2), modifiers, click_count: 1 }),
+                        gpui_kit::PlatformInput::MouseUp(gpui_kit::MouseUpEvent {
+                            button,
+                            position: at(x2, y2),
+                            modifiers,
+                            click_count: 1,
+                        }),
                         cx,
                     );
                 }
@@ -267,7 +331,12 @@ fn handle(line: &str, window: AnyWindowHandle, screen: &Screen, cx: &mut AsyncAp
                 let (position, modifiers) = pointer(rest)?;
                 let button = gpui_kit::MouseButton::Left;
                 window.dispatch_event(
-                    gpui_kit::PlatformInput::MouseUp(gpui_kit::MouseUpEvent { button, position, modifiers, click_count: 1 }),
+                    gpui_kit::PlatformInput::MouseUp(gpui_kit::MouseUpEvent {
+                        button,
+                        position,
+                        modifiers,
+                        click_count: 1,
+                    }),
                     cx,
                 );
                 Ok(json!({ "ok": true }))
@@ -288,7 +357,11 @@ fn handle(line: &str, window: AnyWindowHandle, screen: &Screen, cx: &mut AsyncAp
                 // `move <x> <y> [modifiers]`: the pointer moves there, e.g. with `cmd` held.
                 let (position, modifiers) = pointer(rest)?;
                 window.dispatch_event(
-                    gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent { position, pressed_button: None, modifiers }),
+                    gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent {
+                        position,
+                        pressed_button: None,
+                        modifiers,
+                    }),
                     cx,
                 );
                 Ok(json!({ "ok": true }))
@@ -299,10 +372,18 @@ fn handle(line: &str, window: AnyWindowHandle, screen: &Screen, cx: &mut AsyncAp
                 // menus).
                 let (position, modifiers) = pointer(rest)?;
                 window.dispatch_event(
-                    gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent { position, pressed_button: None, modifiers }),
+                    gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent {
+                        position,
+                        pressed_button: None,
+                        modifiers,
+                    }),
                     cx,
                 );
-                let button = if command == "rclick" { gpui_kit::MouseButton::Right } else { gpui_kit::MouseButton::Left };
+                let button = if command == "rclick" {
+                    gpui_kit::MouseButton::Right
+                } else {
+                    gpui_kit::MouseButton::Left
+                };
                 // `dblclick`: a first click, then a second with the platform's count of 2.
                 let counts: &[usize] = if command == "dblclick" { &[1, 2] } else { &[1] };
                 for &click_count in counts {
@@ -317,7 +398,12 @@ fn handle(line: &str, window: AnyWindowHandle, screen: &Screen, cx: &mut AsyncAp
                         cx,
                     );
                     window.dispatch_event(
-                        gpui_kit::PlatformInput::MouseUp(gpui_kit::MouseUpEvent { button, position, modifiers, click_count }),
+                        gpui_kit::PlatformInput::MouseUp(gpui_kit::MouseUpEvent {
+                            button,
+                            position,
+                            modifiers,
+                            click_count,
+                        }),
                         cx,
                     );
                 }
@@ -327,20 +413,30 @@ fn handle(line: &str, window: AnyWindowHandle, screen: &Screen, cx: &mut AsyncAp
                 // `scroll <x> <y> <dy> [modifiers]`: a wheel scroll of `dy` points over (x, y);
                 // a negative `dy` scrolls the content up (reveals what is below).
                 let (rest, keys) = trailing_modifiers(rest);
-                let coords: Vec<f32> = rest.split_whitespace().filter_map(|v| v.parse().ok()).collect();
+                let coords: Vec<f32> = rest
+                    .split_whitespace()
+                    .filter_map(|v| v.parse().ok())
+                    .collect();
                 let [x, y, dy] = coords[..] else {
                     return Err("usage: scroll <x> <y> <dy> [modifiers]".to_owned());
                 };
                 let position = gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y));
                 let modifiers = modifiers(keys)?;
                 window.dispatch_event(
-                    gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent { position, pressed_button: None, modifiers }),
+                    gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent {
+                        position,
+                        pressed_button: None,
+                        modifiers,
+                    }),
                     cx,
                 );
                 window.dispatch_event(
                     gpui_kit::PlatformInput::Scroll(gpui_kit::ScrollEvent {
                         position,
-                        delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(dy))),
+                        delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(
+                            gpui_kit::px(0.),
+                            gpui_kit::px(dy),
+                        )),
                         modifiers,
                         touch_phase: gpui_kit::TouchPhase::Moved,
                         source: gpui_kit::ScrollSource::Pointer,

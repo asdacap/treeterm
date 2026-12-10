@@ -23,15 +23,28 @@ pub struct AutoOpenDialog {
 }
 
 impl AutoOpenDialog {
-    fn new(session: Entity<SessionStore>, root_id: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        session: Entity<SessionStore>,
+        root_id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let model = cx.new(|cx| AutoOpenModel::new(session, root_id, cx));
         let subscriptions = vec![
             cx.observe(&model, |_, _, cx| cx.notify()),
-            cx.subscribe_in(&model, window, |dialog, _, event: &AutoOpenEvent, window, cx| match event {
-                AutoOpenEvent::Opened | AutoOpenEvent::RootGone => dialog.close(window, cx),
-            }),
+            cx.subscribe_in(
+                &model,
+                window,
+                |dialog, _, event: &AutoOpenEvent, window, cx| match event {
+                    AutoOpenEvent::Opened | AutoOpenEvent::RootGone => dialog.close(window, cx),
+                },
+            ),
         ];
-        Self { model, closed: false, _subscriptions: subscriptions }
+        Self {
+            model,
+            closed: false,
+            _subscriptions: subscriptions,
+        }
     }
 
     /// Close the dialog, once.
@@ -46,15 +59,29 @@ impl AutoOpenDialog {
 impl Render for AutoOpenDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = colors(cx);
-        let (primary, secondary, border, hover, accent, tertiary, bg) =
-            (c.text_primary, c.text_secondary, c.border, c.bg_hover, c.accent, c.bg_tertiary, c.bg_primary);
+        let (primary, secondary, border, hover, accent, tertiary, bg) = (
+            c.text_primary,
+            c.text_secondary,
+            c.border,
+            c.bg_hover,
+            c.accent,
+            c.bg_tertiary,
+            c.bg_primary,
+        );
         let model = self.model.read(cx);
         let root_name = model.root_name(cx);
         // `disabled={isProcessing}` on the row checkboxes, the include-unknown checkbox and
         // Cancel; the model ignores their clicks meanwhile.
         let processing = model.processing();
         let message = |text: &'static str| {
-            div().p(px(16.)).flex().justify_center().text_size(px(ui::BODY)).text_color(secondary).child(text).into_any_element()
+            div()
+                .p(px(16.))
+                .flex()
+                .justify_center()
+                .text_size(px(ui::BODY))
+                .text_color(secondary)
+                .child(text)
+                .into_any_element()
         };
         let rows: Vec<gpui_kit::AnyElement> = match model.rows() {
             Listing::Loading => vec![message("Detecting worktrees...")],
@@ -79,7 +106,11 @@ impl Render for AutoOpenDialog {
                             .when(i + 1 < count, |d| d.border_b_1().border_color(border))
                             .cursor_pointer()
                             .hover(move |d| d.bg(hover))
-                            .child(div().mr(px(8.)).child(ui::checkbox_box(checked, processing, 13.)))
+                            .child(
+                                div()
+                                    .mr(px(8.))
+                                    .child(ui::checkbox_box(checked, processing, 13.)),
+                            )
                             .child(
                                 div()
                                     .flex_1()
@@ -91,7 +122,14 @@ impl Render for AutoOpenDialog {
                                     .text_color(primary)
                                     .child(name),
                             )
-                            .child(div().max_w(px(180.)).truncate().text_size(px(ui::SMALL)).text_color(accent).child(row.branch))
+                            .child(
+                                div()
+                                    .max_w(px(180.))
+                                    .truncate()
+                                    .text_size(px(ui::SMALL))
+                                    .text_color(accent)
+                                    .child(row.branch),
+                            )
                             .when(row.entry.is_none(), |d| {
                                 d.child(
                                     div()
@@ -120,7 +158,12 @@ impl Render for AutoOpenDialog {
         let can_confirm = model.can_confirm();
         let ok = model.confirm_label();
         ui::dialog_root(cx)
-            .child(ui::dialog_header("Auto Open All Recent Worktrees", "x", primary, cx))
+            .child(ui::dialog_header(
+                "Auto Open All Recent Worktrees",
+                "x",
+                primary,
+                cx,
+            ))
             .child(
                 div()
                     .p(px(20.))
@@ -136,7 +179,12 @@ impl Render for AutoOpenDialog {
                             .bg(tertiary)
                             .text_size(px(ui::BODY))
                             .child(div().text_color(secondary).child("Under:"))
-                            .child(div().text_color(primary).font_weight(gpui_kit::FontWeight::MEDIUM).child(root_name)),
+                            .child(
+                                div()
+                                    .text_color(primary)
+                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                    .child(root_name),
+                            ),
                     )
                     .child(
                         div()
@@ -165,7 +213,9 @@ impl Render for AutoOpenDialog {
                             .child(ui::checkbox_box(include, processing, 14.))
                             .child("Include unknown worktrees (not in recent history)")
                             .on_click(cx.listener(move |dialog, _, _, cx| {
-                                dialog.model.update(cx, |m, cx| m.set_include_unknown(!include, cx));
+                                dialog
+                                    .model
+                                    .update(cx, |m, cx| m.set_include_unknown(!include, cx));
                             })),
                     )
                     .when_some(error, |d, error| {
@@ -185,12 +235,31 @@ impl Render for AutoOpenDialog {
             .child(
                 ui::dialog_actions(cx)
                     .child(
-                        ui::dialog_button("auto-open-cancel", "Cancel", ui::ButtonKind::Secondary, processing, cx)
-                            .when(!processing, |b| b.on_click(cx.listener(|dialog, _, window, cx| dialog.close(window, cx)))),
+                        ui::dialog_button(
+                            "auto-open-cancel",
+                            "Cancel",
+                            ui::ButtonKind::Secondary,
+                            processing,
+                            cx,
+                        )
+                        .when(!processing, |b| {
+                            b.on_click(
+                                cx.listener(|dialog, _, window, cx| dialog.close(window, cx)),
+                            )
+                        }),
                     )
                     .child(
-                        ui::dialog_button("auto-open-ok", ok, ui::ButtonKind::Primary, !can_confirm, cx).when(can_confirm, |b| {
-                            b.on_click(cx.listener(|dialog, _, _, cx| dialog.model.update(cx, |m, cx| m.confirm(cx))))
+                        ui::dialog_button(
+                            "auto-open-ok",
+                            ok,
+                            ui::ButtonKind::Primary,
+                            !can_confirm,
+                            cx,
+                        )
+                        .when(can_confirm, |b| {
+                            b.on_click(cx.listener(|dialog, _, _, cx| {
+                                dialog.model.update(cx, |m, cx| m.confirm(cx))
+                            }))
                         }),
                     ),
             )
@@ -199,5 +268,7 @@ impl Render for AutoOpenDialog {
 
 pub fn open(session: Entity<SessionStore>, root_id: String, window: &mut Window, cx: &mut App) {
     let view = cx.new(|cx| AutoOpenDialog::new(session, root_id, window, cx));
-    window.open_dialog(cx, move |dialog, _window, cx| ui::dialog_frame(dialog, 400., cx).child(view.clone()));
+    window.open_dialog(cx, move |dialog, _window, cx| {
+        ui::dialog_frame(dialog, 400., cx).child(view.clone())
+    });
 }

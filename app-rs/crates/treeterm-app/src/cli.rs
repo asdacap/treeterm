@@ -28,7 +28,9 @@ pub enum Command {
     },
     /// Electron's "Application Error" screen for the report a panic on the UI thread left
     /// (`--crash-report=<path>`, not for people to type: the panic hook passes it).
-    CrashScreen { report: PathBuf },
+    CrashScreen {
+        report: PathBuf,
+    },
 }
 
 /// `user@host[:port]` (`parseSSHTarget`); labelled with the target as typed.
@@ -81,7 +83,9 @@ fn resolve(cwd: &Path, dir: &str) -> PathBuf {
             Component::ParentDir => {
                 resolved.pop();
             }
-            Component::Prefix(_) | Component::RootDir | Component::Normal(_) => resolved.push(component),
+            Component::Prefix(_) | Component::RootDir | Component::Normal(_) => {
+                resolved.push(component)
+            }
         }
     }
     resolved
@@ -89,31 +93,55 @@ fn resolve(cwd: &Path, dir: &str) -> PathBuf {
 
 /// `args` without the program name; `cwd` resolves a relative directory.
 pub fn parse(args: &[String], cwd: &Path, now_ms: u128) -> Result<Command, String> {
-    if let Some(report) = args.first().and_then(|arg| arg.strip_prefix(crash_report::ARG)) {
-        return Ok(Command::CrashScreen { report: PathBuf::from(report) });
+    if let Some(report) = args
+        .first()
+        .and_then(|arg| arg.strip_prefix(crash_report::ARG))
+    {
+        return Ok(Command::CrashScreen {
+            report: PathBuf::from(report),
+        });
     }
     match args.first().map(String::as_str) {
         Some("-h" | "--help") => Ok(Command::Help),
         Some("shutdown-daemon") => Ok(Command::ShutdownDaemon),
         Some("ssh") => {
             let target = args.get(1).ok_or("Usage: treeterm ssh user@host[:port]")?;
-            let config = parse_ssh_target(target, now_ms).ok_or_else(|| format!("Invalid SSH target: {target}"))?;
-            Ok(Command::Gui { workspace: None, ssh: Some(Box::new(config)) })
+            let config = parse_ssh_target(target, now_ms)
+                .ok_or_else(|| format!("Invalid SSH target: {target}"))?;
+            Ok(Command::Gui {
+                workspace: None,
+                ssh: Some(Box::new(config)),
+            })
         }
         _ => {
             // An empty argument names no directory (`bin/treeterm.js` takes the first truthy one).
-            let Some(dir) = args.iter().find(|arg| !arg.is_empty() && !arg.starts_with('-')) else {
-                return Ok(Command::Gui { workspace: None, ssh: None });
+            let Some(dir) = args
+                .iter()
+                .find(|arg| !arg.is_empty() && !arg.starts_with('-'))
+            else {
+                return Ok(Command::Gui {
+                    workspace: None,
+                    ssh: None,
+                });
             };
             let resolved = resolve(cwd, dir);
             // Both follow symlinks, as `fs.existsSync` and `fs.statSync` do.
             if !resolved.exists() {
-                return Err(format!("Error: Directory does not exist: {}", resolved.display()));
+                return Err(format!(
+                    "Error: Directory does not exist: {}",
+                    resolved.display()
+                ));
             }
             if !resolved.is_dir() {
-                return Err(format!("Error: Path is not a directory: {}", resolved.display()));
+                return Err(format!(
+                    "Error: Path is not a directory: {}",
+                    resolved.display()
+                ));
             }
-            Ok(Command::Gui { workspace: Some(resolved), ssh: None })
+            Ok(Command::Gui {
+                workspace: Some(resolved),
+                ssh: None,
+            })
         }
     }
 }
@@ -129,7 +157,10 @@ mod tests {
     #[test]
     fn ssh_targets_take_an_optional_port() {
         let config = parse_ssh_target("me@box.lan:2222", 5).unwrap();
-        assert_eq!((config.user.as_str(), config.host.as_str(), config.port), ("me", "box.lan", 2222));
+        assert_eq!(
+            (config.user.as_str(), config.host.as_str(), config.port),
+            ("me", "box.lan", 2222)
+        );
         assert_eq!(config.id, "ssh-box.lan-5");
         assert_eq!(config.display_name(), "me@box.lan:2222");
         assert_eq!(parse_ssh_target("me@box", 5).unwrap().port, 22);
@@ -138,8 +169,19 @@ mod tests {
         assert_eq!(parse_ssh_target("me:x@box", 5).unwrap().user, "me:x");
         // The port is `\d+` (no sign, no spaces) and one ssh can use; the host has no `@`.
         let bad = [
-            "box", "@box", "me@", "me@box:", "me@box:x", "me@box:0", "me@box:+22", "me@box:-22", "me@box: 22",
-            "me@box:22 ", "me@box:65536", "me@box:1:2", "me@a@box",
+            "box",
+            "@box",
+            "me@",
+            "me@box:",
+            "me@box:x",
+            "me@box:0",
+            "me@box:+22",
+            "me@box:-22",
+            "me@box: 22",
+            "me@box:22 ",
+            "me@box:65536",
+            "me@box:1:2",
+            "me@a@box",
         ];
         for bad in bad {
             assert!(parse_ssh_target(bad, 5).is_none(), "{bad}");
@@ -149,7 +191,10 @@ mod tests {
     /// The workspace `args` open from `cwd`.
     fn workspace(list: &[&str], cwd: &Path) -> PathBuf {
         match parse(&args(list), cwd, 1) {
-            Ok(Command::Gui { workspace: Some(path), ssh: None }) => path,
+            Ok(Command::Gui {
+                workspace: Some(path),
+                ssh: None,
+            }) => path,
             other => panic!("{list:?} opens no workspace: {other:?}"),
         }
     }
@@ -158,16 +203,37 @@ mod tests {
     fn commands_and_directories() {
         let cwd = std::env::temp_dir();
         assert_eq!(parse(&args(&["--help"]), &cwd, 1), Ok(Command::Help));
-        assert_eq!(parse(&args(&["shutdown-daemon"]), &cwd, 1), Ok(Command::ShutdownDaemon));
-        assert_eq!(parse(&[], &cwd, 1), Ok(Command::Gui { workspace: None, ssh: None }));
+        assert_eq!(
+            parse(&args(&["shutdown-daemon"]), &cwd, 1),
+            Ok(Command::ShutdownDaemon)
+        );
+        assert_eq!(
+            parse(&[], &cwd, 1),
+            Ok(Command::Gui {
+                workspace: None,
+                ssh: None
+            })
+        );
         assert!(parse(&args(&["ssh"]), &cwd, 1).is_err());
         let dir = tempfile::tempdir().unwrap();
         // As given: on macOS the temporary directory is under the `/var` symlink.
         assert_eq!(workspace(&[dir.path().to_str().unwrap()], &cwd), dir.path());
-        assert_eq!(workspace(&["-x", dir.path().to_str().unwrap()], &cwd), dir.path());
+        assert_eq!(
+            workspace(&["-x", dir.path().to_str().unwrap()], &cwd),
+            dir.path()
+        );
         // An empty argument names no directory.
-        assert_eq!(parse(&args(&[""]), &cwd, 1), Ok(Command::Gui { workspace: None, ssh: None }));
-        assert_eq!(workspace(&["", dir.path().to_str().unwrap()], &cwd), dir.path());
+        assert_eq!(
+            parse(&args(&[""]), &cwd, 1),
+            Ok(Command::Gui {
+                workspace: None,
+                ssh: None
+            })
+        );
+        assert_eq!(
+            workspace(&["", dir.path().to_str().unwrap()], &cwd),
+            dir.path()
+        );
         assert_eq!(
             parse(&args(&["/definitely/not/here"]), &cwd, 1),
             Err("Error: Directory does not exist: /definitely/not/here".to_owned())
@@ -189,11 +255,17 @@ mod tests {
         assert_eq!(workspace(&[".."], &sub), cwd);
         assert_eq!(
             parse(&args(&["sub/../gone/"]), cwd, 1),
-            Err(format!("Error: Directory does not exist: {}", cwd.join("gone").display()))
+            Err(format!(
+                "Error: Directory does not exist: {}",
+                cwd.join("gone").display()
+            ))
         );
         assert_eq!(
             parse(&args(&["./file"]), cwd, 1),
-            Err(format!("Error: Path is not a directory: {}", cwd.join("file").display()))
+            Err(format!(
+                "Error: Path is not a directory: {}",
+                cwd.join("file").display()
+            ))
         );
     }
 
@@ -214,7 +286,10 @@ mod tests {
         std::os::unix::fs::symlink(root.path().join("gone"), root.path().join("dangling")).unwrap();
         assert_eq!(
             parse(&args(&["dangling"]), root.path(), 1),
-            Err(format!("Error: Directory does not exist: {}", root.path().join("dangling").display()))
+            Err(format!(
+                "Error: Directory does not exist: {}",
+                root.path().join("dangling").display()
+            ))
         );
     }
 
@@ -232,7 +307,9 @@ mod tests {
         let cwd = std::env::temp_dir();
         assert_eq!(
             parse(&args(&["--crash-report=/x/crash.json"]), &cwd, 1),
-            Ok(Command::CrashScreen { report: PathBuf::from("/x/crash.json") })
+            Ok(Command::CrashScreen {
+                report: PathBuf::from("/x/crash.json")
+            })
         );
     }
 }

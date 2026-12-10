@@ -7,8 +7,8 @@ use std::collections::HashSet;
 use gpui_kit::component::v_flex;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, FontStyle, HighlightStyle, Hsla, SharedString, StyledText, Window, div, px, rgb,
-    rgba,
+    AnyElement, App, ClickEvent, FontStyle, HighlightStyle, Hsla, SharedString, StyledText, Window,
+    div, px, rgb, rgba,
 };
 use serde_json::Value;
 
@@ -29,9 +29,17 @@ pub enum Node {
     /// `{}` or `[]`.
     Empty(&'static str),
     /// `▸{3 items}`; `path` flips it open.
-    Folded { path: String, brackets: (char, char), count: usize },
+    Folded {
+        path: String,
+        brackets: (char, char),
+        count: usize,
+    },
     /// `▾{`, its rows, `}`.
-    Open { path: String, brackets: (char, char), children: Vec<(Key, Node)> },
+    Open {
+        path: String,
+        brackets: (char, char),
+        children: Vec<(Key, Node)>,
+    },
 }
 
 /// `toggled` holds the paths flipped from their default (only the root starts open).
@@ -87,24 +95,40 @@ fn node(value: &Value, path: String, depth: usize, toggled: &HashSet<String>) ->
             .collect(),
         Value::Object(map) => map
             .iter()
-            .map(|(name, item)| (Key::Name(collapse_whitespace(name)), child_path(&path, name), item))
+            .map(|(name, item)| {
+                (
+                    Key::Name(collapse_whitespace(name)),
+                    child_path(&path, name),
+                    item,
+                )
+            })
             .collect(),
     };
     let brackets = match value {
         Value::Array(_) => ('[', ']'),
-        Value::Null | Value::String(_) | Value::Number(_) | Value::Bool(_) | Value::Object(_) => ('{', '}'),
+        Value::Null | Value::String(_) | Value::Number(_) | Value::Bool(_) | Value::Object(_) => {
+            ('{', '}')
+        }
     };
     if children.is_empty() {
         return Node::Empty(if brackets.0 == '[' { "[]" } else { "{}" });
     }
     if (depth == 0) == toggled.contains(&path) {
-        return Node::Folded { path, brackets, count: children.len() };
+        return Node::Folded {
+            path,
+            brackets,
+            count: children.len(),
+        };
     }
     let children = children
         .into_iter()
         .map(|(key, child_path, child)| (key, node(child, child_path, depth + 1, toggled)))
         .collect();
-    Node::Open { path, brackets, children }
+    Node::Open {
+        path,
+        brackets,
+        children,
+    }
 }
 
 const KEY: u32 = 0x9cdcfe;
@@ -126,7 +150,11 @@ pub fn render(
     primary: Hsla,
     on_toggle: impl Fn(String, &mut Window, &mut App) + Clone + 'static,
 ) -> AnyElement {
-    let palette = Palette { punct: secondary, primary, on_toggle };
+    let palette = Palette {
+        punct: secondary,
+        primary,
+        on_toggle,
+    };
     let mut counter = 0;
     let body = value(&palette, None, node, false, &mut counter);
     div()
@@ -141,7 +169,14 @@ pub fn render(
 
 /// One `.json-viewer-row`'s text (`"key": value,`) as inline runs, so a long string wraps
 /// under the key like the DOM's inline spans.
-fn scalar_text(key: Option<&Key>, body: &str, body_color: Hsla, italic: bool, comma: bool, punct: Hsla) -> StyledText {
+fn scalar_text(
+    key: Option<&Key>,
+    body: &str,
+    body_color: Hsla,
+    italic: bool,
+    comma: bool,
+    punct: Hsla,
+) -> StyledText {
     let mut text = String::new();
     let mut runs: Vec<(std::ops::Range<usize>, HighlightStyle)> = Vec::new();
     let mut push = |text: &mut String, part: &str, color: Hsla, italic: bool| {
@@ -187,7 +222,11 @@ fn value<F: Fn(String, &mut Window, &mut App) + Clone + 'static>(
     let punct = palette.punct;
     // Rows (not the root) are padded 1px and tint on hover.
     let row = |content: gpui_kit::Stateful<gpui_kit::Div>| {
-        content.when(key.is_some(), |d| d.py(px(1.)).rounded(px(2.)).hover(|d| d.bg(rgba(0xffffff0a))))
+        content.when(key.is_some(), |d| {
+            d.py(px(1.))
+                .rounded(px(2.))
+                .hover(|d| d.bg(rgba(0xffffff0a)))
+        })
     };
     let base = div().id(("json-row", id));
     let toggle = |path: String, glyph: &'static str, on: &F| {
@@ -211,7 +250,11 @@ fn value<F: Fn(String, &mut Window, &mut App) + Clone + 'static>(
         Node::Num(number) => (number, rgb(NUMBER).into(), false),
         Node::Str(text) => (format!("\"{text}\""), rgb(STRING).into(), false),
         Node::Empty(brackets) => (brackets.to_owned(), punct, false),
-        Node::Folded { path, brackets, count } => {
+        Node::Folded {
+            path,
+            brackets,
+            count,
+        } => {
             let noun = if count == 1 { "item" } else { "items" };
             let on = palette.on_toggle.clone();
             let summary_path = path.clone();
@@ -233,12 +276,22 @@ fn value<F: Fn(String, &mut Window, &mut App) + Clone + 'static>(
                         .cursor_pointer()
                         .hover(move |d| d.text_color(primary))
                         .child(format!("{count} {noun}"))
-                        .on_click(move |_: &ClickEvent, window, cx| on(summary_path.clone(), window, cx)),
+                        .on_click(move |_: &ClickEvent, window, cx| {
+                            on(summary_path.clone(), window, cx)
+                        }),
                 )
-                .child(div().text_color(punct).child(format!("{}{}", brackets.1, if comma { "," } else { "" })));
+                .child(div().text_color(punct).child(format!(
+                    "{}{}",
+                    brackets.1,
+                    if comma { "," } else { "" }
+                )));
             return row(base.child(line)).into_any_element();
         }
-        Node::Open { path, brackets, children } => {
+        Node::Open {
+            path,
+            brackets,
+            children,
+        } => {
             let last = children.len().saturating_sub(1);
             let mut rows = v_flex().pl(px(16.));
             for (i, (child_key, child)) in children.into_iter().enumerate() {
@@ -250,11 +303,23 @@ fn value<F: Fn(String, &mut Window, &mut App) + Clone + 'static>(
                 .children(key_prefix(key.as_ref(), punct))
                 .child(toggle(path, "▾", &palette.on_toggle))
                 .child(div().text_color(punct).child(brackets.0.to_string()));
-            let closing = div().text_color(punct).child(format!("{}{}", brackets.1, if comma { "," } else { "" }));
+            let closing = div().text_color(punct).child(format!(
+                "{}{}",
+                brackets.1,
+                if comma { "," } else { "" }
+            ));
             return row(base.child(opening).child(rows).child(closing)).into_any_element();
         }
     };
-    row(base.child(scalar_text(key.as_ref(), &body, color, italic, comma, punct))).into_any_element()
+    row(base.child(scalar_text(
+        key.as_ref(),
+        &body,
+        color,
+        italic,
+        comma,
+        punct,
+    )))
+    .into_any_element()
 }
 
 #[cfg(test)]
@@ -274,7 +339,9 @@ mod tests {
                 Node::Bool(flag) => flag.to_string(),
                 Node::Empty(brackets) => (*brackets).to_owned(),
                 Node::Folded { count, .. } => format!("folded({count})"),
-                Node::Open { brackets, children, .. } => {
+                Node::Open {
+                    brackets, children, ..
+                } => {
                     out.push(format!("{pad}{prefix}{}", brackets.0));
                     let last = children.len() - 1;
                     for (i, (key, child)) in children.iter().enumerate() {
@@ -298,14 +365,34 @@ mod tests {
     #[test]
     fn the_root_is_open_and_children_folded() {
         let value = json!({ "a": 1, "b": { "c": true }, "d": [], "e": null });
-        assert_eq!(lines(&tree(&value, &HashSet::new())), ["{", "  a: 1,", "  b: folded(1),", "  d: [],", "  e: null", "}"]);
+        assert_eq!(
+            lines(&tree(&value, &HashSet::new())),
+            [
+                "{",
+                "  a: 1,",
+                "  b: folded(1),",
+                "  d: [],",
+                "  e: null",
+                "}"
+            ]
+        );
     }
 
     #[test]
     fn toggling_opens_a_child_and_folds_the_root() {
         let value = json!({ "b": { "c": "x", "d": [1, 2] } });
         let open: HashSet<String> = ["/b".to_owned()].into();
-        assert_eq!(lines(&tree(&value, &open)), ["{", "  b: {", "    c: \"x\",", "    d: folded(2)", "  }", "}"]);
+        assert_eq!(
+            lines(&tree(&value, &open)),
+            [
+                "{",
+                "  b: {",
+                "    c: \"x\",",
+                "    d: folded(2)",
+                "  }",
+                "}"
+            ]
+        );
         let folded: HashSet<String> = [String::new()].into();
         assert_eq!(lines(&tree(&value, &folded)), ["folded(1)"]);
     }
@@ -327,14 +414,22 @@ mod tests {
 
     #[test]
     fn whitespace_runs_in_strings_and_keys_show_as_one_space() {
-        assert_eq!(lines(&tree(&json!("a\n\n  b\tc\r\nd"), &HashSet::new())), ["\"a b c d\""]);
+        assert_eq!(
+            lines(&tree(&json!("a\n\n  b\tc\r\nd"), &HashSet::new())),
+            ["\"a b c d\""]
+        );
         // Not trimmed: the quotes sit right against it. A no-break space is not collapsed.
-        assert_eq!(lines(&tree(&json!("  x \u{a0}\u{a0}y\n"), &HashSet::new())), ["\" x \u{a0}\u{a0}y \""]);
+        assert_eq!(
+            lines(&tree(&json!("  x \u{a0}\u{a0}y\n"), &HashSet::new())),
+            ["\" x \u{a0}\u{a0}y \""]
+        );
         let value = json!({ "two\n  lines": { "x": 1 } });
         let shown = tree(&value, &HashSet::new());
         assert_eq!(lines(&shown), ["{", "  two lines: folded(1)", "}"]);
         // The path still names the key as it is.
-        let Node::Open { children, .. } = shown else { panic!("root folded") };
+        let Node::Open { children, .. } = shown else {
+            panic!("root folded")
+        };
         assert!(matches!(&children[0].1, Node::Folded { path, .. } if path == "/two\n  lines"));
     }
 
@@ -355,7 +450,16 @@ mod tests {
             toggle(&mut toggled, path);
         }
         let bb = ["  bb: {", "    e: [", "      0: 3", "    ]", "  }", "}"];
-        let b = ["{", "  b: {", "    c: \"x\",", "    d: [", "      0: 1,", "      1: 2", "    ]", "  },"];
+        let b = [
+            "{",
+            "  b: {",
+            "    c: \"x\",",
+            "    d: [",
+            "      0: 1,",
+            "      1: 2",
+            "    ]",
+            "  },",
+        ];
         assert_eq!(lines(&tree(&value, &toggled)), [b.as_slice(), &bb].concat());
         toggle(&mut toggled, "/b");
         toggle(&mut toggled, "/b");

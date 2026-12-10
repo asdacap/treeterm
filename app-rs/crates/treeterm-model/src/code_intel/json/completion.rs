@@ -55,12 +55,23 @@ fn path_at(root: &Node, offset: usize) -> Vec<At<'_>> {
     loop {
         path.push(at);
         let children: Vec<At<'_>> = match at {
-            At::Value(Node { kind: NodeKind::Object(properties), .. }) => properties.iter().map(At::Property).collect(),
-            At::Value(Node { kind: NodeKind::Array(items), .. }) => items.iter().map(At::Value).collect(),
-            At::Property(property) => std::iter::once(At::Key(property)).chain(property.value.as_ref().map(At::Value)).collect(),
+            At::Value(Node {
+                kind: NodeKind::Object(properties),
+                ..
+            }) => properties.iter().map(At::Property).collect(),
+            At::Value(Node {
+                kind: NodeKind::Array(items),
+                ..
+            }) => items.iter().map(At::Value).collect(),
+            At::Property(property) => std::iter::once(At::Key(property))
+                .chain(property.value.as_ref().map(At::Value))
+                .collect(),
             At::Value(_) | At::Key(_) => Vec::new(),
         };
-        let inner = children.into_iter().take_while(|child| child.range().start <= offset).find(|child| touches(&child.range(), offset));
+        let inner = children
+            .into_iter()
+            .take_while(|child| child.range().start <= offset)
+            .find(|child| touches(&child.range(), offset));
         match inner {
             Some(inner) => at = inner,
             None => return path,
@@ -78,8 +89,14 @@ fn properties(root: Option<&Node>) -> Vec<&PropertyNode> {
                 found.push(property);
                 stack.extend(property.value.as_ref().map(At::Value));
             }
-            At::Value(Node { kind: NodeKind::Object(properties), .. }) => stack.extend(properties.iter().rev().map(At::Property)),
-            At::Value(Node { kind: NodeKind::Array(items), .. }) => stack.extend(items.iter().rev().map(At::Value)),
+            At::Value(Node {
+                kind: NodeKind::Object(properties),
+                ..
+            }) => stack.extend(properties.iter().rev().map(At::Property)),
+            At::Value(Node {
+                kind: NodeKind::Array(items),
+                ..
+            }) => stack.extend(items.iter().rev().map(At::Value)),
             At::Value(_) | At::Key(_) => {}
         }
     }
@@ -116,7 +133,11 @@ fn separator_after(text: &str, offset: usize) -> &'static str {
 
 /// `getCurrentWord`: the text before `offset` back to whitespace or a JSON delimiter.
 fn current_word(text: &str, offset: usize) -> &str {
-    let start = text[..offset].rfind([' ', '\t', '\n', '\r', '\u{b}', '"', ':', '{', '[', ',', ']', '}']).map_or(0, |at| at + 1);
+    let start = text[..offset]
+        .rfind([
+            ' ', '\t', '\n', '\r', '\u{b}', '"', ':', '{', '[', ',', ']', '}',
+        ])
+        .map_or(0, |at| at + 1);
     &text[start..offset]
 }
 
@@ -193,7 +214,11 @@ impl Collector {
         }
         self.proposed.insert(label.clone());
         let filter = filter.unwrap_or_else(|| label.clone());
-        self.items.push(Proposal { label, filter, snippet });
+        self.items.push(Proposal {
+            label,
+            filter,
+            snippet,
+        });
     }
 
     /// The keys of `object`, a similar object (`collectCompletionsForSimilarObject`).
@@ -210,7 +235,14 @@ impl Collector {
 
     /// `value`, the value of a node whose bytes are `parent` (unless they hold the cursor at
     /// `offset`), and the other boolean (`collectSuggestionsForValues`).
-    fn add_value(&mut self, text: &str, value: &Node, parent: &Range<usize>, offset: usize, separator: &str) {
+    fn add_value(
+        &mut self,
+        text: &str,
+        value: &Node,
+        parent: &Range<usize>,
+        offset: usize,
+        separator: &str,
+    ) {
         if !touches(parent, offset) {
             let (label, snippet) = match &value.kind {
                 NodeKind::Array(_) => ("[]".to_owned(), format!("[$1]{separator}")),
@@ -232,8 +264,11 @@ impl Collector {
 /// Whether typing the character before `offset` asks the JSON worker: a trigger character
 /// does, and so does ending a word that is not a number (Monaco's quick suggestions).
 fn asks(text: &str, offset: usize) -> bool {
-    let typed = text.get(..offset).and_then(|before| before.chars().next_back());
-    typed.is_some_and(|typed| TRIGGER_CHARACTERS.contains(&typed)) || words::ends_word(text, offset, "json")
+    let typed = text
+        .get(..offset)
+        .and_then(|before| before.chars().next_back());
+    typed.is_some_and(|typed| TRIGGER_CHARACTERS.contains(&typed))
+        || words::ends_word(text, offset, "json")
 }
 
 /// What the JSON worker completes at byte `offset` of `text`, a `json` file, best matches of
@@ -245,7 +280,11 @@ pub fn completions(text: &str, offset: usize, trigger: Trigger) -> Option<Vec<Co
 }
 
 /// [`completions`], and the bytes they replace.
-fn proposals(text: &str, offset: usize, trigger: Trigger) -> Option<(Range<usize>, Vec<Completion>)> {
+fn proposals(
+    text: &str,
+    offset: usize,
+    trigger: Trigger,
+) -> Option<(Range<usize>, Vec<Completion>)> {
     if trigger == Trigger::Typing && !asks(text, offset) {
         return None;
     }
@@ -262,19 +301,27 @@ fn proposals(text: &str, offset: usize, trigger: Trigger) -> Option<(Range<usize
     if let Some(At::Value(node)) = path.last()
         && offset == node.range.end
         && offset > 0
-        && matches!((&node.kind, text.as_bytes()[offset - 1]), (NodeKind::Object(_), b'}') | (NodeKind::Array(_), b']'))
+        && matches!(
+            (&node.kind, text.as_bytes()[offset - 1]),
+            (NodeKind::Object(_), b'}') | (NodeKind::Array(_), b']')
+        )
     {
         path.pop();
     }
     let word = current_word(text, offset);
     let replace = match path.last() {
         Some(At::Key(property)) => property.key.range.clone(),
-        Some(At::Value(Node { range, kind: NodeKind::String(_) | NodeKind::Number | NodeKind::Boolean(_) | NodeKind::Null })) => {
-            range.clone()
-        }
+        Some(At::Value(Node {
+            range,
+            kind: NodeKind::String(_) | NodeKind::Number | NodeKind::Boolean(_) | NodeKind::Null,
+        })) => range.clone(),
         Some(At::Value(_) | At::Property(_)) | None => {
             let start = offset - word.len();
-            let start = if start > 0 && text.as_bytes()[start - 1] == b'"' { start - 1 } else { start };
+            let start = if start > 0 && text.as_bytes()[start - 1] == b'"' {
+                start - 1
+            } else {
+                start
+            };
             start..offset
         }
     };
@@ -285,12 +332,22 @@ fn proposals(text: &str, offset: usize, trigger: Trigger) -> Option<(Range<usize
         current = Some(*property);
         index = path.len().checked_sub(3);
     }
-    let parent_of = |index: Option<usize>| index.and_then(|index| index.checked_sub(1)).map(|index| path[index]);
+    let parent_of = |index: Option<usize>| {
+        index
+            .and_then(|index| index.checked_sub(1))
+            .map(|index| path[index])
+    };
     let all_properties = properties(root);
     let mut collector = Collector::default();
 
     // Keys.
-    if let Some(At::Value(object @ Node { kind: NodeKind::Object(own), .. })) = index.map(|index| path[index]) {
+    if let Some(At::Value(
+        object @ Node {
+            kind: NodeKind::Object(own),
+            ..
+        },
+    )) = index.map(|index| path[index])
+    {
         if object.range.start == offset {
             return None;
         }
@@ -303,17 +360,27 @@ fn proposals(text: &str, offset: usize, trigger: Trigger) -> Option<(Range<usize
             Some(At::Property(parent)) => {
                 for property in &all_properties {
                     if !std::ptr::eq(*property, parent) && property.key.value == parent.key.value {
-                        property.value.iter().for_each(|value| collector.add_keys_of(value));
+                        property
+                            .value
+                            .iter()
+                            .for_each(|value| collector.add_keys_of(value));
                     }
                 }
             }
-            Some(At::Value(Node { kind: NodeKind::Array(items), .. })) => {
+            Some(At::Value(Node {
+                kind: NodeKind::Array(items),
+                ..
+            })) => {
                 for item in items.iter().filter(|item| !std::ptr::eq(*item, object)) {
                     collector.add_keys_of(item);
                 }
             }
             Some(At::Value(_) | At::Key(_)) => {}
-            None => collector.add("$schema".to_owned(), Some(stringify("$schema")), "\"\\$schema\": $1".to_owned()),
+            None => collector.add(
+                "$schema".to_owned(),
+                Some(stringify("$schema")),
+                "\"\\$schema\": $1".to_owned(),
+            ),
         }
         let before_word = offset - word.len();
         if !word.is_empty() && (before_word == 0 || text.as_bytes()[before_word - 1] != b'"') {
@@ -324,8 +391,10 @@ fn proposals(text: &str, offset: usize, trigger: Trigger) -> Option<(Range<usize
 
     // Values.
     let mut separator_at = offset;
-    if let Some(At::Value(Node { range, kind: NodeKind::String(_) | NodeKind::Number | NodeKind::Boolean(_) | NodeKind::Null })) =
-        index.map(|index| path[index])
+    if let Some(At::Value(Node {
+        range,
+        kind: NodeKind::String(_) | NodeKind::Number | NodeKind::Boolean(_) | NodeKind::Null,
+    })) = index.map(|index| path[index])
     {
         separator_at = range.end;
         index = index.and_then(|index| index.checked_sub(1));
@@ -338,11 +407,15 @@ fn proposals(text: &str, offset: usize, trigger: Trigger) -> Option<(Range<usize
         Some(At::Property(property)) => {
             let separator = separator_after(text, separator_at);
             let past_value = property.value.as_ref().is_some_and(|value| {
-                offset > value.range.end || matches!(value.kind, NodeKind::Object(_) | NodeKind::Array(_))
+                offset > value.range.end
+                    || matches!(value.kind, NodeKind::Object(_) | NodeKind::Array(_))
             });
             // jsonParser's `colonOffset` is -1 without a colon: past it anywhere.
             if property.colon.is_none_or(|colon| offset > colon) && !past_value {
-                for same in all_properties.iter().filter(|same| same.key.value == property.key.value) {
+                for same in all_properties
+                    .iter()
+                    .filter(|same| same.key.value == property.key.value)
+                {
                     if let Some(value) = &same.value {
                         collector.add_value(text, value, &same.range, offset, separator);
                     }
@@ -351,12 +424,26 @@ fn proposals(text: &str, offset: usize, trigger: Trigger) -> Option<(Range<usize
                 // worker, and Monaco registers none.
             }
         }
-        Some(At::Value(array @ Node { kind: NodeKind::Array(items), .. })) => {
+        Some(At::Value(
+            array @ Node {
+                kind: NodeKind::Array(items),
+                ..
+            },
+        )) => {
             let separator = separator_after(text, separator_at);
             match parent_of(index) {
                 Some(At::Property(parent)) => {
-                    for same in all_properties.iter().filter(|same| same.key.value == parent.key.value) {
-                        if let Some(value @ Node { kind: NodeKind::Array(items), .. }) = &same.value {
+                    for same in all_properties
+                        .iter()
+                        .filter(|same| same.key.value == parent.key.value)
+                    {
+                        if let Some(
+                            value @ Node {
+                                kind: NodeKind::Array(items),
+                                ..
+                            },
+                        ) = &same.value
+                        {
                             for item in items {
                                 collector.add_value(text, item, &value.range, offset, separator);
                             }
@@ -381,11 +468,17 @@ fn proposals(text: &str, offset: usize, trigger: Trigger) -> Option<(Range<usize
         .items
         .into_iter()
         .filter_map(|proposal| {
-            let score = if typed.is_empty() { 0 } else { fuzzy::score(typed, &proposal.filter)?.score };
+            let score = if typed.is_empty() {
+                0
+            } else {
+                fuzzy::score(typed, &proposal.filter)?.score
+            };
             Some((score, proposal))
         })
         .collect();
-    ranked.sort_by(|(score_a, a), (score_b, b)| score_b.cmp(score_a).then_with(|| a.label.cmp(&b.label)));
+    ranked.sort_by(|(score_a, a), (score_b, b)| {
+        score_b.cmp(score_a).then_with(|| a.label.cmp(&b.label))
+    });
     let items = ranked
         .into_iter()
         .map(|(_, proposal)| Completion {
@@ -430,19 +523,37 @@ mod tests {
     #[test]
     fn keys_of_similar_objects_are_offered_but_those_the_object_has() {
         let text = r#"{"a": {"x": 1, "y": 2}, "b": [{"p": 1, "q": 2}, {"p": 3, |}], "c": {"a": {"z": 0, "x": 5}}}"#;
-        assert_eq!(offered(text), Some((String::new(), vec![item("q", "\"q\"")])));
+        assert_eq!(
+            offered(text),
+            Some((String::new(), vec![item("q", "\"q\"")]))
+        );
         // Under a property of the same name, anywhere in the document.
         let text = r#"{"a": {"x": 1, "y": 2}, "c": {"a": {"z": 0, "|"}}}"#;
-        assert_eq!(offered(text), Some(("\"\"".to_owned(), vec![item("x", "\"x\""), item("y", "\"y\"")])));
+        assert_eq!(
+            offered(text),
+            Some((
+                "\"\"".to_owned(),
+                vec![item("x", "\"x\""), item("y", "\"y\"")]
+            ))
+        );
         // Typed: the best matches of the quoted key.
         let text = r#"{"a": {"xa": 1, "ya": 2}, "c": {"a": {"y|"}}}"#;
-        assert_eq!(offered(text), Some(("\"y\"".to_owned(), vec![item("ya", "\"ya\"")])));
+        assert_eq!(
+            offered(text),
+            Some(("\"y\"".to_owned(), vec![item("ya", "\"ya\"")]))
+        );
     }
 
     #[test]
     fn the_root_object_offers_schema_and_an_unquoted_word_quoted() {
-        assert_eq!(offered("{|}"), Some((String::new(), vec![item("$schema", "\"\\$schema\": $1")])));
-        assert_eq!(offered("{\"a\": 1, na|}"), Some(("na".to_owned(), vec![item("\"na\"", "\"na\"")])));
+        assert_eq!(
+            offered("{|}"),
+            Some((String::new(), vec![item("$schema", "\"\\$schema\": $1")]))
+        );
+        assert_eq!(
+            offered("{\"a\": 1, na|}"),
+            Some(("na".to_owned(), vec![item("\"na\"", "\"na\"")]))
+        );
         // Not before the opening brace.
         assert_eq!(offered("|{}"), None);
     }
@@ -450,32 +561,68 @@ mod tests {
     #[test]
     fn values_the_key_has_elsewhere_are_offered_with_a_separator_when_more_follows() {
         let text = "[{\"k\": \"one\", \"b\": true}, {\"k\": 2, \"b\": null}, {\"k\": |\n\"n\": 0}]";
-        assert_eq!(offered(text), Some((String::new(), vec![item("\"one\"", "\"one\","), item("2", "2,")])));
+        assert_eq!(
+            offered(text),
+            Some((
+                String::new(),
+                vec![item("\"one\"", "\"one\","), item("2", "2,")]
+            ))
+        );
         let text = r#"[{"k": "one"}, {"k": |, "n": 0}]"#;
-        assert_eq!(offered(text), Some((String::new(), vec![item("\"one\"", "\"one\"")])));
+        assert_eq!(
+            offered(text),
+            Some((String::new(), vec![item("\"one\"", "\"one\"")]))
+        );
         // The other boolean, also where the value itself holds the cursor.
         let text = r#"{"x": {"b": false}, "b": t|}"#;
-        assert_eq!(offered(text), Some(("t".to_owned(), vec![item("true", "true")])));
+        assert_eq!(
+            offered(text),
+            Some(("t".to_owned(), vec![item("true", "true")]))
+        );
         let text = r#"[{"b": true}, {"b": "a|"}]"#;
         assert_eq!(offered(text), Some(("\"a\"".to_owned(), Vec::new())));
         // Objects and arrays as empty ones.
         let text = r#"[{"v": {"a": 1}}, {"v": [1]}, {"v": |}]"#;
-        assert_eq!(offered(text), Some((String::new(), vec![item("[]", "[$1]"), item("{}", "{$1}")])));
+        assert_eq!(
+            offered(text),
+            Some((String::new(), vec![item("[]", "[$1]"), item("{}", "{$1}")]))
+        );
     }
 
     #[test]
     fn items_of_arrays_at_the_same_key_are_offered() {
         let text = r#"{"a": {"tags": ["x", "y"]}, "tags": ["z", |]}"#;
-        assert_eq!(offered(text), Some((String::new(), vec![item("\"x\"", "\"x\""), item("\"y\"", "\"y\"")])));
+        assert_eq!(
+            offered(text),
+            Some((
+                String::new(),
+                vec![item("\"x\"", "\"x\""), item("\"y\"", "\"y\"")]
+            ))
+        );
         // In an array of its own, only the other boolean: its items hold the cursor.
-        assert_eq!(offered("[true, |]"), Some((String::new(), vec![item("false", "false")])));
+        assert_eq!(
+            offered("[true, |]"),
+            Some((String::new(), vec![item("false", "false")]))
+        );
         assert_eq!(offered("[1, |]"), None);
     }
 
     #[test]
     fn an_empty_file_offers_an_empty_object_and_array() {
-        assert_eq!(offered("|"), Some((String::new(), vec![item("Empty array", "[$1]"), item("Empty object", "{$1}")])));
-        assert_eq!(offered("{}|"), Some((String::new(), vec![item("Empty array", "[$1]"), item("Empty object", "{$1}")])));
+        assert_eq!(
+            offered("|"),
+            Some((
+                String::new(),
+                vec![item("Empty array", "[$1]"), item("Empty object", "{$1}")]
+            ))
+        );
+        assert_eq!(
+            offered("{}|"),
+            Some((
+                String::new(),
+                vec![item("Empty array", "[$1]"), item("Empty object", "{$1}")]
+            ))
+        );
     }
 
     #[test]
@@ -491,8 +638,14 @@ mod tests {
         assert!(offered_on(text, Trigger::Typing).is_some());
         let text = r#"{"a": {"x": 1}, "b": {x|"#;
         assert!(offered_on(text, Trigger::Typing).is_some());
-        assert_eq!(offered_on("{\"a\": 1, \"b\": {\"a\": 12|", Trigger::Typing), None);
-        assert_eq!(offered_on("{\"a\": 1, \"b\": {\"a\": 1,|", Trigger::Typing), None);
+        assert_eq!(
+            offered_on("{\"a\": 1, \"b\": {\"a\": 12|", Trigger::Typing),
+            None
+        );
+        assert_eq!(
+            offered_on("{\"a\": 1, \"b\": {\"a\": 1,|", Trigger::Typing),
+            None
+        );
     }
 
     #[test]
@@ -502,6 +655,9 @@ mod tests {
         let (_, items) = offered(&text).expect("offered");
         assert_eq!(items[0].0, format!("\"{}...", "x".repeat(56)));
         let text = r#"[{"a\"b$": 1}, {|}]"#;
-        assert_eq!(offered(text), Some((String::new(), vec![item("a\"b$", "\"a\\\\\"b\\$\"")])));
+        assert_eq!(
+            offered(text),
+            Some((String::new(), vec![item("a\"b$", "\"a\\\\\"b\\$\"")]))
+        );
     }
 }

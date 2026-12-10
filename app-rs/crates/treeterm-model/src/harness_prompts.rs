@@ -5,8 +5,8 @@
 use gpui_kit::{App, Entity, Task};
 use treeterm_core::git_status::{ParentConflicts, ParentDiff, PullRequest, WorkingTree};
 use treeterm_core::review::{
-    REVIEW_COMMENTS_KEY, Resolution, ReviewComment, ReviewCommentStore, ReviewComments, build_prompt_for_comments,
-    generate_review_prompt,
+    REVIEW_COMMENTS_KEY, Resolution, ReviewComment, ReviewCommentStore, ReviewComments,
+    build_prompt_for_comments, generate_review_prompt,
 };
 
 use crate::review_metadata::{Blame, Now};
@@ -33,7 +33,9 @@ impl HarnessPrompt {
             HarnessPrompt::Commit => "Prompt Commit".to_owned(),
             HarnessPrompt::Rebase { .. } => "Prompt Rebase".to_owned(),
             HarnessPrompt::ReviewComments => "Address Comments".to_owned(),
-            HarnessPrompt::ParentReviewComments { count } => format!("Address Parent Comments ({count})"),
+            HarnessPrompt::ParentReviewComments { count } => {
+                format!("Address Parent Comments ({count})")
+            }
             HarnessPrompt::GitHubComments { count } => format!("Address PR Comments ({count})"),
         }
     }
@@ -43,8 +45,12 @@ impl HarnessPrompt {
             HarnessPrompt::Commit => "Prompt AI to commit changes",
             HarnessPrompt::Rebase { .. } => "Prompt AI to rebase onto parent branch",
             HarnessPrompt::ReviewComments => "Address review comments",
-            HarnessPrompt::ParentReviewComments { .. } => "Prompt AI to address the parent workspace's review comments",
-            HarnessPrompt::GitHubComments { .. } => "Prompt AI to pull and address GitHub PR comments",
+            HarnessPrompt::ParentReviewComments { .. } => {
+                "Prompt AI to address the parent workspace's review comments"
+            }
+            HarnessPrompt::GitHubComments { .. } => {
+                "Prompt AI to pull and address GitHub PR comments"
+            }
         }
     }
 }
@@ -61,7 +67,10 @@ fn comments_of(workspace: &WorkspaceStore) -> Vec<ReviewComment> {
 }
 
 fn open_comments(workspace: &WorkspaceStore) -> Vec<ReviewComment> {
-    comments_of(workspace).into_iter().filter(|c| c.resolution == Resolution::Open).collect()
+    comments_of(workspace)
+        .into_iter()
+        .filter(|c| c.resolution == Resolution::Open)
+        .collect()
 }
 
 /// The buttons `workspace_id`'s harness shows, in Electron's order.
@@ -71,19 +80,33 @@ pub fn harness_prompts(session: &SessionStore, workspace_id: &str, cx: &App) -> 
     };
     let workspace = store.read(cx);
     let file = workspace.file();
-    let status = session.git_controller(workspace_id).map(|git| git.read(cx).status().clone()).unwrap_or_default();
+    let status = session
+        .git_controller(workspace_id)
+        .map(|git| git.read(cx).status().clone())
+        .unwrap_or_default();
     let conflicting = status.parent_conflicts == ParentConflicts::Conflicting;
     let mut prompts = Vec::new();
     if status.working_tree == WorkingTree::Dirty && !conflicting {
         prompts.push(HarnessPrompt::Commit);
     }
-    if let (true, Some(branch), Some(parent)) = (conflicting, file.git_branch.as_deref(), workspace.parent_branch()) {
-        prompts.push(HarnessPrompt::Rebase { branch: branch.to_owned(), parent: parent.to_owned() });
+    if let (true, Some(branch), Some(parent)) = (
+        conflicting,
+        file.git_branch.as_deref(),
+        workspace.parent_branch(),
+    ) {
+        prompts.push(HarnessPrompt::Rebase {
+            branch: branch.to_owned(),
+            parent: parent.to_owned(),
+        });
     }
     if !generate_review_prompt(&comments_of(workspace)).is_empty() {
         prompts.push(HarnessPrompt::ReviewComments);
     }
-    let parent = file.parent_id.as_deref().filter(|p| !p.is_empty()).and_then(|p| session.workspace_store(p));
+    let parent = file
+        .parent_id
+        .as_deref()
+        .filter(|p| !p.is_empty())
+        .and_then(|p| session.workspace_store(p));
     if let (ParentDiff::Clean, Some(parent)) = (status.parent_diff, parent) {
         let count = open_comments(parent.read(cx)).len();
         if count > 0 {
@@ -99,8 +122,16 @@ pub fn harness_prompts(session: &SessionStore, workspace_id: &str, cx: &App) -> 
     prompts
 }
 
-fn mark_addressed(session: &Entity<SessionStore>, workspace: Entity<WorkspaceStore>, ids: Vec<String>, cx: &mut App) -> Result<(), String> {
-    let blame = Blame { git: session.read(cx).connection().git(), path: workspace.read(cx).workspace().path.clone() };
+fn mark_addressed(
+    session: &Entity<SessionStore>,
+    workspace: Entity<WorkspaceStore>,
+    ids: Vec<String>,
+    cx: &mut App,
+) -> Result<(), String> {
+    let blame = Blame {
+        git: session.read(cx).connection().git(),
+        path: workspace.read(cx).workspace().path.clone(),
+    };
     ReviewCommentStore::new(Now::new(workspace, cx, blame))
         .mark_review_comments_addressed(&ids)
         .map_err(|e| e.to_string())
@@ -110,19 +141,32 @@ fn mark_addressed(session: &Entity<SessionStore>, workspace: Entity<WorkspaceSto
 enum Outgoing {
     /// Type `text` into the harness; once it landed, the `addressed` comments of `holder`
     /// count as addressed.
-    Prompt { text: String, holder: Entity<WorkspaceStore>, addressed: Vec<String> },
+    Prompt {
+        text: String,
+        holder: Entity<WorkspaceStore>,
+        addressed: Vec<String>,
+    },
     /// Nothing is left to send (the parent's comments were addressed meanwhile).
     Nothing,
 }
 
 /// Type `prompt`'s text into the harness; once it landed, the comments it sent count as
 /// addressed. A failed prompt marks nothing.
-pub fn send(prompt: &HarnessPrompt, session: &Entity<SessionStore>, workspace_id: &str, cx: &mut App) -> Task<Result<(), String>> {
+pub fn send(
+    prompt: &HarnessPrompt,
+    session: &Entity<SessionStore>,
+    workspace_id: &str,
+    cx: &mut App,
+) -> Task<Result<(), String>> {
     let Some(store) = session.read(cx).workspace_store(workspace_id).cloned() else {
         return Task::ready(Err("The workspace is gone".to_owned()));
     };
     let (text, holder, addressed) = match outgoing(prompt, session, &store, cx) {
-        Ok(Outgoing::Prompt { text, holder, addressed }) => (text, holder, addressed),
+        Ok(Outgoing::Prompt {
+            text,
+            holder,
+            addressed,
+        }) => (text, holder, addressed),
         Ok(Outgoing::Nothing) => return Task::ready(Ok(())),
         Err(error) => return Task::ready(Err(error)),
     };
@@ -134,21 +178,52 @@ pub fn send(prompt: &HarnessPrompt, session: &Entity<SessionStore>, workspace_id
     })
 }
 
-fn outgoing(prompt: &HarnessPrompt, session: &Entity<SessionStore>, store: &Entity<WorkspaceStore>, cx: &App) -> Result<Outgoing, String> {
-    let plain = |text: String| Outgoing::Prompt { text, holder: store.clone(), addressed: Vec::new() };
+fn outgoing(
+    prompt: &HarnessPrompt,
+    session: &Entity<SessionStore>,
+    store: &Entity<WorkspaceStore>,
+    cx: &App,
+) -> Result<Outgoing, String> {
+    let plain = |text: String| Outgoing::Prompt {
+        text,
+        holder: store.clone(),
+        addressed: Vec::new(),
+    };
     match prompt {
         HarnessPrompt::Commit => Ok(plain("commit".to_owned())),
-        HarnessPrompt::Rebase { branch, parent } => Ok(plain(format!("rebase local branch {branch} onto {parent}"))),
-        HarnessPrompt::GitHubComments { .. } => Ok(plain("Pull Github comment and address".to_owned())),
+        HarnessPrompt::Rebase { branch, parent } => {
+            Ok(plain(format!("rebase local branch {branch} onto {parent}")))
+        }
+        HarnessPrompt::GitHubComments { .. } => {
+            Ok(plain("Pull Github comment and address".to_owned()))
+        }
         HarnessPrompt::ReviewComments => {
             let comments = comments_of(store.read(cx));
             let text = generate_review_prompt(&comments);
-            let addressed = comments.into_iter().filter(|c| c.resolution == Resolution::Open).map(|c| c.id).collect();
-            Ok(Outgoing::Prompt { text, holder: store.clone(), addressed })
+            let addressed = comments
+                .into_iter()
+                .filter(|c| c.resolution == Resolution::Open)
+                .map(|c| c.id)
+                .collect();
+            Ok(Outgoing::Prompt {
+                text,
+                holder: store.clone(),
+                addressed,
+            })
         }
         HarnessPrompt::ParentReviewComments { .. } => {
-            let parent_id = store.read(cx).file().parent_id.clone().filter(|p| !p.is_empty()).ok_or("No parent workspace")?;
-            let parent = session.read(cx).workspace_store(&parent_id).cloned().ok_or("The parent workspace is gone")?;
+            let parent_id = store
+                .read(cx)
+                .file()
+                .parent_id
+                .clone()
+                .filter(|p| !p.is_empty())
+                .ok_or("No parent workspace")?;
+            let parent = session
+                .read(cx)
+                .workspace_store(&parent_id)
+                .cloned()
+                .ok_or("The parent workspace is gone")?;
             let open = open_comments(parent.read(cx));
             if open.is_empty() {
                 return Ok(Outgoing::Nothing);
@@ -168,7 +243,11 @@ fn outgoing(prompt: &HarnessPrompt, session: &Entity<SessionStore>, store: &Enti
                 .collect();
             let refs: Vec<&ReviewComment> = rebased.iter().collect();
             let text = build_prompt_for_comments(&refs);
-            Ok(Outgoing::Prompt { text, holder: parent, addressed: open.into_iter().map(|c| c.id).collect() })
+            Ok(Outgoing::Prompt {
+                text,
+                holder: parent,
+                addressed: open.into_iter().map(|c| c.id).collect(),
+            })
         }
     }
 }

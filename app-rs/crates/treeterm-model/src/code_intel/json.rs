@@ -19,8 +19,8 @@ use super::{Problem, Severity};
 mod completion;
 mod format;
 
-pub use completion::completions;
 pub(super) use completion::TRIGGER_CHARACTERS;
+pub use completion::completions;
 pub(super) use format::format;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,7 +76,9 @@ fn is_line_break(ch: u8) -> bool {
 }
 
 fn is_unknown_content(ch: u8) -> bool {
-    !is_white_space(ch) && !is_line_break(ch) && !matches!(ch, b'}' | b']' | b'{' | b'[' | b'"' | b':' | b',' | b'/')
+    !is_white_space(ch)
+        && !is_line_break(ch)
+        && !matches!(ch, b'}' | b']' | b'{' | b'[' | b'"' | b':' | b',' | b'/')
 }
 
 fn utf16(bytes: &[u8]) -> Vec<u16> {
@@ -85,7 +87,14 @@ fn utf16(bytes: &[u8]) -> Vec<u16> {
 
 impl<'a> Scanner<'a> {
     fn new(text: &'a str) -> Self {
-        Self { text: text.as_bytes(), pos: 0, token: Token::Unknown, token_offset: 0, value: Vec::new(), error: ScanError::None }
+        Self {
+            text: text.as_bytes(),
+            pos: 0,
+            token: Token::Unknown,
+            token_offset: 0,
+            value: Vec::new(),
+            error: ScanError::None,
+        }
     }
 
     fn at(&self, pos: usize) -> Option<u8> {
@@ -398,7 +407,8 @@ impl<'a> Parser<'a> {
             self.check_scan_error();
             match token {
                 Token::LineComment | Token::BlockComment => {
-                    self.comments.push(self.scanner.token_offset..self.scanner.pos.min(self.text.len()));
+                    self.comments
+                        .push(self.scanner.token_offset..self.scanner.pos.min(self.text.len()));
                 }
                 Token::Trivia | Token::LineBreak => {}
                 _ => return token,
@@ -421,7 +431,11 @@ impl<'a> Parser<'a> {
         let range = range.start.min(self.text.len())..range.end.min(self.text.len());
         if self.problems.is_empty() || self.last_problem_offset != Some(range.start) {
             self.last_problem_offset = Some(range.start);
-            self.problems.push(Problem { range, severity, message: message.to_owned() });
+            self.problems.push(Problem {
+                range,
+                severity,
+                message: message.to_owned(),
+            });
         }
     }
 
@@ -464,7 +478,9 @@ impl<'a> Parser<'a> {
             ScanError::UnexpectedEndOfNumber => "Unexpected end of number.",
             ScanError::UnexpectedEndOfComment => "Unexpected end of comment.",
             ScanError::UnexpectedEndOfString => "Unexpected end of string.",
-            ScanError::InvalidCharacter => "Invalid characters in string. Control characters must be escaped.",
+            ScanError::InvalidCharacter => {
+                "Invalid characters in string. Control characters must be escaped."
+            }
         };
         self.error(message, &[], &[]);
     }
@@ -501,11 +517,17 @@ impl<'a> Parser<'a> {
         }
         if self.token() != Token::CloseBracket {
             self.error("Expected comma or closing bracket", &[], &[]);
-            return Some(Node { range: start..self.token_end(), kind: NodeKind::Array(items) });
+            return Some(Node {
+                range: start..self.token_end(),
+                kind: NodeKind::Array(items),
+            });
         }
         let end = self.token_end();
         self.scan_next();
-        Some(Node { range: start..end, kind: NodeKind::Array(items) })
+        Some(Node {
+            range: start..end,
+            kind: NodeKind::Array(items),
+        })
     }
 
     fn parse_property(&mut self, keys_seen: &mut HashMap<Vec<u16>, Seen>) -> Option<PropertyNode> {
@@ -515,7 +537,10 @@ impl<'a> Parser<'a> {
             None if self.token() == Token::Unknown => {
                 // A more helpful message.
                 self.error("Property keys must be doublequoted", &[], &[]);
-                let key = Key { range: self.scanner.token_offset..self.token_end(), value: self.scanner.value.clone() };
+                let key = Key {
+                    range: self.scanner.token_offset..self.token_end(),
+                    value: self.scanner.value.clone(),
+                };
                 self.scan_next();
                 key
             }
@@ -525,7 +550,11 @@ impl<'a> Parser<'a> {
         if key.value != utf16(b"//") {
             match keys_seen.get(&key.value) {
                 Some(seen) => {
-                    self.error_at_range("Duplicate object key", key.range.clone(), Severity::Warning);
+                    self.error_at_range(
+                        "Duplicate object key",
+                        key.range.clone(),
+                        Severity::Warning,
+                    );
                     if let Seen::First(first) = seen {
                         let first = first.clone();
                         self.error_at_range("Duplicate object key", first, Severity::Warning);
@@ -544,17 +573,34 @@ impl<'a> Parser<'a> {
         } else {
             self.error("Colon expected", &[], &[]);
             let next = self.scanner.token_offset;
-            if self.token() == Token::String && self.text[key.range.end..next].contains(['\n', '\r']) {
-                return Some(PropertyNode { range: start..key.range.end, key, colon, value: None });
+            if self.token() == Token::String
+                && self.text[key.range.end..next].contains(['\n', '\r'])
+            {
+                return Some(PropertyNode {
+                    range: start..key.range.end,
+                    key,
+                    colon,
+                    value: None,
+                });
             }
         }
         match self.parse_value() {
-            Some(value) => Some(PropertyNode { range: start..value.range.end, key, colon, value: Some(value) }),
+            Some(value) => Some(PropertyNode {
+                range: start..value.range.end,
+                key,
+                colon,
+                value: Some(value),
+            }),
             None => {
                 // The property ends with the token the error is reported at.
                 let end = self.token_end();
                 self.error("Value expected", &[], &[Token::CloseBrace, Token::Comma]);
-                Some(PropertyNode { range: start..end, key, colon, value: None })
+                Some(PropertyNode {
+                    range: start..end,
+                    key,
+                    colon,
+                    value: None,
+                })
             }
         }
     }
@@ -592,18 +638,27 @@ impl<'a> Parser<'a> {
         }
         if self.token() != Token::CloseBrace {
             self.error("Expected comma or closing brace", &[], &[]);
-            return Some(Node { range: start..self.token_end(), kind: NodeKind::Object(properties) });
+            return Some(Node {
+                range: start..self.token_end(),
+                kind: NodeKind::Object(properties),
+            });
         }
         let end = self.token_end();
         self.scan_next();
-        Some(Node { range: start..end, kind: NodeKind::Object(properties) })
+        Some(Node {
+            range: start..end,
+            kind: NodeKind::Object(properties),
+        })
     }
 
     fn parse_string(&mut self) -> Option<Key> {
         if self.token() != Token::String {
             return None;
         }
-        let string = Key { range: self.scanner.token_offset..self.token_end(), value: self.scanner.value.clone() };
+        let string = Key {
+            range: self.scanner.token_offset..self.token_end(),
+            value: self.scanner.value.clone(),
+        };
         self.scan_next();
         Some(string)
     }
@@ -632,9 +687,10 @@ impl<'a> Parser<'a> {
         match self.token() {
             Token::OpenBracket => self.parse_nested(Self::parse_array),
             Token::OpenBrace => self.parse_nested(Self::parse_object),
-            Token::String => {
-                self.parse_string().map(|Key { range, value }| Node { range, kind: NodeKind::String(value) })
-            }
+            Token::String => self.parse_string().map(|Key { range, value }| Node {
+                range,
+                kind: NodeKind::String(value),
+            }),
             // A number token always reads as a JSON number, or its scan error was reported.
             Token::Number | Token::Null | Token::True | Token::False => {
                 let range = self.scanner.token_offset..self.token_end();
@@ -662,7 +718,10 @@ impl<'a> Parser<'a> {
 }
 
 /// The JSON schema drafts the language service has built in: it loads nothing for them.
-const BUILT_IN_SCHEMAS: [&str; 2] = ["http://json-schema.org/draft-04/schema#", "http://json-schema.org/draft-07/schema#"];
+const BUILT_IN_SCHEMAS: [&str; 2] = [
+    "http://json-schema.org/draft-04/schema#",
+    "http://json-schema.org/draft-07/schema#",
+];
 
 /// jsonWorker's `normalizePath`.
 fn normalize_path(parts: &[&str]) -> String {
@@ -680,7 +739,11 @@ fn normalize_path(parts: &[&str]) -> String {
         normalized.push("");
     }
     let joined = normalized.join("/");
-    if parts.first() == Some(&"") { format!("/{joined}") } else { joined }
+    if parts.first() == Some(&"") {
+        format!("/{joined}")
+    } else {
+        joined
+    }
 }
 
 /// The schema service's `normalizeId`: the id as vscode-uri writes it back, or as it is
@@ -693,13 +756,17 @@ fn normalize_id(id: &str) -> String {
 /// an id without a scheme is resolved against the model, which Monaco names
 /// `inmemory://model/<n>`.
 fn schema_id(id: &str) -> String {
-    let has_scheme = id.split_once(':').is_some_and(|(scheme, _)| is_scheme(scheme));
+    let has_scheme = id
+        .split_once(':')
+        .is_some_and(|(scheme, _)| is_scheme(scheme));
     if has_scheme {
         return normalize_id(id);
     }
     let mut parts = vec!["", ""];
     parts.extend(id.split('/'));
-    let path = normalize_path(&parts).replace('#', "%23").replace('?', "%3F");
+    let path = normalize_path(&parts)
+        .replace('#', "%23")
+        .replace('?', "%3F");
     format!("inmemory://model{path}")
 }
 
@@ -739,9 +806,18 @@ fn parse(text: &str) -> Option<Parsed> {
             parser.error("End of file expected.", &[], &[]);
         }
     }
-    let Parser { problems: syntax_errors, comments, reading, .. } = parser;
+    let Parser {
+        problems: syntax_errors,
+        comments,
+        reading,
+        ..
+    } = parser;
     match reading {
-        Reading::Nested(_) => Some(Parsed { root, syntax_errors, comments }),
+        Reading::Nested(_) => Some(Parsed {
+            root,
+            syntax_errors,
+            comments,
+        }),
         Reading::TooDeep => None,
     }
 }
@@ -749,45 +825,73 @@ fn parse(text: &str) -> Option<Parsed> {
 /// The `$schema` of a document, which Monaco's worker reads it with: the root object's first
 /// `$schema` property whose value is a string (the schema service's `getSchemaFromProperty`).
 fn schema_of(root: Option<&Node>) -> Option<&[u16]> {
-    let Some(Node { kind: NodeKind::Object(properties), .. }) = root else {
+    let Some(Node {
+        kind: NodeKind::Object(properties),
+        ..
+    }) = root
+    else {
         return None;
     };
-    properties.iter().find_map(|property| match &property.value {
-        Some(Node { kind: NodeKind::String(value), .. }) if property.key.value == utf16(b"$schema") => Some(value.as_slice()),
-        Some(_) | None => None,
-    })
+    properties
+        .iter()
+        .find_map(|property| match &property.value {
+            Some(Node {
+                kind: NodeKind::String(value),
+                ..
+            }) if property.key.value == utf16(b"$schema") => Some(value.as_slice()),
+            Some(_) | None => None,
+        })
 }
 
 /// The problems Monaco marks in `text`, a `json` file, by start; none when its arrays and
 /// objects nest deeper than the worker can read.
 pub fn problems(text: &str) -> Vec<Problem> {
-    let Some(Parsed { root, syntax_errors, comments }) = parse(text) else {
+    let Some(Parsed {
+        root,
+        syntax_errors,
+        comments,
+    }) = parse(text)
+    else {
         return Vec::new();
     };
     let mut problems: Vec<Problem> = Vec::new();
     let mut add = |problem: Problem| {
-        if !problems.iter().any(|added| added.range.start == problem.range.start && added.message == problem.message) {
+        if !problems.iter().any(|added| {
+            added.range.start == problem.range.start && added.message == problem.message
+        }) {
             problems.push(problem);
         }
     };
     // The `$schema` the schema service would load, and what it would fail with: at the first
     // property's value when that is `$schema`, else at the root's first character.
-    if let Some(Node { range: root_range, kind: NodeKind::Object(properties) }) = &root {
+    if let Some(Node {
+        range: root_range,
+        kind: NodeKind::Object(properties),
+    }) = &root
+    {
         let is_schema = |key: &Key| key.value == utf16(b"$schema");
         if let Some(schema) = schema_of(root.as_ref()) {
             let id = schema_id(&String::from_utf16_lossy(schema));
-            if !BUILT_IN_SCHEMAS.iter().any(|built_in| normalize_id(built_in) == id) {
+            if !BUILT_IN_SCHEMAS
+                .iter()
+                .any(|built_in| normalize_id(built_in) == id)
+            {
                 let range = match properties.first() {
-                    Some(first) if is_schema(&first.key) => {
-                        first.value.as_ref().map_or(first.range.clone(), |value| value.range.clone())
-                    }
+                    Some(first) if is_schema(&first.key) => first
+                        .value
+                        .as_ref()
+                        .map_or(first.range.clone(), |value| value.range.clone()),
                     Some(_) | None => root_range.start..root_range.start + 1,
                 };
                 let message = format!(
                     "Unable to load schema from '{}'. No schema request service available",
                     schema_display(&id)
                 );
-                add(Problem { range, severity: Severity::Warning, message });
+                add(Problem {
+                    range,
+                    severity: Severity::Warning,
+                    message,
+                });
             }
         }
     }
@@ -795,12 +899,15 @@ pub fn problems(text: &str) -> Vec<Problem> {
         add(problem);
     }
     for comment in comments {
-        add(Problem { range: comment, severity: Severity::Error, message: "Comments are not permitted in JSON.".to_owned() });
+        add(Problem {
+            range: comment,
+            severity: Severity::Error,
+            message: "Comments are not permitted in JSON.".to_owned(),
+        });
     }
     problems.sort_by_key(|problem| problem.range.start);
     problems
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -808,7 +915,16 @@ mod tests {
 
     /// The problems as `(text marked, severity, message)`, by start.
     fn marked(text: &str) -> Vec<(String, Severity, String)> {
-        problems(text).into_iter().map(|problem| (text[problem.range].to_owned(), problem.severity, problem.message)).collect()
+        problems(text)
+            .into_iter()
+            .map(|problem| {
+                (
+                    text[problem.range].to_owned(),
+                    problem.severity,
+                    problem.message,
+                )
+            })
+            .collect()
     }
 
     fn error(at: &str, message: &str) -> (String, Severity, String) {
@@ -831,89 +947,161 @@ mod tests {
     /// as Monaco's worker sets it up).
     #[test]
     fn syntax_errors_are_marked_as_monaco_marks_them() {
-        assert_eq!(marked("{\"a\": 1,, \"b\" 2 // c\n}"), [
-            error(",", "Property expected"),
-            error("2", "Colon expected"),
-            error("// c", "Comments are not permitted in JSON."),
-        ]);
+        assert_eq!(
+            marked("{\"a\": 1,, \"b\" 2 // c\n}"),
+            [
+                error(",", "Property expected"),
+                error("2", "Colon expected"),
+                error("// c", "Comments are not permitted in JSON."),
+            ]
+        );
         assert_eq!(marked("[1,2,]"), [error(",", "Trailing comma")]);
-        assert_eq!(marked("[\"x\" // c\n,]"), [
-            error("// c", "Comments are not permitted in JSON."),
-            error(",", "Trailing comma"),
-        ]);
+        assert_eq!(
+            marked("[\"x\" // c\n,]"),
+            [
+                error("// c", "Comments are not permitted in JSON."),
+                error(",", "Trailing comma"),
+            ]
+        );
         assert_eq!(marked("{\"a\":1,,}"), [error(",", "Property expected")]);
         assert_eq!(marked("{,}"), [error(",", "Property expected")]);
         assert_eq!(marked("[,1]"), [error(",", "Value expected")]);
-        assert_eq!(marked("{\"a\": 1 \"b\": 2}"), [error("\"b\"", "Expected comma")]);
+        assert_eq!(
+            marked("{\"a\": 1 \"b\": 2}"),
+            [error("\"b\"", "Expected comma")]
+        );
         assert_eq!(marked("[01]"), [error("1", "Expected comma")]);
         // At the end of the text, the last character before it is marked.
-        assert_eq!(marked("{\n  \"a\": 1\n\n"), [error("1", "Expected comma or closing brace")]);
+        assert_eq!(
+            marked("{\n  \"a\": 1\n\n"),
+            [error("1", "Expected comma or closing brace")]
+        );
         // One problem per start: the missing bracket would be marked at the same comma.
         assert_eq!(marked("[1,  "), [error(",", "Value expected")]);
         assert_eq!(marked("{\"a\": }"), [error("}", "Value expected")]);
         assert_eq!(marked("[-]"), [error("-", "Value expected")]);
         // A key followed by a string on the next line is taken as a property of its own.
-        assert_eq!(marked("{\"a\" \n \"b\": 1}"), [error("\"b\"", "Colon expected")]);
+        assert_eq!(
+            marked("{\"a\" \n \"b\": 1}"),
+            [error("\"b\"", "Colon expected")]
+        );
         assert_eq!(marked("{} {}"), [error("{", "End of file expected.")]);
-        assert_eq!(marked("]"), [error("]", "Expected a JSON object, array or literal.")]);
-        assert_eq!(marked("nul"), [error("nul", "Expected a JSON object, array or literal.")]);
+        assert_eq!(
+            marked("]"),
+            [error("]", "Expected a JSON object, array or literal.")]
+        );
+        assert_eq!(
+            marked("nul"),
+            [error("nul", "Expected a JSON object, array or literal.")]
+        );
         assert_eq!(marked("[1.]"), [error("1.", "Unexpected end of number.")]);
         assert_eq!(marked("[1e+]"), [error("1e+", "Unexpected end of number.")]);
-        assert_eq!(marked("[\"a\\q\"]"), [error("\"a\\q\"", "Invalid escape character in string.")]);
-        assert_eq!(marked("[\"\\u12\"]"), [error("\"\\u12\"", "Invalid unicode sequence in string.")]);
-        assert_eq!(marked("[\"a\tb\"]"), [error("\"a\tb\"", "Invalid characters in string. Control characters must be escaped.")]);
-        assert_eq!(marked("[\"ab\n]"), [error("\"ab", "Unexpected end of string.")]);
-        assert_eq!(marked("[1] /* x"), [
-            error("/* x", "Unexpected end of comment."),
-            error("/* x", "Comments are not permitted in JSON."),
-        ]);
-        assert_eq!(marked("/*"), [
-            error("/*", "Unexpected end of comment."),
-            error("/*", "Comments are not permitted in JSON."),
-        ]);
+        assert_eq!(
+            marked("[\"a\\q\"]"),
+            [error("\"a\\q\"", "Invalid escape character in string.")]
+        );
+        assert_eq!(
+            marked("[\"\\u12\"]"),
+            [error("\"\\u12\"", "Invalid unicode sequence in string.")]
+        );
+        assert_eq!(
+            marked("[\"a\tb\"]"),
+            [error(
+                "\"a\tb\"",
+                "Invalid characters in string. Control characters must be escaped."
+            )]
+        );
+        assert_eq!(
+            marked("[\"ab\n]"),
+            [error("\"ab", "Unexpected end of string.")]
+        );
+        assert_eq!(
+            marked("[1] /* x"),
+            [
+                error("/* x", "Unexpected end of comment."),
+                error("/* x", "Comments are not permitted in JSON."),
+            ]
+        );
+        assert_eq!(
+            marked("/*"),
+            [
+                error("/*", "Unexpected end of comment."),
+                error("/*", "Comments are not permitted in JSON."),
+            ]
+        );
     }
 
     #[test]
     fn duplicate_keys_are_warnings_on_each_occurrence() {
-        assert_eq!(marked("{\"a\":1,\"a\":2,\"a\":3}"), [
-            warning("\"a\"", "Duplicate object key"),
-            warning("\"a\"", "Duplicate object key"),
-            warning("\"a\"", "Duplicate object key"),
-        ]);
-        let ranges: Vec<Range<usize>> = problems("{\"a\":1,\"a\":2,\"a\":3}").into_iter().map(|p| p.range).collect();
+        assert_eq!(
+            marked("{\"a\":1,\"a\":2,\"a\":3}"),
+            [
+                warning("\"a\"", "Duplicate object key"),
+                warning("\"a\"", "Duplicate object key"),
+                warning("\"a\"", "Duplicate object key"),
+            ]
+        );
+        let ranges: Vec<Range<usize>> = problems("{\"a\":1,\"a\":2,\"a\":3}")
+            .into_iter()
+            .map(|p| p.range)
+            .collect();
         assert_eq!(ranges, [1..4, 7..10, 13..16]);
         // Escapes are read before keys are compared.
-        assert_eq!(marked("{\"\\u0061\":1,\"a\":2}"), [
-            warning("\"\\u0061\"", "Duplicate object key"),
-            warning("\"a\"", "Duplicate object key"),
-        ]);
+        assert_eq!(
+            marked("{\"\\u0061\":1,\"a\":2}"),
+            [
+                warning("\"\\u0061\"", "Duplicate object key"),
+                warning("\"a\"", "Duplicate object key"),
+            ]
+        );
         // Unquoted keys too; one problem per start, so the second `a` is marked once.
-        assert_eq!(marked("{a:1, a:2}"), [
-            error("a", "Property keys must be doublequoted"),
-            warning("a", "Duplicate object key"),
-            error("a", "Property keys must be doublequoted"),
-        ]);
+        assert_eq!(
+            marked("{a:1, a:2}"),
+            [
+                error("a", "Property keys must be doublequoted"),
+                warning("a", "Duplicate object key"),
+                error("a", "Property keys must be doublequoted"),
+            ]
+        );
     }
 
     #[test]
     fn a_schema_that_cannot_be_loaded_is_a_warning() {
         let text = "{\n  \"$schema\": \"https://json.schemastore.org/tsconfig\",\n  \"a\": 1\n}";
-        assert_eq!(marked(text), [warning(
-            "\"https://json.schemastore.org/tsconfig\"",
-            "Unable to load schema from 'https://json.schemastore.org/tsconfig'. No schema request service available"
-        )]);
+        assert_eq!(
+            marked(text),
+            [warning(
+                "\"https://json.schemastore.org/tsconfig\"",
+                "Unable to load schema from 'https://json.schemastore.org/tsconfig'. No schema request service available"
+            )]
+        );
         // Not the first property: the root's first character.
-        assert_eq!(marked("{\"a\":1, \"$schema\": \"x\"}"), [warning(
-            "{",
-            "Unable to load schema from 'inmemory://model/x'. No schema request service available"
-        )]);
+        assert_eq!(
+            marked("{\"a\":1, \"$schema\": \"x\"}"),
+            [warning(
+                "{",
+                "Unable to load schema from 'inmemory://model/x'. No schema request service available"
+            )]
+        );
         // The first property is `$schema` but not a string: its value, or itself without one.
         let schema_warning = |text: &str| {
-            problems(text).into_iter().find(|problem| problem.message.starts_with("Unable")).map(|problem| problem.range)
+            problems(text)
+                .into_iter()
+                .find(|problem| problem.message.starts_with("Unable"))
+                .map(|problem| problem.range)
         };
-        assert_eq!(schema_warning("{\"$schema\": {\n}, \"$schema\": \"x\"}"), Some(12..15));
-        assert_eq!(schema_warning("{\"$schema\": , \"$schema\": \"x\"}"), Some(1..13));
-        assert_eq!(marked("{\"$schema\": \"http://json-schema.org/draft-07/schema#\"}"), []);
+        assert_eq!(
+            schema_warning("{\"$schema\": {\n}, \"$schema\": \"x\"}"),
+            Some(12..15)
+        );
+        assert_eq!(
+            schema_warning("{\"$schema\": , \"$schema\": \"x\"}"),
+            Some(1..13)
+        );
+        assert_eq!(
+            marked("{\"$schema\": \"http://json-schema.org/draft-07/schema#\"}"),
+            []
+        );
         assert_eq!(marked("{\"$schema\": 3}"), []);
         assert_eq!(marked("[{\"$schema\": \"x\"}]"), []);
     }
@@ -923,16 +1111,33 @@ mod tests {
         use crate::code_intel::on_background_stack;
         // JSONTestSuite's n_structure_100000_opening_arrays.json, and objects as deep.
         assert_eq!(on_background_stack(|| problems(&"[".repeat(100_000))), []);
-        assert_eq!(on_background_stack(|| problems(&"{\"a\":".repeat(100_000))), []);
+        assert_eq!(
+            on_background_stack(|| problems(&"{\"a\":".repeat(100_000))),
+            []
+        );
         // As deep as it reads, on the same stack: marked (as Monaco marks it).
-        let nested = |open: &str, close: &str, depth: usize| format!("{}1,{}", open.repeat(depth), close.repeat(depth));
+        let nested = |open: &str, close: &str, depth: usize| {
+            format!("{}1,{}", open.repeat(depth), close.repeat(depth))
+        };
         let arrays = nested("[", "]", MAX_NESTING);
-        assert_eq!(on_background_stack(move || marked(&arrays)), [error(",", "Trailing comma")]);
+        assert_eq!(
+            on_background_stack(move || marked(&arrays)),
+            [error(",", "Trailing comma")]
+        );
         let objects = nested("{\"a\":", "}", MAX_NESTING);
-        assert_eq!(on_background_stack(move || marked(&objects)), [error(",", "Trailing comma")]);
+        assert_eq!(
+            on_background_stack(move || marked(&objects)),
+            [error(",", "Trailing comma")]
+        );
         // One level deeper: nothing.
-        let deeper = [nested("[", "]", MAX_NESTING + 1), nested("{\"a\":[", "]}", MAX_NESTING / 2 + 1)];
-        assert_eq!(on_background_stack(move || deeper.map(|text| problems(&text))), [vec![], vec![]]);
+        let deeper = [
+            nested("[", "]", MAX_NESTING + 1),
+            nested("{\"a\":[", "]}", MAX_NESTING / 2 + 1),
+        ];
+        assert_eq!(
+            on_background_stack(move || deeper.map(|text| problems(&text))),
+            [vec![], vec![]]
+        );
     }
 
     #[test]
@@ -944,7 +1149,10 @@ mod tests {
         assert_eq!(named(""), "inmemory://model/");
         assert_eq!(named("#/def"), "inmemory://model/%23/def");
         assert_eq!(named("a b"), "inmemory://model/a b");
-        assert_eq!(named("HTTPS://Example.com/A B.json"), "HTTPS://example.com/A B.json");
+        assert_eq!(
+            named("HTTPS://Example.com/A B.json"),
+            "HTTPS://example.com/A B.json"
+        );
         assert_eq!(named("https://x.org/a%20b.json#"), "https://x.org/a b.json");
         assert_eq!(named("file:///x/y%20z.json"), "/x/y z.json");
         assert_eq!(named("x:y"), "x:y");

@@ -17,7 +17,8 @@ use std::time::{Duration, SystemTime};
 use gpui_kit::{App, Context, Entity, Global, Task};
 use treeterm_core::connection::ConnectionId;
 use treeterm_core::exec::{
-    CommandOutput, DEFAULT_EXEC_TIMEOUT, ExecApi, ExecError, ExecRequest, ExecTimeout, collect_output,
+    CommandOutput, DEFAULT_EXEC_TIMEOUT, ExecApi, ExecError, ExecRequest, ExecTimeout,
+    collect_output,
 };
 use treeterm_core::system_monitor::{MONITOR_SCRIPT, SystemMetrics, UsageHistory, parse_metrics};
 
@@ -109,9 +110,10 @@ fn outcome(result: Result<CommandOutput, ExecError>) -> Metrics {
         }
         Ok(output) => Metrics::Failed(format!("Command exited with code {}", output.exit_code)),
         // Its own text quotes the whole script.
-        Err(ExecError::NoResult { after, .. }) => {
-            Metrics::Failed(format!("No result from the daemon after {}s", after.as_secs()))
-        }
+        Err(ExecError::NoResult { after, .. }) => Metrics::Failed(format!(
+            "No result from the daemon after {}s",
+            after.as_secs()
+        )),
         Err(error) => Metrics::Failed(error.to_string()),
     }
 }
@@ -119,7 +121,12 @@ fn outcome(result: Result<CommandOutput, ExecError>) -> Metrics {
 impl SystemMonitor {
     /// Starts polling connection `id`, on its daemon of the moment (Main's `getClient`); stops
     /// when dropped.
-    pub fn new(app: Entity<AppStore>, id: ConnectionId, polling: Polling, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        app: Entity<AppStore>,
+        id: ConnectionId,
+        polling: Polling,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let connection = id.clone();
         let exec = move |cx: &App| match app.read(cx).manager().client(&connection) {
             Ok(daemon) => Ok(Arc::new(daemon.exec_client()) as Arc<dyn ExecApi>),
@@ -169,7 +176,10 @@ impl SystemMonitor {
         let executor = cx.background_executor().clone();
         cx.spawn(async move |this, cx| {
             loop {
-                if this.update(cx, |monitor, cx| monitor.start_run(cx)).is_err() {
+                if this
+                    .update(cx, |monitor, cx| monitor.start_run(cx))
+                    .is_err()
+                {
                     return; // the monitor closed
                 }
                 executor.timer(interval).await;
@@ -208,7 +218,11 @@ impl SystemMonitor {
             self.updated_at = Some(SystemTime::now());
             match self.polling {
                 Polling::Graphs => {
-                    let usage = cx.default_global::<Histories>().0.entry(self.connection.clone()).or_default();
+                    let usage = cx
+                        .default_global::<Histories>()
+                        .0
+                        .entry(self.connection.clone())
+                        .or_default();
                     usage.cpu.push(m.cpu.usage_percent);
                     usage.memory.push(m.memory.usage_percent);
                 }
@@ -224,18 +238,23 @@ impl SystemMonitor {
     }
 
     fn usage<'a>(&self, cx: &'a App) -> Option<&'a Usage> {
-        cx.try_global::<Histories>().and_then(|histories| histories.0.get(&self.connection))
+        cx.try_global::<Histories>()
+            .and_then(|histories| histories.0.get(&self.connection))
     }
 
     /// The connection's CPU usage over its last runs, oldest first, also those of earlier
     /// monitors of it.
     pub fn cpu_samples(&self, cx: &App) -> Vec<f64> {
-        self.usage(cx).map(|usage| usage.cpu.samples().collect()).unwrap_or_default()
+        self.usage(cx)
+            .map(|usage| usage.cpu.samples().collect())
+            .unwrap_or_default()
     }
 
     /// The connection's memory usage over its last runs, as [`Self::cpu_samples`].
     pub fn memory_samples(&self, cx: &App) -> Vec<f64> {
-        self.usage(cx).map(|usage| usage.memory.samples().collect()).unwrap_or_default()
+        self.usage(cx)
+            .map(|usage| usage.memory.samples().collect())
+            .unwrap_or_default()
     }
 
     /// `kill -<signal> <pid>` on the daemon's host now; a failure is logged.
@@ -249,7 +268,9 @@ impl SystemMonitor {
             };
             match result {
                 Ok(output) if output.exit_code == 0 => {}
-                Ok(output) => tracing::warn!(pid, stderr = %String::from_utf8_lossy(&output.stderr), "kill failed"),
+                Ok(output) => {
+                    tracing::warn!(pid, stderr = %String::from_utf8_lossy(&output.stderr), "kill failed")
+                }
                 Err(error) => tracing::warn!(pid, %error, "kill failed"),
             }
         }

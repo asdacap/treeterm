@@ -31,11 +31,14 @@ impl UpdateState {
         match self {
             UpdateState::Unknown => "Daemon: not connected".to_owned(),
             UpdateState::Checking => "Daemon: checking...".to_owned(),
-            UpdateState::CheckFailed(error) => format!("Daemon: cannot tell whether it is this app's build: {error}"),
+            UpdateState::CheckFailed(error) => {
+                format!("Daemon: cannot tell whether it is this app's build: {error}")
+            }
             UpdateState::Current => "Daemon: up to date".to_owned(),
             UpdateState::Available => "Daemon: another build than this app's".to_owned(),
             UpdateState::NotInPlace => {
-                "Daemon: too old to be updated in place (updating it once ends its terminals)".to_owned()
+                "Daemon: too old to be updated in place (updating it once ends its terminals)"
+                    .to_owned()
             }
             UpdateState::Updating => "Daemon: updating...".to_owned(),
             UpdateState::UpdateFailed(error) => format!("Daemon: not updated: {error}"),
@@ -64,7 +67,10 @@ pub struct DaemonUpdateModel {
 
 impl Default for DaemonUpdateModel {
     fn default() -> Self {
-        Self { state: UpdateState::Unknown, task: None }
+        Self {
+            state: UpdateState::Unknown,
+            task: None,
+        }
     }
 }
 
@@ -74,7 +80,11 @@ impl DaemonUpdateModel {
     }
 
     /// The daemon is connected, for the first time or again: `check` tells what it is.
-    pub fn connected(&mut self, check: Fut<Result<DaemonUpdate, UpdateError>>, cx: &mut Context<Self>) {
+    pub fn connected(
+        &mut self,
+        check: Fut<Result<DaemonUpdate, UpdateError>>,
+        cx: &mut Context<Self>,
+    ) {
         let updating = self.state == UpdateState::Updating;
         if !updating {
             self.set(UpdateState::Checking, cx);
@@ -86,7 +96,9 @@ impl DaemonUpdateModel {
                 (Ok(DaemonUpdate::Available), false) => UpdateState::Available,
                 (Ok(DaemonUpdate::NotInPlace), false) => UpdateState::NotInPlace,
                 (Ok(DaemonUpdate::Available | DaemonUpdate::NotInPlace), true) => {
-                    UpdateState::UpdateFailed("The daemon was not replaced: its log says why".to_owned())
+                    UpdateState::UpdateFailed(
+                        "The daemon was not replaced: its log says why".to_owned(),
+                    )
                 }
                 (Err(error), _) => UpdateState::CheckFailed(error),
             };
@@ -112,7 +124,9 @@ impl DaemonUpdateModel {
                 }
                 Err(error) => error,
             };
-            match this.update(cx, |model, cx| model.set(UpdateState::UpdateFailed(failed), cx)) {
+            match this.update(cx, |model, cx| {
+                model.set(UpdateState::UpdateFailed(failed), cx)
+            }) {
                 Ok(()) | Err(_) => {} // Err: disconnected
             }
         }));
@@ -159,7 +173,11 @@ mod tests {
         cx.executor().allow_parking();
         let tokio = tokio::runtime::Runtime::new().unwrap();
         let rt = Rt::new(tokio.handle().clone());
-        Harness { _tokio: tokio, rt, model: cx.new(|_| DaemonUpdateModel::default()) }
+        Harness {
+            _tokio: tokio,
+            rt,
+            model: cx.new(|_| DaemonUpdateModel::default()),
+        }
     }
 
     impl Harness {
@@ -181,7 +199,10 @@ mod tests {
                 }
                 std::thread::sleep(Duration::from_millis(5));
             }
-            panic!("{:?}, not {expected:?}", self.model.read_with(cx, |m, _| m.state().clone()));
+            panic!(
+                "{:?}, not {expected:?}",
+                self.model.read_with(cx, |m, _| m.state().clone())
+            );
         }
     }
 
@@ -204,7 +225,11 @@ mod tests {
             assert_eq!(state.can_update(), offered, "{state:?}");
             assert!(state.line().starts_with("Daemon: "));
         }
-        assert!(UpdateState::UpdateFailed("why".into()).line().ends_with("why"));
+        assert!(
+            UpdateState::UpdateFailed("why".into())
+                .line()
+                .ends_with("why")
+        );
     }
 
     #[gpui_kit::test]
@@ -215,10 +240,16 @@ mod tests {
             (Ok(DaemonUpdate::Current), UpdateState::Current),
             (Ok(DaemonUpdate::Available), UpdateState::Available),
             (Ok(DaemonUpdate::NotInPlace), UpdateState::NotInPlace),
-            (Err(unknown_host()), UpdateState::CheckFailed(unknown_host().to_string())),
+            (
+                Err(unknown_host()),
+                UpdateState::CheckFailed(unknown_host().to_string()),
+            ),
         ] {
             h.connected(cx, found);
-            assert_eq!(h.model.read_with(cx, |m, _| m.state().clone()), UpdateState::Checking);
+            assert_eq!(
+                h.model.read_with(cx, |m, _| m.state().clone()),
+                UpdateState::Checking
+            );
             h.becomes(cx, state);
         }
     }
@@ -246,11 +277,16 @@ mod tests {
         h.start(cx, Ok(()));
         h.becomes(cx, UpdateState::Updating);
         h.connected(cx, Ok(DaemonUpdate::Available));
-        h.becomes(cx, UpdateState::UpdateFailed("The daemon was not replaced: its log says why".to_owned()));
+        h.becomes(
+            cx,
+            UpdateState::UpdateFailed("The daemon was not replaced: its log says why".to_owned()),
+        );
         // Not back at all.
         h.start(cx, Ok(()));
         h.becomes(cx, UpdateState::Updating);
-        let late = UpdateState::UpdateFailed("The daemon took the update but did not come back in time".to_owned());
+        let late = UpdateState::UpdateFailed(
+            "The daemon took the update but did not come back in time".to_owned(),
+        );
         for _ in 0..200 {
             cx.run_until_parked();
             cx.executor().advance_clock(RETURN_TIMEOUT);

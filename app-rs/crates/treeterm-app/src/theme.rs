@@ -73,7 +73,8 @@ pub fn install(cx: &mut App) {
         // `.notification-error`: bottom-left, 12px from the edges, at most 480px wide.
         theme.notification.placement = gpui_kit::Anchor::BottomLeft;
         let margins = &mut theme.notification.margins;
-        (margins.top, margins.right, margins.bottom, margins.left) = (px(12.), px(12.), px(12.), px(12.));
+        (margins.top, margins.right, margins.bottom, margins.left) =
+            (px(12.), px(12.), px(12.), px(12.));
         theme.notification.width = px(480.);
     });
     cx.set_global(c);

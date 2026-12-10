@@ -42,18 +42,52 @@ const LANGUAGES: &[(&str, &[&str], &[&str])] = &[
     ("javascript", &["javascript", "js"], &["text/javascript"]),
     ("php", &["php"], &["application/x-php"]),
     ("java", &["java"], &["text/x-java-source", "text/x-java"]),
-    ("kotlin", &["kotlin"], &["text/x-kotlin-source", "text/x-kotlin"]),
+    (
+        "kotlin",
+        &["kotlin"],
+        &["text/x-kotlin-source", "text/x-kotlin"],
+    ),
     ("csharp", &["c#", "csharp"], &["text/x-csharp"]),
-    ("html", &["html", "htm", "xhtml"], &["text/html", "text/x-jshtm", "text/template", "text/ng-template"]),
+    (
+        "html",
+        &["html", "htm", "xhtml"],
+        &[
+            "text/html",
+            "text/x-jshtm",
+            "text/template",
+            "text/ng-template",
+        ],
+    ),
     ("json", &["json"], &["application/json"]),
     ("css", &["css"], &["text/css"]),
     ("scss", &["sass", "scss"], &["text/x-scss", "text/scss"]),
     ("less", &["less"], &["text/x-less", "text/less"]),
-    ("scala", &["scala", "sbt", "dotty"], &["text/x-scala-source", "text/x-scala", "text/x-sbt", "text/x-dotty"]),
+    (
+        "scala",
+        &["scala", "sbt", "dotty"],
+        &[
+            "text/x-scala-source",
+            "text/x-scala",
+            "text/x-sbt",
+            "text/x-dotty",
+        ],
+    ),
     ("apex", &["apex"], &["text/x-apex-source", "text/x-apex"]),
-    ("pascal", &["pascal", "pas"], &["text/x-pascal-source", "text/x-pascal"]),
-    ("powershell", &["powershell", "ps", "ps1"], &["text/x-powershell"]),
-    ("handlebars", &["handlebars", "hbs"], &["text/x-handlebars-template"]),
+    (
+        "pascal",
+        &["pascal", "pas"],
+        &["text/x-pascal-source", "text/x-pascal"],
+    ),
+    (
+        "powershell",
+        &["powershell", "ps", "ps1"],
+        &["text/x-powershell"],
+    ),
+    (
+        "handlebars",
+        &["handlebars", "hbs"],
+        &["text/x-handlebars-template"],
+    ),
     ("liquid", &["liquid"], &["application/liquid"]),
     ("twig", &["twig"], &["text/x-twig"]),
     ("razor", &["razor"], &["text/x-cshtml"]),
@@ -69,7 +103,11 @@ fn language_named(name: &str) -> &'static str {
     LANGUAGES
         .iter()
         .find(|(_, aliases, _)| aliases.contains(&lower.as_str()))
-        .or_else(|| LANGUAGES.iter().find(|(_, _, mime_types)| mime_types.contains(&name)))
+        .or_else(|| {
+            LANGUAGES
+                .iter()
+                .find(|(_, _, mime_types)| mime_types.contains(&name))
+        })
         .map_or("", |(language, _, _)| language)
 }
 
@@ -138,7 +176,11 @@ enum Def {
 }
 
 fn act(next: Next<&'static str>) -> Act<&'static str> {
-    Act { rematch: false, next, embed: Embed::Keep }
+    Act {
+        rematch: false,
+        next,
+        embed: Embed::Keep,
+    }
 }
 
 fn stay() -> Act<&'static str> {
@@ -158,15 +200,24 @@ fn switch(state: &'static str) -> Act<&'static str> {
 }
 
 fn rematch(act: Act<&'static str>) -> Act<&'static str> {
-    Act { rematch: true, ..act }
+    Act {
+        rematch: true,
+        ..act
+    }
 }
 
 fn embed(act: Act<&'static str>, name: &'static str) -> Act<&'static str> {
-    Act { embed: Embed::Enter(name), ..act }
+    Act {
+        embed: Embed::Enter(name),
+        ..act
+    }
 }
 
 fn leave(act: Act<&'static str>) -> Act<&'static str> {
-    Act { embed: Embed::Leave, ..act }
+    Act {
+        embed: Embed::Leave,
+        ..act
+    }
 }
 
 fn rule(source: impl Into<String>, act: Act<&'static str>) -> Def {
@@ -179,7 +230,10 @@ fn include(state: &'static str) -> Def {
 
 /// Whether `template` substitutes a group of the match (`$1`).
 fn uses_groups(template: &str) -> bool {
-    template.split('$').skip(1).any(|after| after.starts_with(|c: char| c.is_ascii_digit()))
+    template
+        .split('$')
+        .skip(1)
+        .any(|after| after.starts_with(|c: char| c.is_ascii_digit()))
 }
 
 /// A rule of a state, compiled.
@@ -213,24 +267,38 @@ impl Rule {
         let (uses_groups, leaving) = match action {
             Action::Act(Act { next, embed, .. }) => {
                 let groups = |template: &&str| uses_groups(template);
-                let next_groups = matches!(next, Next::Push(state) | Next::Switch(state) if groups(&state));
+                let next_groups =
+                    matches!(next, Next::Push(state) | Next::Switch(state) if groups(&state));
                 let embed_groups = matches!(embed, Embed::Enter(name) if groups(&name));
-                let leaving = matches!(embed, Embed::Leave).then(|| compile(&format!("{flags}{body}")));
+                let leaving =
+                    matches!(embed, Embed::Leave).then(|| compile(&format!("{flags}{body}")));
                 (next_groups || embed_groups, leaving)
             }
             Action::MarkdownTagEnd => (false, None),
         };
-        Rule { regex: compile(&format!("{flags}^(?:{body})")), at_line_start, action, uses_groups, leaving }
+        Rule {
+            regex: compile(&format!("{flags}^(?:{body})")),
+            at_line_start,
+            action,
+            uses_groups,
+            leaving,
+        }
     }
 }
 
 /// The rules of `defs`, with those of the states they include in their place.
-fn expand<'d>(by_name: &HashMap<&str, &'d [Def]>, defs: &'d [Def], rules: &mut Vec<(&'d str, Action)>) {
+fn expand<'d>(
+    by_name: &HashMap<&str, &'d [Def]>,
+    defs: &'d [Def],
+    rules: &mut Vec<(&'d str, Action)>,
+) {
     for def in defs {
         match def {
             Def::Rule(source, action) => rules.push((source, *action)),
             Def::Include(state) => {
-                let included = by_name.get(state).unwrap_or_else(|| panic!("no state {state} to include"));
+                let included = by_name
+                    .get(state)
+                    .unwrap_or_else(|| panic!("no state {state} to include"));
                 expand(by_name, included, rules);
             }
         }
@@ -249,15 +317,23 @@ struct StateRules {
 
 impl StateRules {
     fn new(defs: &[(&str, Action)], ignore_case: bool) -> Self {
-        let rules = defs.iter().map(|(source, action)| Rule::new(source, *action, ignore_case)).collect();
+        let rules = defs
+            .iter()
+            .map(|(source, action)| Rule::new(source, *action, ignore_case))
+            .collect();
         let candidates: Vec<String> = defs
             .iter()
             .filter(|(source, _)| !source.starts_with('^'))
-            .map(|(source, _)| format!("(?:{})", source.strip_prefix(r"(?-u:\b)").unwrap_or(source)))
+            .map(|(source, _)| {
+                format!("(?:{})", source.strip_prefix(r"(?-u:\b)").unwrap_or(source))
+            })
             .collect();
-        let next_candidate =
-            (!candidates.is_empty()).then(|| compile(&format!("{}{}", flags(ignore_case), candidates.join("|"))));
-        StateRules { rules, next_candidate }
+        let next_candidate = (!candidates.is_empty())
+            .then(|| compile(&format!("{}{}", flags(ignore_case), candidates.join("|"))));
+        StateRules {
+            rules,
+            next_candidate,
+        }
     }
 }
 
@@ -273,7 +349,10 @@ struct Lexer {
 
 impl Lexer {
     fn new(language: &'static str, ignore_case: bool, defs: Vec<(&'static str, Vec<Def>)>) -> Self {
-        let by_name: HashMap<&str, &[Def]> = defs.iter().map(|(name, defs)| (*name, defs.as_slice())).collect();
+        let by_name: HashMap<&str, &[Def]> = defs
+            .iter()
+            .map(|(name, defs)| (*name, defs.as_slice()))
+            .collect();
         let states = defs
             .iter()
             .map(|(name, defs)| {
@@ -282,7 +361,11 @@ impl Lexer {
                 (*name, StateRules::new(&rules, ignore_case))
             })
             .collect();
-        Lexer { language, ignore_case, states }
+        Lexer {
+            language,
+            ignore_case,
+            states,
+        }
     }
 
     /// The rules of `state`, or of the state it names before its last dot, and so on
@@ -300,7 +383,13 @@ impl Lexer {
     /// `$n` (a group of the match) and `$Sn` (a part of the state's name, `$S0` the whole)
     /// substituted in `template` (`substituteMatches`).
     fn substitute(&self, template: &str, groups: Option<&Captures>, state: &str) -> String {
-        let fix_case = |text: &str| if self.ignore_case { text.to_lowercase() } else { text.to_owned() };
+        let fix_case = |text: &str| {
+            if self.ignore_case {
+                text.to_lowercase()
+            } else {
+                text.to_owned()
+            }
+        };
         let mut result = String::new();
         let mut rest = template;
         while let Some(dollar) = rest.find('$') {
@@ -310,21 +399,30 @@ impl Lexer {
                 Some(after_s) => (true, after_s),
                 None => (false, after),
             };
-            let digits = after_s.bytes().take(2).take_while(u8::is_ascii_digit).count();
+            let digits = after_s
+                .bytes()
+                .take(2)
+                .take_while(u8::is_ascii_digit)
+                .count();
             if digits == 0 {
                 // `$$` is a `$`; a `$` before anything else stays as it is.
                 result.push('$');
                 rest = after.strip_prefix('$').unwrap_or(after);
                 continue;
             }
-            let index = after_s.bytes().take(digits).fold(0, |index, digit| index * 10 + usize::from(digit - b'0'));
+            let index = after_s
+                .bytes()
+                .take(digits)
+                .fold(0, |index, digit| index * 10 + usize::from(digit - b'0'));
             let value = if of_state {
                 match index {
                     0 => Some(state),
                     _ => state.split('.').nth(index - 1),
                 }
             } else {
-                groups.and_then(|groups| groups.get(index)).map(|group| group.as_str())
+                groups
+                    .and_then(|groups| groups.get(index))
+                    .map(|group| group.as_str())
             };
             result.push_str(&value.map(fix_case).unwrap_or_default());
             rest = &after_s[digits..];
@@ -339,19 +437,36 @@ impl Lexer {
             Action::Act(act) => act,
             Action::MarkdownTagEnd => markdown_tag_end(state),
         };
-        let groups = if rule.uses_groups { rule.regex.captures(rest) } else { None };
+        let groups = if rule.uses_groups {
+            rule.regex.captures(rest)
+        } else {
+            None
+        };
         let substitute = |template: &str| self.substitute(template, groups.as_ref(), state);
-        Act { rematch: act.rematch, next: act.next.map(substitute), embed: act.embed.map(substitute) }
+        Act {
+            rematch: act.rematch,
+            next: act.next.map(substitute),
+            embed: act.embed.map(substitute),
+        }
     }
 
     /// The languages of `line` from `state`, which moves on to the next line's
     /// (`tokenizeEncoded`). `delta` is where `line` starts in the whole line, `depth` how deep
     /// this tokenizer is nested.
-    fn tokenize(&self, state: &mut LineState, line: &str, delta: usize, depth: usize, parts: &mut Parts) -> Tokenized {
+    fn tokenize(
+        &self,
+        state: &mut LineState,
+        line: &str,
+        delta: usize,
+        depth: usize,
+        parts: &mut Parts,
+    ) -> Tokenized {
         if depth > MAX_NESTING {
             return Err(Failed);
         }
-        if line.len() >= MAX_TOKENIZATION_LINE_LENGTH && line.encode_utf16().count() >= MAX_TOKENIZATION_LINE_LENGTH {
+        if line.len() >= MAX_TOKENIZATION_LINE_LENGTH
+            && line.encode_utf16().count() >= MAX_TOKENIZATION_LINE_LENGTH
+        {
             parts.push((delta, self.language));
             return Ok(());
         }
@@ -373,7 +488,11 @@ impl Lexer {
     ) -> Tokenized {
         let current = state.stack.last().ok_or(Failed)?;
         let rules = self.rules(current).ok_or(Failed)?;
-        let mut leaving = rules.rules.iter().filter_map(|rule| Some((rule, rule.leaving.as_ref()?))).peekable();
+        let mut leaving = rules
+            .rules
+            .iter()
+            .filter_map(|rule| Some((rule, rule.leaving.as_ref()?)))
+            .peekable();
         if leaving.peek().is_none() {
             return Err(Failed);
         }
@@ -423,7 +542,10 @@ impl Lexer {
                     // No rule matches: the character is skipped, in the state it is in, and so
                     // is each one after it up to where a rule could match.
                     pos += rest.chars().next().map_or(0, char::len_utf8);
-                    let candidate = rules.next_candidate.as_ref().and_then(|candidate| candidate.find(&line[pos..]));
+                    let candidate = rules
+                        .next_candidate
+                        .as_ref()
+                        .and_then(|candidate| candidate.find(&line[pos..]));
                     pos = candidate.map_or(line.len(), |candidate| pos + candidate.start());
                     continue;
                 };
@@ -494,7 +616,9 @@ fn markdown_tag_end(state: &str) -> Act<&'static str> {
     let mut arguments = state.split('.').skip(1);
     match (arguments.next(), arguments.next()) {
         (Some("style"), _) => embed(switch("embeddedStyle"), "text/css"),
-        (Some("script"), Some(type_name)) if !type_name.is_empty() => embed(switch("embeddedScript"), "$S3"),
+        (Some("script"), Some(type_name)) if !type_name.is_empty() => {
+            embed(switch("embeddedScript"), "$S3")
+        }
         (Some("script"), _) => embed(switch("embeddedScript"), "text/javascript"),
         _ => pop(),
     }
@@ -521,7 +645,10 @@ struct LineState {
 
 impl LineState {
     fn new() -> Self {
-        LineState { stack: vec!["root".to_owned()], embedded: None }
+        LineState {
+            stack: vec!["root".to_owned()],
+            embedded: None,
+        }
     }
 }
 
@@ -536,7 +663,10 @@ struct Embedded {
 
 impl Embedded {
     fn new(language: &'static str) -> Self {
-        Embedded { language, tokenizer: lexer(language).map(|lexer| (lexer, Box::new(LineState::new()))) }
+        Embedded {
+            language,
+            tokenizer: lexer(language).map(|lexer| (lexer, Box::new(LineState::new()))),
+        }
     }
 
     /// `line` in this language (`nestedLanguageTokenize`).
@@ -553,7 +683,9 @@ impl Embedded {
 
 impl std::fmt::Debug for Lexer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Lexer").field("language", &self.language).finish_non_exhaustive()
+        f.debug_struct("Lexer")
+            .field("language", &self.language)
+            .finish_non_exhaustive()
     }
 }
 
@@ -578,7 +710,11 @@ pub(super) fn line_parts<'l>(
     language: &'l str,
 ) -> Vec<(Range<usize>, &'l str)> {
     let Some(lexer) = lexer(language) else {
-        return if line.is_empty() { Vec::new() } else { vec![(0..line.len(), language)] };
+        return if line.is_empty() {
+            Vec::new()
+        } else {
+            vec![(0..line.len(), language)]
+        };
     };
     let mut state = LineState::new();
     let mut parts = Parts::new();
@@ -618,7 +754,8 @@ fn tokenize_line(lexer: &'static Lexer, state: &mut LineState, line: &str, parts
 /// The start of PHP's code (`<?php`, `<?=` or `<?`).
 const PHP_OPEN: &str = r"<\?((php)|=)?";
 /// PHP's string escapes (`escapes`).
-const PHP_ESCAPES: &str = r#"\\(?:[abfnrtv\\"']|x[0-9A-Fa-f]{1,4}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})"#;
+const PHP_ESCAPES: &str =
+    r#"\\(?:[abfnrtv\\"']|x[0-9A-Fa-f]{1,4}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})"#;
 /// Markdown's escapes (`escapes`, of a `control` character).
 const MARKDOWN_ESCAPES: &str = r"\\(?:[\\`*_\[\]{}()#+\-\.!])";
 
@@ -635,17 +772,33 @@ static HTML: LazyLock<Lexer> = LazyLock::new(|| {
                 vec![
                     rule(r"<!DOCTYPE", push("doctype")),
                     rule(r"<!--", push("comment")),
-                    rule(r"(<)((?:[0-9A-Za-z_\-]+:)?[0-9A-Za-z_\-]+)(\s*)(\/>)", stay()),
+                    rule(
+                        r"(<)((?:[0-9A-Za-z_\-]+:)?[0-9A-Za-z_\-]+)(\s*)(\/>)",
+                        stay(),
+                    ),
                     rule(r"(<)(script)", push("script")),
                     rule(r"(<)(style)", push("style")),
-                    rule(r"(<)((?:[0-9A-Za-z_\-]+:)?[0-9A-Za-z_\-]+)", push("otherTag")),
-                    rule(r"(<\/)((?:[0-9A-Za-z_\-]+:)?[0-9A-Za-z_\-]+)", push("otherTag")),
+                    rule(
+                        r"(<)((?:[0-9A-Za-z_\-]+:)?[0-9A-Za-z_\-]+)",
+                        push("otherTag"),
+                    ),
+                    rule(
+                        r"(<\/)((?:[0-9A-Za-z_\-]+:)?[0-9A-Za-z_\-]+)",
+                        push("otherTag"),
+                    ),
                     rule(r"<", stay()),
                     rule(r"[^<]+", stay()),
                 ],
             ),
             ("doctype", vec![rule(r"[^>]+", stay()), rule(r">", pop())]),
-            ("comment", vec![rule(r"-->", pop()), rule(r"[^\-]+", stay()), rule(r".", stay())]),
+            (
+                "comment",
+                vec![
+                    rule(r"-->", pop()),
+                    rule(r"[^\-]+", stay()),
+                    rule(r".", stay()),
+                ],
+            ),
             (
                 "otherTag",
                 vec![
@@ -682,7 +835,10 @@ static HTML: LazyLock<Lexer> = LazyLock::new(|| {
             (
                 "scriptAfterTypeEquals",
                 vec![
-                    rule(r#""module""#, switch("scriptWithCustomType.text/javascript")),
+                    rule(
+                        r#""module""#,
+                        switch("scriptWithCustomType.text/javascript"),
+                    ),
                     rule(r"'module'", switch("scriptWithCustomType.text/javascript")),
                     rule(r#""([^"]*)""#, switch("scriptWithCustomType.$1")),
                     rule(r"'([^']*)'", switch("scriptWithCustomType.$1")),
@@ -703,7 +859,13 @@ static HTML: LazyLock<Lexer> = LazyLock::new(|| {
                     rule(r"<\/script\s*>", rematch(pop())),
                 ],
             ),
-            ("scriptEmbedded", vec![rule(r"<\/script", leave(rematch(pop()))), rule(r"[^<]+", stay())]),
+            (
+                "scriptEmbedded",
+                vec![
+                    rule(r"<\/script", leave(rematch(pop()))),
+                    rule(r"[^<]+", stay()),
+                ],
+            ),
             (
                 "style",
                 vec![
@@ -748,7 +910,13 @@ static HTML: LazyLock<Lexer> = LazyLock::new(|| {
                     rule(r"<\/style\s*>", rematch(pop())),
                 ],
             ),
-            ("styleEmbedded", vec![rule(r"<\/style", leave(rematch(pop()))), rule(r"[^<]+", stay())]),
+            (
+                "styleEmbedded",
+                vec![
+                    rule(r"<\/style", leave(rematch(pop()))),
+                    rule(r"[^<]+", stay()),
+                ],
+            ),
         ],
     )
 });
@@ -777,7 +945,14 @@ static PHP: LazyLock<Lexer> = LazyLock::new(|| {
                     rule(r"[^<]+", stay()),
                 ],
             ),
-            ("doctype", vec![php_open("phpInSimpleState.comment"), rule(r"[^>]+", stay()), rule(r">", pop())]),
+            (
+                "doctype",
+                vec![
+                    php_open("phpInSimpleState.comment"),
+                    rule(r"[^>]+", stay()),
+                    rule(r">", pop()),
+                ],
+            ),
             (
                 "comment",
                 vec![
@@ -808,7 +983,10 @@ static PHP: LazyLock<Lexer> = LazyLock::new(|| {
                     rule(r"'([^']*)'", stay()),
                     rule(r"[0-9A-Za-z_\-]+", stay()),
                     rule(r"=", stay()),
-                    rule(r">", embed(push("scriptEmbedded.text/javascript"), "text/javascript")),
+                    rule(
+                        r">",
+                        embed(push("scriptEmbedded.text/javascript"), "text/javascript"),
+                    ),
                     rule(r"[ \t\r\n]+", stay()),
                     rule(r"(<\/)(script\s*)(>)", pop()),
                 ],
@@ -818,7 +996,10 @@ static PHP: LazyLock<Lexer> = LazyLock::new(|| {
                 vec![
                     php_open("phpInSimpleState.scriptAfterType"),
                     rule(r"=", push("scriptAfterTypeEquals")),
-                    rule(r">", embed(push("scriptEmbedded.text/javascript"), "text/javascript")),
+                    rule(
+                        r">",
+                        embed(push("scriptEmbedded.text/javascript"), "text/javascript"),
+                    ),
                     rule(r"[ \t\r\n]+", stay()),
                     rule(r"<\/script\s*>", rematch(pop())),
                 ],
@@ -829,7 +1010,10 @@ static PHP: LazyLock<Lexer> = LazyLock::new(|| {
                     php_open("phpInSimpleState.scriptAfterTypeEquals"),
                     rule(r#""([^"]*)""#, switch("scriptWithCustomType.$1")),
                     rule(r"'([^']*)'", switch("scriptWithCustomType.$1")),
-                    rule(r">", embed(push("scriptEmbedded.text/javascript"), "text/javascript")),
+                    rule(
+                        r">",
+                        embed(push("scriptEmbedded.text/javascript"), "text/javascript"),
+                    ),
                     rule(r"[ \t\r\n]+", stay()),
                     rule(r"<\/script\s*>", rematch(pop())),
                 ],
@@ -850,7 +1034,10 @@ static PHP: LazyLock<Lexer> = LazyLock::new(|| {
             (
                 "scriptEmbedded",
                 vec![
-                    rule(PHP_OPEN, leave(rematch(switch("phpInEmbeddedState.scriptEmbedded.$S2")))),
+                    rule(
+                        PHP_OPEN,
+                        leave(rematch(switch("phpInEmbeddedState.scriptEmbedded.$S2"))),
+                    ),
                     rule(r"<\/script", leave(rematch(pop()))),
                 ],
             ),
@@ -905,14 +1092,28 @@ static PHP: LazyLock<Lexer> = LazyLock::new(|| {
             (
                 "styleEmbedded",
                 vec![
-                    rule(PHP_OPEN, leave(rematch(switch("phpInEmbeddedState.styleEmbedded.$S2")))),
+                    rule(
+                        PHP_OPEN,
+                        leave(rematch(switch("phpInEmbeddedState.styleEmbedded.$S2"))),
+                    ),
                     rule(r"<\/style", leave(rematch(pop()))),
                 ],
             ),
-            ("phpInSimpleState", vec![rule(PHP_OPEN, stay()), rule(r"\?>", switch("$S2.$S3")), include("phpRoot")]),
+            (
+                "phpInSimpleState",
+                vec![
+                    rule(PHP_OPEN, stay()),
+                    rule(r"\?>", switch("$S2.$S3")),
+                    include("phpRoot"),
+                ],
+            ),
             (
                 "phpInEmbeddedState",
-                vec![rule(PHP_OPEN, stay()), rule(r"\?>", embed(switch("$S2.$S3"), "$S3")), include("phpRoot")],
+                vec![
+                    rule(PHP_OPEN, stay()),
+                    rule(r"\?>", embed(switch("$S2.$S3"), "$S3")),
+                    include("phpRoot"),
+                ],
             ),
             (
                 "phpRoot",
@@ -938,7 +1139,14 @@ static PHP: LazyLock<Lexer> = LazyLock::new(|| {
                     rule(r"[0-9]", stay()),
                 ],
             ),
-            ("phpComment", vec![rule(r"\*\/", pop()), rule(r"[^*]+", stay()), rule(r".", stay())]),
+            (
+                "phpComment",
+                vec![
+                    rule(r"\*\/", pop()),
+                    rule(r"[^*]+", stay()),
+                    rule(r".", stay()),
+                ],
+            ),
             (
                 "phpLineComment",
                 vec![
@@ -951,11 +1159,21 @@ static PHP: LazyLock<Lexer> = LazyLock::new(|| {
             ),
             (
                 "phpDoubleQuoteString",
-                vec![rule(r#"[^\\"]+"#, stay()), rule(PHP_ESCAPES, stay()), rule(r"\\.", stay()), rule(r#"""#, pop())],
+                vec![
+                    rule(r#"[^\\"]+"#, stay()),
+                    rule(PHP_ESCAPES, stay()),
+                    rule(r"\\.", stay()),
+                    rule(r#"""#, pop()),
+                ],
             ),
             (
                 "phpSingleQuoteString",
-                vec![rule(r"[^\\']+", stay()), rule(PHP_ESCAPES, stay()), rule(r"\\.", stay()), rule(r"'", pop())],
+                vec![
+                    rule(r"[^\\']+", stay()),
+                    rule(PHP_ESCAPES, stay()),
+                    rule(r"\\.", stay()),
+                    rule(r"'", pop()),
+                ],
             ),
         ],
     )
@@ -974,20 +1192,35 @@ static MARKDOWN: LazyLock<Lexer> = LazyLock::new(|| {
                 "root",
                 vec![
                     rule(r"^\s*\|", rematch(push("table_header"))),
-                    rule(format!(r"^(\s{{0,3}})(#+)((?:[^\\#]|{escapes})+)((?:#+)?)"), stay()),
+                    rule(
+                        format!(r"^(\s{{0,3}})(#+)((?:[^\\#]|{escapes})+)((?:#+)?)"),
+                        stay(),
+                    ),
                     rule(r"^\s*(=+|\-+)\s*$", stay()),
                     rule(r"^\s*((\*[ ]?)+)\s*$", stay()),
                     rule(r"^\s*>+", stay()),
                     rule(r"^\s*([\*\-+:]|[0-9]+\.)\s", stay()),
                     rule(r"^(\t|[ ]{4})[^ ].*$", stay()),
-                    rule(r"^\s*~~~\s*((?:[0-9A-Za-z_]|[\/\-#])+)?\s*$", push("codeblock")),
-                    rule(r"^\s*```\s*((?:[0-9A-Za-z_]|[\/\-#])+).*$", embed(push("codeblockgh"), "$1")),
+                    rule(
+                        r"^\s*~~~\s*((?:[0-9A-Za-z_]|[\/\-#])+)?\s*$",
+                        push("codeblock"),
+                    ),
+                    rule(
+                        r"^\s*```\s*((?:[0-9A-Za-z_]|[\/\-#])+).*$",
+                        embed(push("codeblockgh"), "$1"),
+                    ),
                     rule(r"^\s*```\s*$", push("codeblock")),
                     include("linecontent"),
                 ],
             ),
-            ("table_header", vec![include("table_common"), rule(r"[^\|]+", stay())]),
-            ("table_body", vec![include("table_common"), include("linecontent")]),
+            (
+                "table_header",
+                vec![include("table_common"), rule(r"[^\|]+", stay())],
+            ),
+            (
+                "table_body",
+                vec![include("table_common"), include("linecontent")],
+            ),
             (
                 "table_common",
                 vec![
@@ -998,22 +1231,41 @@ static MARKDOWN: LazyLock<Lexer> = LazyLock::new(|| {
                     rule(r"\|", stay()),
                 ],
             ),
-            ("codeblock", vec![rule(r"^\s*~~~\s*$", pop()), rule(r"^\s*```\s*$", pop()), rule(r".*$", stay())]),
-            ("codeblockgh", vec![rule(r"```\s*$", leave(pop())), rule(r"[^`]+", stay())]),
+            (
+                "codeblock",
+                vec![
+                    rule(r"^\s*~~~\s*$", pop()),
+                    rule(r"^\s*```\s*$", pop()),
+                    rule(r".*$", stay()),
+                ],
+            ),
+            (
+                "codeblockgh",
+                vec![rule(r"```\s*$", leave(pop())), rule(r"[^`]+", stay())],
+            ),
             (
                 "linecontent",
                 vec![
                     rule(r"&[0-9A-Za-z_]+;", stay()),
                     rule(escapes, stay()),
                     // `\b__([^\\_]|@escapes|_(?!_))+__\b`: a lone `_` takes what follows it.
-                    rule(format!(r"(?-u:\b)__(?:[^\\_]|{escapes}|_(?:[^\\_]|{escapes}))+__(?-u:\b)"), stay()),
+                    rule(
+                        format!(r"(?-u:\b)__(?:[^\\_]|{escapes}|_(?:[^\\_]|{escapes}))+__(?-u:\b)"),
+                        stay(),
+                    ),
                     // `\*\*([^\\*]|@escapes|\*(?!\*))+\*\*`, likewise.
-                    rule(format!(r"\*\*(?:[^\\*]|{escapes}|\*(?:[^\\*]|{escapes}))+\*\*"), stay()),
+                    rule(
+                        format!(r"\*\*(?:[^\\*]|{escapes}|\*(?:[^\\*]|{escapes}))+\*\*"),
+                        stay(),
+                    ),
                     rule(r"(?-u:\b)_[^_]+_(?-u:\b)", stay()),
                     rule(format!(r"\*([^\\*]|{escapes})+\*"), stay()),
                     rule(format!(r"`([^\\`]|{escapes})+`"), stay()),
                     rule(r"\{+[^}]+\}+", stay()),
-                    rule(format!(r"(!?\[)((?:[^\]\\]|{escapes})*)(\]\([^\)]+\))"), stay()),
+                    rule(
+                        format!(r"(!?\[)((?:[^\]\\]|{escapes})*)(\]\([^\)]+\))"),
+                        stay(),
+                    ),
                     rule(format!(r"(!?\[)((?:[^\]\\]|{escapes})*)(\])"), stay()),
                     include("html"),
                 ],
@@ -1029,7 +1281,12 @@ static MARKDOWN: LazyLock<Lexer> = LazyLock::new(|| {
             ),
             (
                 "comment",
-                vec![rule(r"[^<\-]+", stay()), rule(r"-->", pop()), rule(r"<!--", stay()), rule(r"[<\-]", stay())],
+                vec![
+                    rule(r"[^<\-]+", stay()),
+                    rule(r"-->", pop()),
+                    rule(r"<!--", stay()),
+                    rule(r"[<\-]", stay()),
+                ],
             ),
             (
                 "tag",
@@ -1045,11 +1302,19 @@ static MARKDOWN: LazyLock<Lexer> = LazyLock::new(|| {
             ),
             (
                 "embeddedStyle",
-                vec![rule(r"[^<]+", stay()), rule(r"<\/style\s*>", leave(rematch(pop()))), rule(r"<", stay())],
+                vec![
+                    rule(r"[^<]+", stay()),
+                    rule(r"<\/style\s*>", leave(rematch(pop()))),
+                    rule(r"<", stay()),
+                ],
             ),
             (
                 "embeddedScript",
-                vec![rule(r"[^<]+", stay()), rule(r"<\/script\s*>", leave(rematch(pop()))), rule(r"<", stay())],
+                vec![
+                    rule(r"[^<]+", stay()),
+                    rule(r"<\/script\s*>", leave(rematch(pop()))),
+                    rule(r"<", stay()),
+                ],
             ),
         ],
     )
@@ -1070,13 +1335,22 @@ mod tests {
     }
 
     fn parts(parts: &[(&str, &str)]) -> Vec<(String, String)> {
-        parts.iter().map(|(text, language)| ((*text).to_owned(), (*language).to_owned())).collect()
+        parts
+            .iter()
+            .map(|(text, language)| ((*text).to_owned(), (*language).to_owned()))
+            .collect()
     }
 
     #[test]
     fn every_rule_compiles() {
         for lexer in [&*HTML, &*PHP, &*MARKDOWN] {
-            assert!(lexer.rules("root").is_some_and(|root| root.next_candidate.is_some()), "{}", lexer.language);
+            assert!(
+                lexer
+                    .rules("root")
+                    .is_some_and(|root| root.next_candidate.is_some()),
+                "{}",
+                lexer.language
+            );
         }
     }
 
@@ -1096,10 +1370,19 @@ mod tests {
     fn substitutions_take_the_match_groups_and_the_state_names_parts() {
         let regex = Regex::new(r#"^(?:"([^"]*)")"#).unwrap();
         let groups = regex.captures(r#""Text/X""#);
-        assert_eq!(MARKDOWN.substitute("a.$1", groups.as_ref(), "s"), "a.Text/X");
+        assert_eq!(
+            MARKDOWN.substitute("a.$1", groups.as_ref(), "s"),
+            "a.Text/X"
+        );
         assert_eq!(HTML.substitute("a.$1", groups.as_ref(), "s"), "a.text/x");
-        assert_eq!(MARKDOWN.substitute("$S2.$S3", None, "tag.script.text/x"), "script.text/x");
-        assert_eq!(MARKDOWN.substitute("$S0|$S4|$$|$x", None, "tag.script"), "tag.script||$|$x");
+        assert_eq!(
+            MARKDOWN.substitute("$S2.$S3", None, "tag.script.text/x"),
+            "script.text/x"
+        );
+        assert_eq!(
+            MARKDOWN.substitute("$S0|$S4|$$|$x", None, "tag.script"),
+            "tag.script||$|$x"
+        );
     }
 
     #[test]
@@ -1115,20 +1398,44 @@ mod tests {
             ])
         );
         // A block goes on over lines, up to its end tag.
-        assert_eq!(last_line("html", "<script>\nlet a;"), parts(&[("let a;", "javascript")]));
-        assert_eq!(last_line("html", "<script>\n</script>"), parts(&[("</script>", "html")]));
-        assert_eq!(last_line("rust", "fn a() {}"), parts(&[("fn a() {}", "rust")]));
+        assert_eq!(
+            last_line("html", "<script>\nlet a;"),
+            parts(&[("let a;", "javascript")])
+        );
+        assert_eq!(
+            last_line("html", "<script>\n</script>"),
+            parts(&[("</script>", "html")])
+        );
+        assert_eq!(
+            last_line("rust", "fn a() {}"),
+            parts(&[("fn a() {}", "rust")])
+        );
         assert_eq!(last_line("html", "a\n"), parts(&[]));
     }
 
     #[test]
     fn markdown_code_fences_and_their_closing_line() {
-        assert_eq!(last_line("markdown", "```ts\nlet $x = 1"), parts(&[("let $x = 1", "typescript")]));
-        assert_eq!(last_line("markdown", "```ts\nend ```"), parts(&[("end ", "typescript"), ("```", "markdown")]));
-        assert_eq!(last_line("markdown", "```ts\n```\n$x"), parts(&[("$x", "markdown")]));
+        assert_eq!(
+            last_line("markdown", "```ts\nlet $x = 1"),
+            parts(&[("let $x = 1", "typescript")])
+        );
+        assert_eq!(
+            last_line("markdown", "```ts\nend ```"),
+            parts(&[("end ", "typescript"), ("```", "markdown")])
+        );
+        assert_eq!(
+            last_line("markdown", "```ts\n```\n$x"),
+            parts(&[("$x", "markdown")])
+        );
         // A fence of an unknown language, or none.
-        assert_eq!(last_line("markdown", "```mermaid\na-b"), parts(&[("a-b", "")]));
-        assert_eq!(last_line("markdown", "```\na-b"), parts(&[("a-b", "markdown")]));
+        assert_eq!(
+            last_line("markdown", "```mermaid\na-b"),
+            parts(&[("a-b", "")])
+        );
+        assert_eq!(
+            last_line("markdown", "```\na-b"),
+            parts(&[("a-b", "markdown")])
+        );
     }
 
     #[test]

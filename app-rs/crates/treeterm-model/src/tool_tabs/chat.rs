@@ -40,7 +40,9 @@ impl EventEmitter<ChatEvent> for ChatModel {}
 enum Stream {
     Idle,
     /// Dropping the task drops the request's stream, which cancels it.
-    Running { _task: Task<()> },
+    Running {
+        _task: Task<()>,
+    },
 }
 
 pub struct ChatModel {
@@ -55,15 +57,29 @@ pub struct ChatModel {
 }
 
 impl ChatModel {
-    pub fn new(llm: Option<LlmService>, state: &Value, workspace: WeakEntity<WorkspaceStore>) -> Self {
+    pub fn new(
+        llm: Option<LlmService>,
+        state: &Value,
+        workspace: WeakEntity<WorkspaceStore>,
+    ) -> Self {
         let (messages, error) = match state.get("messages") {
             None => (Vec::new(), None),
             Some(saved) => match serde_json::from_value::<Vec<ChatEntry>>(saved.clone()) {
                 Ok(messages) => (messages, None),
-                Err(error) => (Vec::new(), Some(format!("The saved conversation could not be read: {error}"))),
+                Err(error) => (
+                    Vec::new(),
+                    Some(format!("The saved conversation could not be read: {error}")),
+                ),
             },
         };
-        Self { llm, workspace, messages, reasoning: ReasoningEffort::Off, stream: Stream::Idle, error }
+        Self {
+            llm,
+            workspace,
+            messages,
+            reasoning: ReasoningEffort::Off,
+            stream: Stream::Idle,
+            error,
+        }
     }
 
     pub fn messages(&self) -> &[ChatEntry] {
@@ -96,7 +112,9 @@ impl ChatModel {
     }
 
     fn persist(&self, cx: &mut Context<Self>) {
-        cx.emit(ChatEvent::StateChanged(json!({ "messages": self.messages })));
+        cx.emit(ChatEvent::StateChanged(
+            json!({ "messages": self.messages }),
+        ));
     }
 
     /// Send `input`; whether it was taken (the input box is cleared then). Nothing happens
@@ -120,8 +138,16 @@ impl ChatModel {
             return false;
         };
         self.error = None;
-        self.messages.push(ChatEntry { id: uuid::Uuid::new_v4().to_string(), role: ChatRole::User, content: text.to_owned() });
-        self.messages.push(ChatEntry { id: uuid::Uuid::new_v4().to_string(), role: ChatRole::Assistant, content: String::new() });
+        self.messages.push(ChatEntry {
+            id: uuid::Uuid::new_v4().to_string(),
+            role: ChatRole::User,
+            content: text.to_owned(),
+        });
+        self.messages.push(ChatEntry {
+            id: uuid::Uuid::new_v4().to_string(),
+            role: ChatRole::Assistant,
+            content: String::new(),
+        });
         // The history so far, without the empty reply being written.
         let history: Vec<LlmMessage> = self
             .messages

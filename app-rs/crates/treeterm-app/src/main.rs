@@ -4,23 +4,19 @@ mod active_processes_view;
 mod app_view;
 mod assets;
 mod auto_open_dialog;
+#[cfg(feature = "automation")]
+mod automation;
 mod avif;
-mod connection_picker;
-mod open_panel;
-mod open_workspace_dialog;
-mod remote_dir_browser;
-mod session_info_view;
+mod browser_view;
 mod child_dialog;
 mod cli;
 mod comment_ui;
-#[cfg(feature = "automation")]
-mod automation;
+mod connection_picker;
 mod crash_view;
-mod browser_view;
-mod webview_native;
 mod daemon_binary;
 mod editor_hooks;
 mod file_browser_view;
+mod host_meters;
 mod json_view;
 mod keybinding_overlay;
 #[cfg(target_os = "macos")]
@@ -28,37 +24,41 @@ mod macos;
 mod menus;
 mod notify;
 mod number_field;
+mod open_panel;
+mod open_workspace_dialog;
+mod remote_dir_browser;
 mod review_view;
 mod search_panel;
+mod session_info_view;
+mod settings_view;
 mod tab_layout_view;
 mod tab_strip;
-mod settings_view;
 mod terminal_element;
-mod text_editor_view;
 mod terminal_view;
-mod host_meters;
+mod text_editor_view;
 mod theme;
 mod tool_views;
 mod traffic_badge;
 mod tree_pane;
 mod ui;
+mod webview_native;
 
 use gpui_kit::{
     App, AppContext as _, Bounds, Entity, TitlebarOptions, WindowBounds, WindowOptions, point, px,
     size,
 };
+use treeterm_core::crash_report::{self, CrashReport};
 use treeterm_core::keybinding::{
     KeyOutcome, KeyPress, KeybindingSettings, KeybindingSettingsError, Modifiers, Os, ParseError,
 };
-use treeterm_model::keybinding_store::KeybindingStore;
-use treeterm_model::settings_store::{SettingsEvent, SettingsStore};
-use treeterm_core::crash_report::{self, CrashReport};
 use treeterm_core::local_daemon::LocalDaemonSpec;
 use treeterm_core::logging::{self, StoredLevel};
 use treeterm_core::paths::{self, process_env};
-use treeterm_core::ui_state;
 use treeterm_core::rt::Rt;
+use treeterm_core::ui_state;
 use treeterm_model::app_store::AppStore;
+use treeterm_model::keybinding_store::KeybindingStore;
+use treeterm_model::settings_store::{SettingsEvent, SettingsStore};
 use treeterm_model::zoom::ZoomStore;
 
 use crate::app_view::AppView;
@@ -80,8 +80,12 @@ fn keybinding_settings(settings: &treeterm_core::settings::Settings) -> Keybindi
     for problem in keys.problems() {
         match problem {
             // An empty prefix key is how Electron's settings turn prefix mode off.
-            KeybindingSettingsError::PrefixKey(ParseError::Empty) => tracing::info!("no prefix key; prefix mode is off"),
-            problem => tracing::error!(%problem, "key binding matches no key press; it does nothing"),
+            KeybindingSettingsError::PrefixKey(ParseError::Empty) => {
+                tracing::info!("no prefix key; prefix mode is off")
+            }
+            problem => {
+                tracing::error!(%problem, "key binding matches no key press; it does nothing")
+            }
         }
     }
     keys
@@ -93,7 +97,13 @@ pub(crate) fn key_press(k: &gpui_kit::Keystroke) -> KeyPress {
     KeyPress::from_gpui(
         &k.key,
         k.key_char.as_deref(),
-        Modifiers { control: m.control, alt: m.alt, shift: m.shift, platform: m.platform, function: m.function },
+        Modifiers {
+            control: m.control,
+            alt: m.alt,
+            shift: m.shift,
+            platform: m.platform,
+            function: m.function,
+        },
     )
 }
 
@@ -128,7 +138,11 @@ fn local_daemon_spec() -> Result<LocalDaemonSpec, paths::PathError> {
 /// (Electron's `hiddenInset`).
 fn window_options(cx: &App) -> WindowOptions {
     WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1200.), px(800.)), cx))),
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1200.), px(800.)),
+            cx,
+        ))),
         window_min_size: Some(size(px(800.), px(600.))),
         // Matches the .desktop file, so Linux launchers show the right icon.
         app_id: Some("treeterm".to_owned()),
@@ -173,7 +187,8 @@ fn start_logging() {
     let stored = paths::user_data_dir()
         .map_err(|error| error.to_string())
         .and_then(|dir| {
-            ui_state::read_log_level(&ui_state::ui_state_path(&dir)).map_err(|error| error.to_string())
+            ui_state::read_log_level(&ui_state::ui_state_path(&dir))
+                .map_err(|error| error.to_string())
         });
     let level = match &stored {
         Ok(name) => StoredLevel::from_stored(name.as_deref()),
@@ -183,7 +198,9 @@ fn start_logging() {
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(level.level().directive()));
     tracing_subscriber::fmt().with_env_filter(filter).init();
     match (stored, level) {
-        (Err(error), _) => tracing::error!(%error, "logLevel not read from UI state; it is ignored"),
+        (Err(error), _) => {
+            tracing::error!(%error, "logLevel not read from UI state; it is ignored")
+        }
         (Ok(_), StoredLevel::Unknown(name)) => tracing::warn!(
             log_level = name,
             "logLevel in ui-state.json is not debug, info, warn, error or silent; it is ignored"
@@ -196,7 +213,10 @@ fn start_logging() {
 fn main() {
     // Review's AVIF decoder (`avif::ARG`): before logging and its panic hook, so a panic there
     // never opens the crash screen, and without the GUI.
-    if std::env::args_os().nth(1).is_some_and(|arg| arg == avif::ARG) {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == avif::ARG)
+    {
         std::process::exit(avif::serve());
     }
     start_logging();
@@ -233,7 +253,10 @@ fn main() {
             return;
         }
         cli::Command::ShutdownDaemon => {
-            let result = tokio.block_on(treeterm_core::daemon::shutdown_daemon(&rt, &spec.socket_path));
+            let result = tokio.block_on(treeterm_core::daemon::shutdown_daemon(
+                &rt,
+                &spec.socket_path,
+            ));
             let error = match result {
                 Ok(Ok(())) => {
                     println!("Daemon shut down");
@@ -253,20 +276,28 @@ fn main() {
                     std::process::exit(1);
                 }
             };
-            gpui_kit::application().with_assets(assets::AppAssets).run(move |cx| {
-                gpui_kit::init(cx);
-                theme::install(cx);
-                ui::bind_keys(cx);
-                let options = window_options(cx);
-                let (window, view) = crash_view::open(report, options, cx);
-                #[cfg(feature = "automation")]
-                if let Ok(path) = std::env::var("TREETERM_AUTOMATION_SOCKET") {
-                    automation::start(path.into(), window, automation::Screen::Crash(view), &rt, cx);
-                }
-                #[cfg(not(feature = "automation"))]
-                drop((window, view, rt));
-                cx.activate(true);
-            });
+            gpui_kit::application()
+                .with_assets(assets::AppAssets)
+                .run(move |cx| {
+                    gpui_kit::init(cx);
+                    theme::install(cx);
+                    ui::bind_keys(cx);
+                    let options = window_options(cx);
+                    let (window, view) = crash_view::open(report, options, cx);
+                    #[cfg(feature = "automation")]
+                    if let Ok(path) = std::env::var("TREETERM_AUTOMATION_SOCKET") {
+                        automation::start(
+                            path.into(),
+                            window,
+                            automation::Screen::Crash(view),
+                            &rt,
+                            cx,
+                        );
+                    }
+                    #[cfg(not(feature = "automation"))]
+                    drop((window, view, rt));
+                    cx.activate(true);
+                });
             return;
         }
         cli::Command::Gui { workspace, ssh } => (workspace, ssh),
@@ -278,74 +309,97 @@ fn main() {
     #[cfg(target_os = "macos")]
     macos::disable_auto_full_screen_item();
     install_crash_hook();
-    gpui_kit::application().with_assets(assets::AppAssets).run(move |cx| {
-        gpui_kit::init(cx);
-        theme::install(cx);
-        ui::bind_keys(cx);
-        terminal_view::bind_keys(cx);
-        text_editor_view::bind_keys(cx);
-        file_browser_view::bind_keys(cx);
-        review_view::bind_keys(cx);
-        let settings = cx.new(|cx| SettingsStore::new(paths::user_data_dir().ok(), cx));
-        let store = cx.new(|cx| AppStore::new(rt, spec, settings.clone(), cx));
-        if let Some(config) = initial_ssh {
-            store.update(cx, |s, cx| s.connect_remote(*config, treeterm_core::connection::OutdatedDaemon::Report, cx));
-        }
-        // View > Zoom's level from the last run.
-        let zoom = match paths::user_data_dir() {
-            Ok(dir) => ZoomStore::load(&dir),
-            Err(error) => {
-                tracing::error!(%error, "the zoom level is not saved");
-                ZoomStore::in_memory()
+    gpui_kit::application()
+        .with_assets(assets::AppAssets)
+        .run(move |cx| {
+            gpui_kit::init(cx);
+            theme::install(cx);
+            ui::bind_keys(cx);
+            terminal_view::bind_keys(cx);
+            text_editor_view::bind_keys(cx);
+            file_browser_view::bind_keys(cx);
+            review_view::bind_keys(cx);
+            let settings = cx.new(|cx| SettingsStore::new(paths::user_data_dir().ok(), cx));
+            let store = cx.new(|cx| AppStore::new(rt, spec, settings.clone(), cx));
+            if let Some(config) = initial_ssh {
+                store.update(cx, |s, cx| {
+                    s.connect_remote(
+                        *config,
+                        treeterm_core::connection::OutdatedDaemon::Report,
+                        cx,
+                    )
+                });
             }
-        };
-        menus::install(zoom, cx);
-        let options = window_options(cx);
-        let initial_keys = keybinding_settings(settings.read(cx).settings());
-        let keybindings = cx.new(|_| KeybindingStore::new(initial_keys));
-        cx.subscribe(&settings, {
-            let keybindings = keybindings.clone();
-            move |settings, event: &SettingsEvent, cx| match event {
-                SettingsEvent::Changed => {
-                    let next = keybinding_settings(settings.read(cx).settings());
-                    keybindings.update(cx, |kb, cx| kb.set_settings(next, cx));
+            // View > Zoom's level from the last run.
+            let zoom = match paths::user_data_dir() {
+                Ok(dir) => ZoomStore::load(&dir),
+                Err(error) => {
+                    tracing::error!(%error, "the zoom level is not saved");
+                    ZoomStore::in_memory()
                 }
+            };
+            menus::install(zoom, cx);
+            let options = window_options(cx);
+            let initial_keys = keybinding_settings(settings.read(cx).settings());
+            let keybindings = cx.new(|_| KeybindingStore::new(initial_keys));
+            cx.subscribe(&settings, {
+                let keybindings = keybindings.clone();
+                move |settings, event: &SettingsEvent, cx| match event {
+                    SettingsEvent::Changed => {
+                        let next = keybinding_settings(settings.read(cx).settings());
+                        keybindings.update(cx, |kb, cx| kb.set_settings(next, cx));
+                    }
+                }
+            })
+            .detach();
+            let names = cx.new(|_| {
+                treeterm_model::session_names::SessionNames::new(paths::user_data_dir().ok())
+            });
+            let (window, view) = gpui_kit::open_window(options, cx, {
+                let (store, keybindings, settings) =
+                    (store.clone(), keybindings.clone(), settings.clone());
+                |window, cx| {
+                    cx.new(|cx| AppView::new(store, keybindings, settings, names, window, cx))
+                }
+            })
+            .expect("open the main window");
+            intercept_shortcuts(keybindings, view.clone(), cx);
+            menus::route_to_window(window, view.downgrade(), store, cx);
+            if let Some(path) = initial_workspace {
+                view.update(cx, |v, cx| {
+                    v.open_on_start(path.to_string_lossy().into_owned(), cx)
+                });
             }
-        })
-        .detach();
-        let names = cx.new(|_| treeterm_model::session_names::SessionNames::new(paths::user_data_dir().ok()));
-        let (window, view) = gpui_kit::open_window(options, cx, {
-            let (store, keybindings, settings) = (store.clone(), keybindings.clone(), settings.clone());
-            |window, cx| cx.new(|cx| AppView::new(store, keybindings, settings, names, window, cx))
-        })
-        .expect("open the main window");
-        intercept_shortcuts(keybindings, view.clone(), cx);
-        menus::route_to_window(window, view.downgrade(), store, cx);
-        if let Some(path) = initial_workspace {
-            view.update(cx, |v, cx| v.open_on_start(path.to_string_lossy().into_owned(), cx));
-        }
-        // Closing the window asks about unmerged workspaces; closing the last one quits, as
-        // Electron's `window-all-closed`.
-        let closing = view.clone();
-        match window.update(cx, |_, window, cx| {
-            window.on_window_should_close(cx, move |window, cx| closing.update(cx, |v, cx| v.request_close(window, cx)));
-        }) {
-            Ok(()) => {}
-            Err(error) => tracing::error!(%error, "could not watch the window closing"),
-        }
-        cx.on_window_closed(|cx, _| {
-            if cx.windows().is_empty() {
-                cx.quit();
+            // Closing the window asks about unmerged workspaces; closing the last one quits, as
+            // Electron's `window-all-closed`.
+            let closing = view.clone();
+            match window.update(cx, |_, window, cx| {
+                window.on_window_should_close(cx, move |window, cx| {
+                    closing.update(cx, |v, cx| v.request_close(window, cx))
+                });
+            }) {
+                Ok(()) => {}
+                Err(error) => tracing::error!(%error, "could not watch the window closing"),
             }
-        })
-        .detach();
-        #[cfg(feature = "automation")]
-        if let Ok(path) = std::env::var("TREETERM_AUTOMATION_SOCKET") {
-            automation::start(path.into(), window, automation::Screen::App(view), &rt_for_automation, cx);
-        }
-        #[cfg(not(feature = "automation"))]
-        drop((window, view));
-        cx.activate(true);
-    });
+            cx.on_window_closed(|cx, _| {
+                if cx.windows().is_empty() {
+                    cx.quit();
+                }
+            })
+            .detach();
+            #[cfg(feature = "automation")]
+            if let Ok(path) = std::env::var("TREETERM_AUTOMATION_SOCKET") {
+                automation::start(
+                    path.into(),
+                    window,
+                    automation::Screen::App(view),
+                    &rt_for_automation,
+                    cx,
+                );
+            }
+            #[cfg(not(feature = "automation"))]
+            drop((window, view));
+            cx.activate(true);
+        });
     drop(tokio);
 }

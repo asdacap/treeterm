@@ -15,13 +15,15 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use gpui_kit::prelude::*;
 use gpui_kit::component::ElementExt as _;
+use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Bounds, Context, DragMoveEvent, EntityId, Hsla, MouseButton, Pixels, Point, SharedString, Window,
-    deferred, div, point, px, relative, size,
+    AnyElement, App, Bounds, Context, DragMoveEvent, EntityId, Hsla, MouseButton, Pixels, Point,
+    SharedString, Window, deferred, div, point, px, relative, size,
 };
-use treeterm_core::layout::{Dock, DropTarget, Edge, LayoutNode, LayoutRow, NodePath, Orientation, SplitDrag, Splitters};
+use treeterm_core::layout::{
+    Dock, DropTarget, Edge, LayoutNode, LayoutRow, NodePath, Orientation, SplitDrag, Splitters,
+};
 
 use crate::tab_strip::{DraggedTab, STRIP_HEIGHT};
 use crate::theme::colors;
@@ -52,7 +54,15 @@ impl TabLayoutState {
     /// the tab is first on each move.
     pub fn docks_at_edge(&self) -> DocksAtEdge {
         let over = self.tab_over.clone();
-        Rc::new(move || matches!(&*over.borrow(), TabOver::Docking { target: DropTarget::LayoutEdge(_), .. }))
+        Rc::new(move || {
+            matches!(
+                &*over.borrow(),
+                TabOver::Docking {
+                    target: DropTarget::LayoutEdge(_),
+                    ..
+                }
+            )
+        })
     }
 }
 
@@ -66,7 +76,10 @@ enum TabOver {
     /// splitter before any dock.
     Undocked,
     /// It would dock at `target`, where `outline` (from the layout's top left) shows.
-    Docking { target: DropTarget, outline: Bounds<Pixels> },
+    Docking {
+        target: DropTarget,
+        outline: Bounds<Pixels>,
+    },
 }
 
 /// What a tab dragged to a point is over.
@@ -110,13 +123,28 @@ fn edge_at(root: Bounds<Pixels>, pointer: Point<Pixels>) -> Option<Edge> {
 
 /// The half of `bounds` on `edge`'s side (`DockLocation.getDockRect`).
 fn half(bounds: Bounds<Pixels>, edge: Edge) -> Bounds<Pixels> {
-    let Bounds { origin, size: whole } = bounds;
+    let Bounds {
+        origin,
+        size: whole,
+    } = bounds;
     let (width, height) = (whole.width / 2., whole.height / 2.);
     match edge {
-        Edge::Top => Bounds { origin, size: size(whole.width, height) },
-        Edge::Bottom => Bounds { origin: point(origin.x, origin.y + height), size: size(whole.width, height) },
-        Edge::Left => Bounds { origin, size: size(width, whole.height) },
-        Edge::Right => Bounds { origin: point(origin.x + width, origin.y), size: size(width, whole.height) },
+        Edge::Top => Bounds {
+            origin,
+            size: size(whole.width, height),
+        },
+        Edge::Bottom => Bounds {
+            origin: point(origin.x, origin.y + height),
+            size: size(whole.width, height),
+        },
+        Edge::Left => Bounds {
+            origin,
+            size: size(width, whole.height),
+        },
+        Edge::Right => Bounds {
+            origin: point(origin.x + width, origin.y),
+            size: size(width, whole.height),
+        },
     }
 }
 
@@ -127,7 +155,12 @@ fn half(bounds: Bounds<Pixels>, edge: Edge) -> Bounds<Pixels> {
 /// tab docks as `Dock::at` finds it (only in its middle while maximized), outlined over the
 /// whole tabset or the half on that side. An edge dock is outlined over the quarter of the
 /// layout on its side.
-fn hover(pointer: Point<Pixels>, root: Bounds<Pixels>, tabsets: &[(NodePath, Bounds<Pixels>)], maximized: bool) -> Hover {
+fn hover(
+    pointer: Point<Pixels>,
+    root: Bounds<Pixels>,
+    tabsets: &[(NodePath, Bounds<Pixels>)],
+    maximized: bool,
+) -> Hover {
     if !root.contains(&pointer) {
         return Hover::Outside;
     }
@@ -137,7 +170,10 @@ fn hover(pointer: Point<Pixels>, root: Bounds<Pixels>, tabsets: &[(NodePath, Bou
     let Some((path, tabset)) = tabsets.iter().find(|(_, tabset)| tabset.contains(&pointer)) else {
         return Hover::Between;
     };
-    let content = Bounds::from_corners(point(tabset.left(), tabset.top() + px(STRIP_HEIGHT)), tabset.bottom_right());
+    let content = Bounds::from_corners(
+        point(tabset.left(), tabset.top() + px(STRIP_HEIGHT)),
+        tabset.bottom_right(),
+    );
     if !content.contains(&pointer) {
         return Hover::Strip;
     }
@@ -154,7 +190,13 @@ fn hover(pointer: Point<Pixels>, root: Bounds<Pixels>, tabsets: &[(NodePath, Bou
         Dock::Center => *tabset,
         Dock::Edge(edge) => half(*tabset, edge),
     };
-    Hover::Dock(DropTarget::TabSet { path: path.clone(), dock }, outline)
+    Hover::Dock(
+        DropTarget::TabSet {
+            path: path.clone(),
+            dock,
+        },
+        outline,
+    )
 }
 
 /// What a tab dropped where the layout takes it (a tabset's content, an edge dock, a
@@ -235,20 +277,37 @@ pub struct TabLayout<'a> {
 
 impl TabLayout<'_> {
     pub fn render(self, state: &TabLayoutState, cx: &App) -> AnyElement {
-        let TabLayout { tree, splitters, mut panes, on_resize, on_dock, id, view } = self;
+        let TabLayout {
+            tree,
+            splitters,
+            mut panes,
+            on_resize,
+            on_dock,
+            id,
+            view,
+        } = self;
         // A tab dropped, or let go of where nothing takes it, is no longer dragged.
         if !cx.has_active_drag() {
             *state.tab_over.borrow_mut() = TabOver::Away;
         }
         let c = colors(cx);
-        let drops = TabDrops { over: state.tab_over.clone(), on_dock, view };
+        let drops = TabDrops {
+            over: state.tab_over.clone(),
+            on_dock,
+            view,
+        };
         let dragging = *state.tab_over.borrow() != TabOver::Away;
         let maximized = tree.maximized().map(|tabset| tabset.path.clone());
         let root = match &maximized {
             // `flexlayout__tabset-maximized`: that tabset alone, filling the layout.
             Some(path) => {
-                let pane = panes.remove(path).unwrap_or_else(|| div().into_any_element());
-                div().size_full().flex().child(tabset_box(pane, dragging, &drops).size_full())
+                let pane = panes
+                    .remove(path)
+                    .unwrap_or_else(|| div().into_any_element());
+                div()
+                    .size_full()
+                    .flex()
+                    .child(tabset_box(pane, dragging, &drops).size_full())
             }
             None => {
                 let rows = Rows {
@@ -265,7 +324,11 @@ impl TabLayout<'_> {
                 with_splitter_drag(root, splitters, state, on_resize, view, c.accent)
             }
         };
-        let tabsets = tree.tabsets().into_iter().map(|tabset| tabset.path.clone()).collect();
+        let tabsets = tree
+            .tabsets()
+            .into_iter()
+            .map(|tabset| tabset.path.clone())
+            .collect();
         with_tab_drag(root, tabsets, maximized, state, &drops, c.accent).into_any_element()
     }
 }
@@ -274,9 +337,22 @@ impl TabLayout<'_> {
 /// layer over its content takes the drop, so that what the content shows does not (as
 /// flex-layout covers the tabs' content while dragging).
 fn tabset_box(pane: AnyElement, dragging: bool, drops: &TabDrops) -> gpui_kit::Div {
-    div().relative().flex().flex_col().child(pane).when(dragging, |d| {
-        d.child(div().absolute().left_0().right_0().bottom_0().top(px(STRIP_HEIGHT)).on_drop(drops.handler()))
-    })
+    div()
+        .relative()
+        .flex()
+        .flex_col()
+        .child(pane)
+        .when(dragging, |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .bottom_0()
+                    .top(px(STRIP_HEIGHT))
+                    .on_drop(drops.handler()),
+            )
+        })
 }
 
 /// While a tab is dragged over the layout, flex-layout's feedback follows the pointer: the
@@ -291,7 +367,10 @@ fn with_tab_drag(
 ) -> gpui_kit::Div {
     let over = state.tab_over.borrow().clone();
     let edges: Vec<AnyElement> = if over != TabOver::Away && maximized.is_none() {
-        [Edge::Top, Edge::Left, Edge::Bottom, Edge::Right].into_iter().map(|edge| edge_dock(edge, drops, accent)).collect()
+        [Edge::Top, Edge::Left, Edge::Bottom, Edge::Right]
+            .into_iter()
+            .map(|edge| edge_dock(edge, drops, accent))
+            .collect()
     } else {
         Vec::new()
     };
@@ -324,11 +403,19 @@ fn with_tab_drag(
                 Some(path) => vec![(path.clone(), event.bounds)],
                 None => {
                     let painted = bounds.borrow();
-                    tabsets.iter().filter_map(|path| Some((path.clone(), *painted.get(path)?))).collect()
+                    tabsets
+                        .iter()
+                        .filter_map(|path| Some((path.clone(), *painted.get(path)?)))
+                        .collect()
                 }
             };
             let mut over = tab_over.borrow_mut();
-            let next = match hover(event.event.position, event.bounds, &placed, maximized.is_some()) {
+            let next = match hover(
+                event.event.position,
+                event.bounds,
+                &placed,
+                maximized.is_some(),
+            ) {
                 Hover::Outside => TabOver::Away,
                 Hover::Strip => TabOver::Undocked,
                 Hover::Between => match &*over {
@@ -337,7 +424,13 @@ fn with_tab_drag(
                 },
                 Hover::Dock(target, outline) => {
                     let origin = outline.origin - event.bounds.origin;
-                    TabOver::Docking { target, outline: Bounds { origin, size: outline.size } }
+                    TabOver::Docking {
+                        target,
+                        outline: Bounds {
+                            origin,
+                            size: outline.size,
+                        },
+                    }
                 }
             };
             if *over != next {
@@ -368,12 +461,50 @@ fn edge_dock(edge: Edge, drops: &TabDrops, accent: Hsla) -> AnyElement {
         .line_height(px(7.))
         .on_drop(drops.handler());
     let (marker, arrow) = match edge {
-        Edge::Top => (marker.top_0().left(relative(0.5)).ml(-length / 2.).w(length).h(width).rounded_b(width), "▲"),
-        Edge::Bottom => (marker.bottom_0().left(relative(0.5)).ml(-length / 2.).w(length).h(width).rounded_t(width), "▼"),
-        Edge::Left => (marker.left_0().top(relative(0.5)).mt(-length / 2.).w(width).h(length).rounded_r(width), "◀"),
-        Edge::Right => (marker.right_0().top(relative(0.5)).mt(-length / 2.).w(width).h(length).rounded_l(width), "▶"),
+        Edge::Top => (
+            marker
+                .top_0()
+                .left(relative(0.5))
+                .ml(-length / 2.)
+                .w(length)
+                .h(width)
+                .rounded_b(width),
+            "▲",
+        ),
+        Edge::Bottom => (
+            marker
+                .bottom_0()
+                .left(relative(0.5))
+                .ml(-length / 2.)
+                .w(length)
+                .h(width)
+                .rounded_t(width),
+            "▼",
+        ),
+        Edge::Left => (
+            marker
+                .left_0()
+                .top(relative(0.5))
+                .mt(-length / 2.)
+                .w(width)
+                .h(length)
+                .rounded_r(width),
+            "◀",
+        ),
+        Edge::Right => (
+            marker
+                .right_0()
+                .top(relative(0.5))
+                .mt(-length / 2.)
+                .w(width)
+                .h(length)
+                .rounded_l(width),
+            "▶",
+        ),
     };
-    deferred(marker.child(arrow)).with_priority(1).into_any_element()
+    deferred(marker.child(arrow))
+        .with_priority(1)
+        .into_any_element()
 }
 
 /// While a splitter is dragged, the outline follows the pointer along its row, and the
@@ -412,7 +543,12 @@ fn with_splitter_drag(
             return;
         };
         cx.notify(view);
-        on_resize(&dragging.row, &dragging.split.weights(dragging.position), window, cx);
+        on_resize(
+            &dragging.row,
+            &dragging.split.weights(dragging.position),
+            window,
+            cx,
+        );
     });
     let finish_out = finish.clone();
     root.relative()
@@ -422,7 +558,9 @@ fn with_splitter_drag(
             let Some(dragging) = drag.as_mut() else {
                 return;
             };
-            let position = dragging.split.bound(along(dragging.orientation, event.event.position) - dragging.grab);
+            let position = dragging
+                .split
+                .bound(along(dragging.orientation, event.event.position) - dragging.grab);
             if position != dragging.position {
                 dragging.position = position;
                 cx.notify(view);
@@ -434,7 +572,9 @@ fn with_splitter_drag(
                 finish(window, cx);
             }
         })
-        .on_mouse_up_out(MouseButton::Left, move |_, window, cx| finish_out(window, cx))
+        .on_mouse_up_out(MouseButton::Left, move |_, window, cx| {
+            finish_out(window, cx)
+        })
 }
 
 /// What drawing the rows needs.
@@ -460,7 +600,11 @@ impl Rows<'_> {
             Orientation::Vertical => div().flex().flex_col(),
         };
         let size = self.splitters.size;
-        let mins: Vec<f64> = row.children.iter().map(|child| child.min_size(row.orientation, size, STRIP_HEIGHT.into())).collect();
+        let mins: Vec<f64> = row
+            .children
+            .iter()
+            .map(|child| child.min_size(row.orientation, size, STRIP_HEIGHT.into()))
+            .collect();
         for (index, child) in row.children.iter().enumerate() {
             if index > 0 {
                 element = element.child(self.splitter(row, index, &mins));
@@ -468,7 +612,9 @@ impl Rows<'_> {
             let node = match child {
                 LayoutNode::Row(child) => self.row(child, panes),
                 LayoutNode::TabSet(tabset) => {
-                    let pane = panes.remove(&tabset.path).unwrap_or_else(|| div().into_any_element());
+                    let pane = panes
+                        .remove(&tabset.path)
+                        .unwrap_or_else(|| div().into_any_element());
                     tabset_box(pane, self.dragging, self.drops)
                 }
             };
@@ -476,7 +622,11 @@ impl Rows<'_> {
                 child.min_size(Orientation::Horizontal, size, STRIP_HEIGHT.into()),
                 child.min_size(Orientation::Vertical, size, STRIP_HEIGHT.into()),
             );
-            let mut node = node.flex_basis(px(0.)).min_w(px(min_width as f32)).min_h(px(min_height as f32)).overflow_hidden();
+            let mut node = node
+                .flex_basis(px(0.))
+                .min_w(px(min_width as f32))
+                .min_h(px(min_height as f32))
+                .overflow_hidden();
             node.style().flex_grow = Some((child.weight() * 1000.).max(1.) as f32);
             element = element.child(self.measured(node, child.path().to_vec()));
         }
@@ -502,30 +652,71 @@ impl Rows<'_> {
         let name = format!("splitter-{}-{:?}-{index}", self.id, row.path);
         let group = SharedString::from(name.clone());
         let accent = self.accent;
-        let bar = div().absolute().group_hover(group.clone(), move |s| s.bg(accent));
-        let band = div().id(SharedString::from(name)).group(group).absolute().occlude();
+        let bar = div()
+            .absolute()
+            .group_hover(group.clone(), move |s| s.bg(accent));
+        let band = div()
+            .id(SharedString::from(name))
+            .group(group)
+            .absolute()
+            .occlude();
         let (band, bar) = match orientation {
             Orientation::Horizontal => (
-                band.top_0().bottom_0().left(px((-extra / 2.) as f32)).w(px((size + extra) as f32)).cursor_col_resize(),
-                bar.top_0().bottom_0().left(px((extra / 2.) as f32)).w(px(size as f32)),
+                band.top_0()
+                    .bottom_0()
+                    .left(px((-extra / 2.) as f32))
+                    .w(px((size + extra) as f32))
+                    .cursor_col_resize(),
+                bar.top_0()
+                    .bottom_0()
+                    .left(px((extra / 2.) as f32))
+                    .w(px(size as f32)),
             ),
             Orientation::Vertical => (
-                band.left_0().right_0().top(px((-extra / 2.) as f32)).h(px((size + extra) as f32)).cursor_row_resize(),
-                bar.left_0().right_0().top(px((extra / 2.) as f32)).h(px(size as f32)),
+                band.left_0()
+                    .right_0()
+                    .top(px((-extra / 2.) as f32))
+                    .h(px((size + extra) as f32))
+                    .cursor_row_resize(),
+                bar.left_0()
+                    .right_0()
+                    .top(px((extra / 2.) as f32))
+                    .h(px(size as f32)),
             ),
         };
         let press = {
-            let (bounds, drag, view) = (self.state.bounds.clone(), self.state.drag.clone(), self.view);
+            let (bounds, drag, view) = (
+                self.state.bounds.clone(),
+                self.state.drag.clone(),
+                self.view,
+            );
             let row_path = row.path.clone();
-            let children: Vec<NodePath> = row.children.iter().map(|child| child.path().to_vec()).collect();
+            let children: Vec<NodePath> = row
+                .children
+                .iter()
+                .map(|child| child.path().to_vec())
+                .collect();
             let mins = mins.to_vec();
             move |event: &gpui_kit::MouseDownEvent, _: &mut Window, cx: &mut App| {
                 let painted = bounds.borrow();
-                let Some(sized) = children.iter().map(|path| painted.get(path).copied()).collect::<Option<Vec<_>>>() else {
+                let Some(sized) = children
+                    .iter()
+                    .map(|path| painted.get(path).copied())
+                    .collect::<Option<Vec<_>>>()
+                else {
                     return;
                 };
-                let sizes = sized.iter().map(|child| extent(orientation, *child)).collect();
-                let Some(split) = SplitDrag::new(sizes, mins.clone(), index, size, along(orientation, sized[0].origin)) else {
+                let sizes = sized
+                    .iter()
+                    .map(|child| extent(orientation, *child))
+                    .collect();
+                let Some(split) = SplitDrag::new(
+                    sizes,
+                    mins.clone(),
+                    index,
+                    size,
+                    along(orientation, sized[0].origin),
+                ) else {
                     return;
                 };
                 // Between the children it separates, across the whole row.
@@ -621,20 +812,42 @@ mod tests {
                         .mt(px(10.))
                         .w(px(40.))
                         .h(px(20.))
-                        .on_drag(DraggedTab::new("dragged", ">_", "Terminal"), |dragged, _, _, cx| cx.new(|_| dragged.clone()));
-                    let pane = div().size_full().child(tab).on_prepaint(move |bounds, _, _| {
-                        drawn.borrow_mut().insert(path, bounds);
-                    });
+                        .on_drag(
+                            DraggedTab::new("dragged", ">_", "Terminal"),
+                            |dragged, _, _, cx| cx.new(|_| dragged.clone()),
+                        );
+                    let pane = div()
+                        .size_full()
+                        .child(tab)
+                        .on_prepaint(move |bounds, _, _| {
+                            drawn.borrow_mut().insert(path, bounds);
+                        });
                     (tabset.path.clone(), pane.into_any_element())
                 })
                 .collect();
             let resizes = self.resizes.clone();
-            let on_resize: OnResize = Rc::new(move |row, weights, _, _| resizes.borrow_mut().push((row.to_vec(), weights.to_vec())));
+            let on_resize: OnResize = Rc::new(move |row, weights, _, _| {
+                resizes.borrow_mut().push((row.to_vec(), weights.to_vec()))
+            });
             let docks = self.docks.clone();
-            let on_dock: OnDock = Rc::new(move |tab, target, _, _| docks.borrow_mut().push((tab.to_owned(), target.clone())));
+            let on_dock: OnDock = Rc::new(move |tab, target, _, _| {
+                docks.borrow_mut().push((tab.to_owned(), target.clone()))
+            });
             let splitters = self.layout.splitters();
-            let layout = TabLayout { tree: &tree, splitters, panes, on_resize, on_dock, id: "test", view: cx.entity_id() };
-            div().w(px(1004.)).h(px(600.)).flex().child(layout.render(&self.state, cx))
+            let layout = TabLayout {
+                tree: &tree,
+                splitters,
+                panes,
+                on_resize,
+                on_dock,
+                id: "test",
+                view: cx.entity_id(),
+            };
+            div()
+                .w(px(1004.))
+                .h(px(600.))
+                .flex()
+                .child(layout.render(&self.state, cx))
         }
     }
 
@@ -648,7 +861,10 @@ mod tests {
         }
     }
 
-    fn host(layout: Layout, cx: &mut TestAppContext) -> (gpui_kit::Entity<Host>, &mut VisualTestContext) {
+    fn host(
+        layout: Layout,
+        cx: &mut TestAppContext,
+    ) -> (gpui_kit::Entity<Host>, &mut VisualTestContext) {
         cx.update(gpui_kit::init);
         cx.update(crate::theme::install);
         let (host, cx) = cx.add_window_view(move |_, _| Host {
@@ -662,16 +878,30 @@ mod tests {
         (host, cx)
     }
 
-    fn pane(host: &gpui_kit::Entity<Host>, path: &[usize], cx: &mut VisualTestContext) -> Option<Bounds<Pixels>> {
+    fn pane(
+        host: &gpui_kit::Entity<Host>,
+        path: &[usize],
+        cx: &mut VisualTestContext,
+    ) -> Option<Bounds<Pixels>> {
         cx.update(|_, cx| host.read(cx).panes.borrow().get(path).copied())
     }
 
-    fn resizes(host: &gpui_kit::Entity<Host>, cx: &mut VisualTestContext) -> Vec<(NodePath, Vec<f64>)> {
+    fn resizes(
+        host: &gpui_kit::Entity<Host>,
+        cx: &mut VisualTestContext,
+    ) -> Vec<(NodePath, Vec<f64>)> {
         cx.update(|_, cx| host.read(cx).resizes.borrow().clone())
     }
 
     fn dragging(host: &gpui_kit::Entity<Host>, cx: &mut VisualTestContext) -> Option<f64> {
-        cx.update(|_, cx| host.read(cx).state.drag.borrow().as_ref().map(|dragging| dragging.position))
+        cx.update(|_, cx| {
+            host.read(cx)
+                .state
+                .drag
+                .borrow()
+                .as_ref()
+                .map(|dragging| dragging.position)
+        })
     }
 
     /// Press at `from`, drag to `to` (past the first move the drag is GPUI's), release there.
@@ -696,24 +926,46 @@ mod tests {
     fn the_tabsets_share_their_rows_by_weight_around_the_splitters(cx: &mut TestAppContext) {
         let (host, cx) = host(split(None), cx);
         // 1000px across for 30 and 70 after the 4px splitter; 596px down for 40 and 60.
-        let (left, top, bottom) =
-            (pane(&host, &[0], cx).unwrap(), pane(&host, &[1, 0], cx).unwrap(), pane(&host, &[1, 1], cx).unwrap());
-        assert_eq!((left.origin.x, left.size.width, left.size.height), (px(0.), px(300.), px(600.)));
+        let (left, top, bottom) = (
+            pane(&host, &[0], cx).unwrap(),
+            pane(&host, &[1, 0], cx).unwrap(),
+            pane(&host, &[1, 1], cx).unwrap(),
+        );
+        assert_eq!(
+            (left.origin.x, left.size.width, left.size.height),
+            (px(0.), px(300.), px(600.))
+        );
         assert_eq!((top.origin.x, top.size.width), (px(304.), px(700.)));
         // Laid out to the half pixel.
         assert!((f32::from(top.size.height) - 238.4).abs() <= 0.5, "{top:?}");
-        assert!((f32::from(bottom.origin.y) - 242.4).abs() <= 0.5, "{bottom:?}");
-        assert!((f32::from(bottom.size.height) - 357.6).abs() <= 0.5, "{bottom:?}");
+        assert!(
+            (f32::from(bottom.origin.y) - 242.4).abs() <= 0.5,
+            "{bottom:?}"
+        );
+        assert!(
+            (f32::from(bottom.size.height) - 357.6).abs() <= 0.5,
+            "{bottom:?}"
+        );
     }
 
     #[gpui_kit::test]
-    fn a_dragged_splitter_shows_where_it_goes_and_saves_the_weights_where_dropped(cx: &mut TestAppContext) {
+    fn a_dragged_splitter_shows_where_it_goes_and_saves_the_weights_where_dropped(
+        cx: &mut TestAppContext,
+    ) {
         let (host, cx) = host(split(None), cx);
         // Pressed 2px into the splitter (300–304px), dragged 100px right.
         drag(point(px(302.), px(300.)), point(px(402.), px(300.)), cx);
-        assert_eq!(dragging(&host, cx), Some(400.), "the outline's leading edge");
+        assert_eq!(
+            dragging(&host, cx),
+            Some(400.),
+            "the outline's leading edge"
+        );
         assert_eq!(resizes(&host, cx), Vec::new(), "not before the release");
-        assert_eq!(pane(&host, &[0], cx).unwrap().size.width, px(300.), "the panes keep their size meanwhile");
+        assert_eq!(
+            pane(&host, &[0], cx).unwrap().size.width,
+            px(300.),
+            "the panes keep their size meanwhile"
+        );
         release(point(px(402.), px(300.)), cx);
         let saved = resizes(&host, cx);
         assert_eq!(saved.len(), 1);
@@ -729,7 +981,10 @@ mod tests {
         drag(point(px(305.), px(300.)), point(px(205.), px(300.)), cx);
         release(point(px(205.), px(300.)), cx);
         let saved = resizes(&host, cx);
-        assert!(saved.len() == 1 && close(&saved[0].1, &[20., 80.]), "{saved:?}");
+        assert!(
+            saved.len() == 1 && close(&saved[0].1, &[20., 80.]),
+            "{saved:?}"
+        );
 
         // 3px into it, past the extra: the pane's, not the splitter's.
         drag(point(px(307.), px(300.)), point(px(207.), px(300.)), cx);
@@ -747,7 +1002,10 @@ mod tests {
         release(point(px(700.), px(5.)), cx);
         let saved = resizes(&host, cx);
         assert_eq!(saved[0].0, vec![1]);
-        assert!(close(&saved[0].1, &[34. * 100. / 596., 562. * 100. / 596.]), "{saved:?}");
+        assert!(
+            close(&saved[0].1, &[34. * 100. / 596., 562. * 100. / 596.]),
+            "{saved:?}"
+        );
     }
 
     #[gpui_kit::test]
@@ -758,15 +1016,24 @@ mod tests {
         assert_eq!(dragging(&host, cx), Some(1000.));
         release(point(px(1200.), px(300.)), cx);
         let saved = resizes(&host, cx);
-        assert!(saved.len() == 1 && close(&saved[0].1, &[100., 0.01]), "{saved:?}");
+        assert!(
+            saved.len() == 1 && close(&saved[0].1, &[100., 0.01]),
+            "{saved:?}"
+        );
     }
 
     #[gpui_kit::test]
     fn a_maximized_tabset_fills_the_layout_alone(cx: &mut TestAppContext) {
         let (host, cx) = host(split(Some("bottom")), cx);
         let bottom = pane(&host, &[1, 1], cx).unwrap();
-        assert_eq!((bottom.origin, bottom.size.width, bottom.size.height), (point(px(0.), px(0.)), px(1004.), px(600.)));
-        assert_eq!((pane(&host, &[0], cx), pane(&host, &[1, 0], cx)), (None, None));
+        assert_eq!(
+            (bottom.origin, bottom.size.width, bottom.size.height),
+            (point(px(0.), px(0.)), px(1004.), px(600.))
+        );
+        assert_eq!(
+            (pane(&host, &[0], cx), pane(&host, &[1, 0], cx)),
+            (None, None)
+        );
         // No splitter to drag.
         drag(point(px(302.), px(300.)), point(px(402.), px(300.)), cx);
         release(point(px(402.), px(300.)), cx);
@@ -777,16 +1044,28 @@ mod tests {
         cx.update(|_, cx| host.read(cx).state.tab_over.borrow().clone())
     }
 
-    fn docks(host: &gpui_kit::Entity<Host>, cx: &mut VisualTestContext) -> Vec<(String, DropTarget)> {
+    fn docks(
+        host: &gpui_kit::Entity<Host>,
+        cx: &mut VisualTestContext,
+    ) -> Vec<(String, DropTarget)> {
         cx.update(|_, cx| host.read(cx).docks.borrow().clone())
     }
 
     /// Where the tab dragged over the layout would dock, and its outline rounded to the pixel.
-    fn docking(host: &gpui_kit::Entity<Host>, cx: &mut VisualTestContext) -> Option<(DropTarget, [f32; 4])> {
+    fn docking(
+        host: &gpui_kit::Entity<Host>,
+        cx: &mut VisualTestContext,
+    ) -> Option<(DropTarget, [f32; 4])> {
         match over(host, cx) {
             TabOver::Docking { target, outline } => {
                 let round = |at: Pixels| f32::from(at).round();
-                let rect = [outline.left(), outline.top(), outline.size.width, outline.size.height].map(round);
+                let rect = [
+                    outline.left(),
+                    outline.top(),
+                    outline.size.width,
+                    outline.size.height,
+                ]
+                .map(round);
                 Some((target, rect))
             }
             TabOver::Away | TabOver::Undocked => None,
@@ -804,54 +1083,94 @@ mod tests {
     }
 
     fn into(path: &[usize], dock: Dock) -> DropTarget {
-        DropTarget::TabSet { path: path.to_vec(), dock }
+        DropTarget::TabSet {
+            path: path.to_vec(),
+            dock,
+        }
     }
 
     #[gpui_kit::test]
-    fn a_tab_over_a_tabsets_content_is_outlined_where_it_docks_and_docks_there(cx: &mut TestAppContext) {
+    fn a_tab_over_a_tabsets_content_is_outlined_where_it_docks_and_docks_there(
+        cx: &mut TestAppContext,
+    ) {
         let (host, cx) = host(split(None), cx);
         // The top right pane (304–1004px across, 0–238.5px down) has its content from 34px down:
         // near its right edge, the right half of the pane.
         drag_tab(point(px(950.), px(130.)), cx);
-        assert_eq!(docking(&host, cx), Some((into(&[1, 0], Dock::Edge(Edge::Right)), [654., 0., 350., 239.])));
+        assert_eq!(
+            docking(&host, cx),
+            Some((
+                into(&[1, 0], Dock::Edge(Edge::Right)),
+                [654., 0., 350., 239.]
+            ))
+        );
         // In its middle, all of it.
         move_to(point(px(654.), px(136.)), cx);
-        assert_eq!(docking(&host, cx), Some((into(&[1, 0], Dock::Center), [304., 0., 700., 239.])));
+        assert_eq!(
+            docking(&host, cx),
+            Some((into(&[1, 0], Dock::Center), [304., 0., 700., 239.]))
+        );
         // Near the bottom of the left pane's content, the bottom half of the left pane.
         move_to(point(px(150.), px(590.)), cx);
-        assert_eq!(docking(&host, cx), Some((into(&[0], Dock::Edge(Edge::Bottom)), [0., 300., 300., 300.])));
+        assert_eq!(
+            docking(&host, cx),
+            Some((into(&[0], Dock::Edge(Edge::Bottom)), [0., 300., 300., 300.]))
+        );
         assert_eq!(docks(&host, cx), Vec::new(), "not before the release");
 
         move_to(point(px(950.), px(130.)), cx);
         release(point(px(950.), px(130.)), cx);
-        assert_eq!(docks(&host, cx), [("dragged".to_owned(), into(&[1, 0], Dock::Edge(Edge::Right)))]);
+        assert_eq!(
+            docks(&host, cx),
+            [("dragged".to_owned(), into(&[1, 0], Dock::Edge(Edge::Right)))]
+        );
         assert_eq!(over(&host, cx), TabOver::Away);
     }
 
     #[gpui_kit::test]
-    fn a_tab_on_an_edge_dock_is_outlined_over_that_quarter_of_the_layout_and_docks_along_it(cx: &mut TestAppContext) {
+    fn a_tab_on_an_edge_dock_is_outlined_over_that_quarter_of_the_layout_and_docks_along_it(
+        cx: &mut TestAppContext,
+    ) {
         let (host, cx) = host(split(None), cx);
         let at_edge = cx.update(|_, cx| host.read(cx).state.docks_at_edge());
         let edge = DropTarget::LayoutEdge;
         // The left dock: 10px in, along the middle 100px (250–350px down) of the edge.
         drag_tab(point(px(3.), px(300.)), cx);
-        assert_eq!(docking(&host, cx), Some((edge(Edge::Left), [0., 0., 251., 600.])));
+        assert_eq!(
+            docking(&host, cx),
+            Some((edge(Edge::Left), [0., 0., 251., 600.]))
+        );
         assert!(at_edge());
         // Just above it, the left pane's own left side.
         move_to(point(px(3.), px(245.)), cx);
-        assert_eq!(docking(&host, cx), Some((into(&[0], Dock::Edge(Edge::Left)), [0., 0., 150., 600.])));
+        assert_eq!(
+            docking(&host, cx),
+            Some((into(&[0], Dock::Edge(Edge::Left)), [0., 0., 150., 600.]))
+        );
         assert!(!at_edge());
         // The top one lies over the strips.
         move_to(point(px(502.), px(4.)), cx);
-        assert_eq!(docking(&host, cx), Some((edge(Edge::Top), [0., 0., 1004., 150.])));
+        assert_eq!(
+            docking(&host, cx),
+            Some((edge(Edge::Top), [0., 0., 1004., 150.]))
+        );
         assert!(at_edge());
         move_to(point(px(1001.), px(300.)), cx);
-        assert_eq!(docking(&host, cx), Some((edge(Edge::Right), [753., 0., 251., 600.])));
+        assert_eq!(
+            docking(&host, cx),
+            Some((edge(Edge::Right), [753., 0., 251., 600.]))
+        );
 
         move_to(point(px(502.), px(597.)), cx);
-        assert_eq!(docking(&host, cx), Some((edge(Edge::Bottom), [0., 450., 1004., 150.])));
+        assert_eq!(
+            docking(&host, cx),
+            Some((edge(Edge::Bottom), [0., 450., 1004., 150.]))
+        );
         release(point(px(502.), px(597.)), cx);
-        assert_eq!(docks(&host, cx), [("dragged".to_owned(), edge(Edge::Bottom))]);
+        assert_eq!(
+            docks(&host, cx),
+            [("dragged".to_owned(), edge(Edge::Bottom))]
+        );
         assert!(!at_edge());
     }
 
@@ -866,7 +1185,10 @@ mod tests {
 
         // Over a pane, then out of the layout.
         drag_tab(point(px(150.), px(300.)), cx);
-        assert_eq!(docking(&host, cx).map(|(target, _)| target), Some(into(&[0], Dock::Center)));
+        assert_eq!(
+            docking(&host, cx).map(|(target, _)| target),
+            Some(into(&[0], Dock::Center))
+        );
         move_to(point(px(1100.), px(300.)), cx);
         assert_eq!(over(&host, cx), TabOver::Away);
         release(point(px(1100.), px(300.)), cx);
@@ -886,7 +1208,10 @@ mod tests {
         move_to(point(px(302.), px(300.)), cx);
         assert_eq!(docking(&host, cx), right);
         release(point(px(302.), px(300.)), cx);
-        assert_eq!(docks(&host, cx), [("dragged".to_owned(), into(&[0], Dock::Edge(Edge::Right)))]);
+        assert_eq!(
+            docks(&host, cx),
+            [("dragged".to_owned(), into(&[0], Dock::Edge(Edge::Right)))]
+        );
         assert_eq!(resizes(&host, cx), Vec::new(), "a tab is no splitter drag");
     }
 
@@ -895,16 +1220,28 @@ mod tests {
         let (host, cx) = host(split(Some("bottom")), cx);
         // Where the left edge dock and the content's left side would be: all of the tabset.
         drag_tab(point(px(3.), px(300.)), cx);
-        assert_eq!(docking(&host, cx), Some((into(&[1, 1], Dock::Center), [0., 0., 1004., 600.])));
+        assert_eq!(
+            docking(&host, cx),
+            Some((into(&[1, 1], Dock::Center), [0., 0., 1004., 600.]))
+        );
         move_to(point(px(990.), px(590.)), cx);
-        assert_eq!(docking(&host, cx), Some((into(&[1, 1], Dock::Center), [0., 0., 1004., 600.])));
+        assert_eq!(
+            docking(&host, cx),
+            Some((into(&[1, 1], Dock::Center), [0., 0., 1004., 600.]))
+        );
         release(point(px(990.), px(590.)), cx);
-        assert_eq!(docks(&host, cx), [("dragged".to_owned(), into(&[1, 1], Dock::Center))]);
+        assert_eq!(
+            docks(&host, cx),
+            [("dragged".to_owned(), into(&[1, 1], Dock::Center))]
+        );
     }
 
     #[test]
     fn an_edge_dock_takes_10px_along_the_middle_100px_of_its_edge() {
-        let root = Bounds { origin: point(px(100.), px(50.)), size: size(px(400.), px(300.)) };
+        let root = Bounds {
+            origin: point(px(100.), px(50.)),
+            size: size(px(400.), px(300.)),
+        };
         let at = |x: f32, y: f32| edge_at(root, point(px(x), px(y)));
         // Middles: 300px across, 200px down.
         assert_eq!(at(109.9, 200.), Some(Edge::Left));

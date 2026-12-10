@@ -7,8 +7,8 @@ use std::time::Duration;
 use futures::StreamExt as _;
 use gpui_kit::{App, Context, Entity, Subscription, Task, WeakEntity};
 use treeterm_core::connection::{
-    ConnectPhase, ConnectionId, ConnectionTarget, LogEvent, OutputKind, Persistence, PortForwardConfig,
-    PortForwardId, PortForwardInfo,
+    ConnectPhase, ConnectionId, ConnectionTarget, LogEvent, OutputKind, Persistence,
+    PortForwardConfig, PortForwardId, PortForwardInfo,
 };
 use treeterm_core::settings::PortForwardSpec;
 
@@ -54,10 +54,22 @@ impl ForwardFieldError {
 
 /// The dialog's fields as a forward, checked in Electron's order. Ports read like
 /// `parseInt`: leading digits, the rest ignored.
-pub fn parse_forward_fields(local: &str, host: &str, remote: &str) -> Result<PortForwardSpec, ForwardFieldError> {
+pub fn parse_forward_fields(
+    local: &str,
+    host: &str,
+    remote: &str,
+) -> Result<PortForwardSpec, ForwardFieldError> {
     let port = |text: &str| -> Option<u16> {
-        let digits: String = text.trim().chars().take_while(char::is_ascii_digit).collect();
-        digits.parse::<u32>().ok().filter(|p| (1..=65535).contains(p)).and_then(|p| u16::try_from(p).ok())
+        let digits: String = text
+            .trim()
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
+        digits
+            .parse::<u32>()
+            .ok()
+            .filter(|p| (1..=65535).contains(p))
+            .and_then(|p| u16::try_from(p).ok())
     };
     let local_port = port(local).ok_or(ForwardFieldError::LocalPort)?;
     let host = host.trim();
@@ -65,15 +77,26 @@ pub fn parse_forward_fields(local: &str, host: &str, remote: &str) -> Result<Por
         return Err(ForwardFieldError::RemoteHost);
     }
     let remote_port = port(remote).ok_or(ForwardFieldError::RemotePort)?;
-    Ok(PortForwardSpec { local_port, remote_host: host.to_owned(), remote_port, extra: Default::default() })
+    Ok(PortForwardSpec {
+        local_port,
+        remote_host: host.to_owned(),
+        remote_port,
+        extra: Default::default(),
+    })
 }
 
 /// A connection as Electron's `ConnectionInfo` (`Connection.toInfo`), keys in its order.
-pub fn connection_json(id: &ConnectionId, target: &ConnectionTarget, state: &ConnState) -> serde_json::Value {
+pub fn connection_json(
+    id: &ConnectionId,
+    target: &ConnectionTarget,
+    state: &ConnState,
+) -> serde_json::Value {
     let id = id.to_string();
     let target = match target {
         ConnectionTarget::Local => serde_json::json!({ "type": "local" }),
-        ConnectionTarget::Remote(config) => serde_json::json!({ "type": "remote", "config": &**config }),
+        ConnectionTarget::Remote(config) => {
+            serde_json::json!({ "type": "remote", "config": &**config })
+        }
     };
     match state {
         ConnState::Connecting(phase) => {
@@ -84,12 +107,21 @@ pub fn connection_json(id: &ConnectionId, target: &ConnectionTarget, state: &Con
             };
             serde_json::json!({ "id": id, "target": target, "status": "connecting", "connectPhase": phase })
         }
-        ConnState::Connected(_) => serde_json::json!({ "id": id, "target": target, "status": "connected" }),
+        ConnState::Connected(_) => {
+            serde_json::json!({ "id": id, "target": target, "status": "connected" })
+        }
         ConnState::Reconnecting { attempt, error } => serde_json::json!({
             "id": id, "target": target, "status": "reconnecting", "error": error, "attempt": attempt
         }),
-        ConnState::Failed { error, hash_mismatch } => {
-            let kind = if *hash_mismatch { "daemon-hash-mismatch" } else { "generic" };
+        ConnState::Failed {
+            error,
+            hash_mismatch,
+        } => {
+            let kind = if *hash_mismatch {
+                "daemon-hash-mismatch"
+            } else {
+                "generic"
+            };
             serde_json::json!({ "id": id, "target": target, "status": "error", "error": error, "errorKind": kind })
         }
     }
@@ -100,13 +132,19 @@ impl SessionInfo {
         let executor = cx.background_executor().clone();
         let poll = cx.spawn(async move |this, cx| {
             loop {
-                if this.update(cx, |info, cx| info.refresh_forwards(cx)).is_err() {
+                if this
+                    .update(cx, |info, cx| info.refresh_forwards(cx))
+                    .is_err()
+                {
                     return;
                 }
                 executor.timer(FORWARD_POLL).await;
             }
         });
-        let update = app.read(cx).session_slot(&id).map(|slot| slot.update().clone());
+        let update = app
+            .read(cx)
+            .session_slot(&id)
+            .map(|slot| slot.update().clone());
         let _update = update.map(|update| cx.observe(&update, |_, _, cx| cx.notify()));
         let mut info = Self {
             id,
@@ -119,7 +157,11 @@ impl SessionInfo {
             forward_logs: HashMap::new(),
             _poll: poll,
         };
-        for kind in [OutputKind::Bootstrap, OutputKind::Tunnel, OutputKind::Daemon] {
+        for kind in [
+            OutputKind::Bootstrap,
+            OutputKind::Tunnel,
+            OutputKind::Daemon,
+        ] {
             info.follow(kind, cx);
         }
         info
@@ -141,7 +183,10 @@ impl SessionInfo {
                 let mut updates = watch.updates;
                 let task = cx.spawn(async move |this, cx| {
                     while let Some(event) = updates.next().await {
-                        if this.update(cx, |info, cx| info.on_log(kind, event, cx)).is_err() {
+                        if this
+                            .update(cx, |info, cx| info.on_log(kind, event, cx))
+                            .is_err()
+                        {
                             return;
                         }
                     }
@@ -168,8 +213,12 @@ impl SessionInfo {
     /// Whether the connection's daemon is the build this app ships.
     pub fn daemon_update(&self, cx: &App) -> UpdateState {
         let app = self.app.upgrade();
-        let state = app.as_ref().and_then(|app| app.read(cx).session_slot(&self.id));
-        state.map_or(UpdateState::Unknown, |slot| slot.update().read(cx).state().clone())
+        let state = app
+            .as_ref()
+            .and_then(|app| app.read(cx).session_slot(&self.id));
+        state.map_or(UpdateState::Unknown, |slot| {
+            slot.update().read(cx).state().clone()
+        })
     }
 
     pub fn update_daemon(&self, cx: &mut App) {
@@ -197,7 +246,9 @@ impl SessionInfo {
                 lines.push(format!("User: {}", config.user));
                 lines.push(format!("Port: {}", config.port));
                 match &config.identity_file {
-                    treeterm_core::settings::IdentityFile::Path(path) => lines.push(format!("Identity File: {path}")),
+                    treeterm_core::settings::IdentityFile::Path(path) => {
+                        lines.push(format!("Identity File: {path}"))
+                    }
                     treeterm_core::settings::IdentityFile::SshDefault => {}
                 }
                 // The error only once the connection stopped (Electron: Error or Disconnected).
@@ -236,7 +287,10 @@ impl SessionInfo {
     /// The session the JSON tab shows ([`Self::debug_json`]), which it follows.
     pub fn session(&self, cx: &App) -> Option<Entity<crate::session_store::SessionStore>> {
         let app = self.app.upgrade()?;
-        app.read(cx).session_slot(&self.id)?.shown_session().cloned()
+        app.read(cx)
+            .session_slot(&self.id)?
+            .shown_session()
+            .cloned()
     }
 
     pub fn log(&self, kind: OutputKind) -> &[String] {
@@ -286,7 +340,11 @@ impl SessionInfo {
             id: PortForwardId::random(),
             connection_id: self.id.clone(),
             spec,
-            persistence: if saved { Persistence::Saved } else { Persistence::Ephemeral },
+            persistence: if saved {
+                Persistence::Saved
+            } else {
+                Persistence::Ephemeral
+            },
         };
         let result = app.read(cx).manager().add_port_forward(config);
         self.error = match result {
@@ -353,18 +411,29 @@ impl SessionInfo {
 
     /// The forward's output while shown ([`Self::toggle_forward_log`]).
     pub fn forward_log(&self, forward: &PortForwardId) -> Option<&[String]> {
-        self.forward_logs.get(forward).map(|(lines, _)| lines.as_slice())
+        self.forward_logs
+            .get(forward)
+            .map(|(lines, _)| lines.as_slice())
     }
 
     /// A failed or stopped forward again, as a new forward with the same spec.
     pub fn restart_forward(&mut self, forward: &PortForwardId, cx: &mut Context<Self>) {
-        let Some(old) = self.forwards.iter().find(|f| &f.config.id == forward).cloned() else {
+        let Some(old) = self
+            .forwards
+            .iter()
+            .find(|f| &f.config.id == forward)
+            .cloned()
+        else {
             return;
         };
         if let Some(app) = self.app.upgrade() {
             app.read(cx).manager().remove_port_forward(forward);
         }
-        self.add_forward(old.config.spec, old.config.persistence == Persistence::Saved, cx);
+        self.add_forward(
+            old.config.spec,
+            old.config.persistence == Persistence::Saved,
+            cx,
+        );
     }
 }
 
@@ -378,7 +447,12 @@ mod tests {
     use crate::app_store::ConnState;
 
     fn keys(value: &serde_json::Value) -> Vec<&str> {
-        value.as_object().unwrap().keys().map(String::as_str).collect()
+        value
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect()
     }
 
     #[test]
@@ -392,24 +466,52 @@ mod tests {
             })
         );
         assert_eq!(keys(&tunnel), ["id", "target", "status", "connectPhase"]);
-        for (phase, name) in [(ConnectPhase::Bootstrap, "bootstrap"), (ConnectPhase::Daemon, "daemon")] {
-            assert_eq!(connection_json(&id, &local, &ConnState::Connecting(phase))["connectPhase"], name);
+        for (phase, name) in [
+            (ConnectPhase::Bootstrap, "bootstrap"),
+            (ConnectPhase::Daemon, "daemon"),
+        ] {
+            assert_eq!(
+                connection_json(&id, &local, &ConnState::Connecting(phase))["connectPhase"],
+                name
+            );
         }
 
-        let lost = ConnState::Reconnecting { attempt: 3, error: "Connection lost".to_owned() };
+        let lost = ConnState::Reconnecting {
+            attempt: 3,
+            error: "Connection lost".to_owned(),
+        };
         let reconnecting = connection_json(&id, &local, &lost);
-        assert_eq!(keys(&reconnecting), ["id", "target", "status", "error", "attempt"]);
         assert_eq!(
-            (&reconnecting["status"], &reconnecting["error"], &reconnecting["attempt"]),
+            keys(&reconnecting),
+            ["id", "target", "status", "error", "attempt"]
+        );
+        assert_eq!(
+            (
+                &reconnecting["status"],
+                &reconnecting["error"],
+                &reconnecting["attempt"]
+            ),
             (&"reconnecting".into(), &"Connection lost".into(), &3.into())
         );
 
-        let failed = |hash_mismatch| ConnState::Failed { error: "refused".to_owned(), hash_mismatch };
+        let failed = |hash_mismatch| ConnState::Failed {
+            error: "refused".to_owned(),
+            hash_mismatch,
+        };
         let generic = connection_json(&id, &local, &failed(false));
-        assert_eq!(keys(&generic), ["id", "target", "status", "error", "errorKind"]);
-        assert_eq!((&generic["status"], &generic["error"]), (&"error".into(), &"refused".into()));
+        assert_eq!(
+            keys(&generic),
+            ["id", "target", "status", "error", "errorKind"]
+        );
+        assert_eq!(
+            (&generic["status"], &generic["error"]),
+            (&"error".into(), &"refused".into())
+        );
         assert_eq!(generic["errorKind"], "generic");
-        assert_eq!(connection_json(&id, &local, &failed(true))["errorKind"], "daemon-hash-mismatch");
+        assert_eq!(
+            connection_json(&id, &local, &failed(true))["errorKind"],
+            "daemon-hash-mismatch"
+        );
     }
 
     #[test]
@@ -417,23 +519,51 @@ mod tests {
         let config = treeterm_testkit::fake_ssh::remote_config();
         let id = ConnectionId::new(config.id.clone());
         let target = ConnectionTarget::Remote(Arc::new(config));
-        let json = connection_json(&id, &target, &ConnState::Connecting(ConnectPhase::Bootstrap));
+        let json = connection_json(
+            &id,
+            &target,
+            &ConnState::Connecting(ConnectPhase::Bootstrap),
+        );
         assert_eq!(json["id"], "remote-1");
         assert_eq!(keys(&json["target"]), ["type", "config"]);
         assert_eq!(json["target"]["type"], "remote");
         let config = &json["target"]["config"];
-        assert_eq!((&config["host"], &config["user"]), (&"example.com".into(), &"test".into()));
+        assert_eq!(
+            (&config["host"], &config["user"]),
+            (&"example.com".into(), &"test".into())
+        );
     }
 
     #[test]
     fn forward_fields_are_checked_in_order_like_parse_int() {
         let spec = parse_forward_fields(" 8080", " localhost ", "3000").unwrap();
-        assert_eq!((spec.local_port, spec.remote_host.as_str(), spec.remote_port), (8080, "localhost", 3000));
-        assert_eq!(parse_forward_fields("80x", "h", "9px").map(|s| (s.local_port, s.remote_port)), Ok((80, 9)));
-        assert_eq!(parse_forward_fields("", "", ""), Err(ForwardFieldError::LocalPort));
-        assert_eq!(parse_forward_fields("0", "h", "1"), Err(ForwardFieldError::LocalPort));
-        assert_eq!(parse_forward_fields("8080", "  ", ""), Err(ForwardFieldError::RemoteHost));
-        assert_eq!(parse_forward_fields("8080", "h", "65536"), Err(ForwardFieldError::RemotePort));
-        assert_eq!(parse_forward_fields("8080", "h", "-1"), Err(ForwardFieldError::RemotePort));
+        assert_eq!(
+            (spec.local_port, spec.remote_host.as_str(), spec.remote_port),
+            (8080, "localhost", 3000)
+        );
+        assert_eq!(
+            parse_forward_fields("80x", "h", "9px").map(|s| (s.local_port, s.remote_port)),
+            Ok((80, 9))
+        );
+        assert_eq!(
+            parse_forward_fields("", "", ""),
+            Err(ForwardFieldError::LocalPort)
+        );
+        assert_eq!(
+            parse_forward_fields("0", "h", "1"),
+            Err(ForwardFieldError::LocalPort)
+        );
+        assert_eq!(
+            parse_forward_fields("8080", "  ", ""),
+            Err(ForwardFieldError::RemoteHost)
+        );
+        assert_eq!(
+            parse_forward_fields("8080", "h", "65536"),
+            Err(ForwardFieldError::RemotePort)
+        );
+        assert_eq!(
+            parse_forward_fields("8080", "h", "-1"),
+            Err(ForwardFieldError::RemotePort)
+        );
     }
 }

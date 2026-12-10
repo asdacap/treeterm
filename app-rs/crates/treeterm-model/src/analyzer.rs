@@ -76,8 +76,14 @@ impl LlmService {
 /// Workspace changes the analyzer asks for; the workspace store applies them.
 #[derive(Debug, Clone, PartialEq)]
 pub enum AnalyzerEvent {
-    SetActivity { state: ActivityState, detail: TransitionDetail },
-    UpdateMetadata { key: &'static str, value: String },
+    SetActivity {
+        state: ActivityState,
+        detail: TransitionDetail,
+    },
+    UpdateMetadata {
+        key: &'static str,
+        value: String,
+    },
     /// The branch was renamed (refresh: record the new name).
     BranchRenamed(String),
     /// The program may have changed files: re-read git info.
@@ -138,8 +144,12 @@ impl AnalyzerModel {
         analyzer.start();
         // Electron's analyzer snapshots its terminal after a resize too: a reflowed screen is
         // a change to classify (a blank one, at any size, is not).
-        terminal.update(cx, |terminal, cx| terminal.set_idle_snapshots(IdleSnapshots::AfterOutputAndResize, cx));
-        let events = cx.subscribe(&terminal, |model, _, event: &TerminalEvent, cx| model.on_terminal(event, cx));
+        terminal.update(cx, |terminal, cx| {
+            terminal.set_idle_snapshots(IdleSnapshots::AfterOutputAndResize, cx)
+        });
+        let events = cx.subscribe(&terminal, |model, _, event: &TerminalEvent, cx| {
+            model.on_terminal(event, cx)
+        });
         Self {
             analyzer,
             llm,
@@ -165,7 +175,9 @@ impl AnalyzerModel {
 
     /// A manual refresh of this kind is under way.
     pub fn is_refreshing(&self, refresh: Refresh) -> bool {
-        self.refreshes.values().any(|waiter| waiter.refresh == refresh)
+        self.refreshes
+            .values()
+            .any(|waiter| waiter.refresh == refresh)
     }
 
     /// What the labeller and the System Prompt Debugger read (`getBufferText`): the screen
@@ -175,12 +187,17 @@ impl AnalyzerModel {
             return String::new();
         }
         let viewport = self.terminal.read(cx).viewport();
-        if viewport.trim().is_empty() { String::new() } else { viewport }
+        if viewport.trim().is_empty() {
+            String::new()
+        } else {
+            viewport
+        }
     }
 
     /// What the screen rules say of the screen now; `None` without rules for the program.
     pub fn screen_verdict(&self, cx: &App) -> Option<Verdict> {
-        self.analyzer.screen_verdict(&self.terminal.read(cx).viewport())
+        self.analyzer
+            .screen_verdict(&self.terminal.read(cx).viewport())
     }
 
     pub fn set_auto_approve(&mut self, value: bool, cx: &mut Context<Self>) {
@@ -196,10 +213,16 @@ impl AnalyzerModel {
     /// Re-label the workspace from what is on screen now: its display name and description,
     /// or its branch. The outcome arrives on the receiver; failures carry a message fit to
     /// show the user. It is dropped unsent if the analyzer stops or goes first.
-    pub fn refresh(&mut self, refresh: Refresh, cx: &mut Context<Self>) -> oneshot::Receiver<Result<(), String>> {
+    pub fn refresh(
+        &mut self,
+        refresh: Refresh,
+        cx: &mut Context<Self>,
+    ) -> oneshot::Receiver<Result<(), String>> {
         let buffer = self.buffer_text(cx);
         let (id, effects) = match refresh {
-            Refresh::TitleAndDescription => self.analyzer.refresh_title_and_description(&buffer, now(cx)),
+            Refresh::TitleAndDescription => self
+                .analyzer
+                .refresh_title_and_description(&buffer, now(cx)),
             Refresh::BranchName => self.analyzer.refresh_branch_name(&buffer, now(cx)),
         };
         let (outcome, receiver) = oneshot::channel();
@@ -230,7 +253,8 @@ impl AnalyzerModel {
             has_parent: file.parent_id.as_deref().is_some_and(|p| !p.is_empty()),
             has_display_name: meta("displayName"),
             has_description: meta("description"),
-            branch_is_user_defined: file.metadata.get("branchIsUserDefined").map(String::as_str) == Some("true"),
+            branch_is_user_defined: file.metadata.get("branchIsUserDefined").map(String::as_str)
+                == Some("true"),
             git_branch: file.git_branch.clone(),
         };
         (facts, store.tab_flag(&self.tab_id, "idleDetectorDisabled"))
@@ -244,15 +268,19 @@ impl AnalyzerModel {
             }
             TerminalEvent::Idle(edge) => self.analyzer.on_idle(&edge.snapshot, now(cx)),
             TerminalEvent::Input(data) => {
-                self.analyzer.on_user_input(data, cx.background_executor().now());
+                self.analyzer
+                    .on_user_input(data, cx.background_executor().now());
                 Vec::new()
             }
             TerminalEvent::Exited(_) => self.analyzer.on_exit(),
             TerminalEvent::TitleChanged => {
                 let terminal = self.terminal.read(cx);
-                self.analyzer.set_terminal_title(terminal.title().unwrap_or_default(), &terminal.viewport())
+                self.analyzer
+                    .set_terminal_title(terminal.title().unwrap_or_default(), &terminal.viewport())
             }
-            TerminalEvent::CloseRequested { .. } | TerminalEvent::Clipboard(_) | TerminalEvent::Bell => Vec::new(),
+            TerminalEvent::CloseRequested { .. }
+            | TerminalEvent::Clipboard(_)
+            | TerminalEvent::Bell => Vec::new(),
         };
         self.apply(effects, cx);
     }
@@ -262,7 +290,11 @@ impl AnalyzerModel {
             match effect {
                 Effect::Classify(request) => {
                     let id = request.id;
-                    let run = self.llm.rt.run(self.llm.llm.analyze_terminal(request.input, request.settings));
+                    let run = self.llm.rt.run(
+                        self.llm
+                            .llm
+                            .analyze_terminal(request.input, request.settings),
+                    );
                     self.jobs.insert(
                         id,
                         cx.spawn(async move |this, cx| {
@@ -270,7 +302,10 @@ impl AnalyzerModel {
                             match this.update(cx, |model, cx| {
                                 model.jobs.remove(&id);
                                 let viewport = model.terminal.read(cx).viewport();
-                                let effects = model.analyzer.on_classified(id, outcome, &viewport, now(cx));
+                                let effects =
+                                    model
+                                        .analyzer
+                                        .on_classified(id, outcome, &viewport, now(cx));
                                 model.apply(effects, cx);
                             }) {
                                 Ok(()) | Err(_) => {} // Err: tab closed
@@ -280,7 +315,11 @@ impl AnalyzerModel {
                 }
                 Effect::GenerateTitle(request) => {
                     let id = request.id;
-                    let run = self.llm.rt.run(self.llm.llm.generate_title(request.buffer, request.settings));
+                    let run = self.llm.rt.run(
+                        self.llm
+                            .llm
+                            .generate_title(request.buffer, request.settings),
+                    );
                     self.jobs.insert(
                         id,
                         cx.spawn(async move |this, cx| {
@@ -296,10 +335,16 @@ impl AnalyzerModel {
                         }),
                     );
                 }
-                Effect::SetActivity { state, detail } => cx.emit(AnalyzerEvent::SetActivity { state, detail }),
+                Effect::SetActivity { state, detail } => {
+                    cx.emit(AnalyzerEvent::SetActivity { state, detail })
+                }
                 Effect::Write(text) => cx.emit(AnalyzerEvent::Write(text)),
-                Effect::RequestIdleEdge => self.terminal.update(cx, |t, cx| t.request_idle_edge(cx)),
-                Effect::ScreenChanged => self.terminal.update(cx, |t, cx| t.mark_viewport_changed(cx)),
+                Effect::RequestIdleEdge => {
+                    self.terminal.update(cx, |t, cx| t.request_idle_edge(cx))
+                }
+                Effect::ScreenChanged => self
+                    .terminal
+                    .update(cx, |t, cx| t.mark_viewport_changed(cx)),
                 Effect::UpdateMetadata { key, value, reason } => {
                     tracing::debug!(tab = %self.tab_id, key, reason, "analyzer updates metadata");
                     cx.emit(AnalyzerEvent::UpdateMetadata { key, value });
@@ -309,7 +354,10 @@ impl AnalyzerModel {
                     self.jobs.insert(
                         id,
                         cx.spawn(async move |this, cx| {
-                            let result = git.rename_branch(&repo, &from, &to).await.map_err(|e| e.to_string());
+                            let result = git
+                                .rename_branch(&repo, &from, &to)
+                                .await
+                                .map_err(|e| e.to_string());
                             match this.update(cx, |model, cx| {
                                 model.jobs.remove(&id);
                                 if result.is_ok() {
@@ -324,7 +372,11 @@ impl AnalyzerModel {
                     );
                 }
                 Effect::RefreshGit => cx.emit(AnalyzerEvent::RefreshGit),
-                Effect::RefreshFinished { id, refresh, result } => {
+                Effect::RefreshFinished {
+                    id,
+                    refresh,
+                    result,
+                } => {
                     if let Some(Waiter { outcome, .. }) = self.refreshes.remove(&id)
                         && let Err(unread) = outcome.send(result)
                     {

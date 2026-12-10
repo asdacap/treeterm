@@ -36,8 +36,14 @@ pub enum ChildTab {
 }
 
 impl ChildTab {
-    pub const ALL: [ChildTab; 6] =
-        [ChildTab::Create, ChildTab::Existing, ChildTab::Recent, ChildTab::Branch, ChildTab::Remote, ChildTab::Pr];
+    pub const ALL: [ChildTab; 6] = [
+        ChildTab::Create,
+        ChildTab::Existing,
+        ChildTab::Recent,
+        ChildTab::Branch,
+        ChildTab::Remote,
+        ChildTab::Pr,
+    ];
 
     /// The tab's label; Electron's 400px dialog wraps each onto two lines.
     pub fn label(self) -> [&'static str; 2] {
@@ -85,7 +91,10 @@ pub struct RecentItem {
 pub enum RowState {
     Available,
     /// Greyed, with a badge and a tooltip saying why.
-    Unavailable { badge: &'static str, tooltip: &'static str },
+    Unavailable {
+        badge: &'static str,
+        tooltip: &'static str,
+    },
 }
 
 /// One row of `.create-child-existing-list`.
@@ -142,7 +151,10 @@ pub enum ChildDialogEvent {
 enum Adopting {
     Idle,
     /// The task waits for the adopt, which runs on in the session if the dialog goes away.
-    Waiting { message: &'static str, _wait: Task<()> },
+    Waiting {
+        message: &'static str,
+        _wait: Task<()>,
+    },
 }
 
 /// What Open Existing and Recent Workspace say.
@@ -188,9 +200,13 @@ impl AdoptLog {
     fn finished(self, outcome: &Result<String, String>) {
         match (self, outcome) {
             (AdoptLog::Existing, Ok(_)) => tracing::info!("Successfully adopted worktree"),
-            (AdoptLog::Existing, Err(error)) => tracing::error!("Failed to adopt worktree: {error}"),
+            (AdoptLog::Existing, Err(error)) => {
+                tracing::error!("Failed to adopt worktree: {error}")
+            }
             (AdoptLog::Recent, Ok(_)) => {}
-            (AdoptLog::Recent, Err(error)) => tracing::error!("Failed to adopt recent workspace: {error}"),
+            (AdoptLog::Recent, Err(error)) => {
+                tracing::error!("Failed to adopt recent workspace: {error}")
+            }
         }
     }
 }
@@ -244,7 +260,10 @@ struct Picker<T> {
 
 impl<T: Pickable> Picker<T> {
     fn new() -> Self {
-        Self { listing: Listing::Loading, picked: None }
+        Self {
+            listing: Listing::Loading,
+            picked: None,
+        }
     }
 
     fn loaded(&self) -> Option<&[T]> {
@@ -256,7 +275,11 @@ impl<T: Pickable> Picker<T> {
 
     /// Pick the listed item at `key`, if it can be picked.
     fn pick(&mut self, key: &str) -> Option<&T> {
-        let item = self.loaded()?.iter().find(|item| item.key() == key && item.available())?.clone();
+        let item = self
+            .loaded()?
+            .iter()
+            .find(|item| item.key() == key && item.available())?
+            .clone();
         self.picked = Some(item);
         self.picked.as_ref()
     }
@@ -289,7 +312,12 @@ pub struct ChildDialogModel {
 impl EventEmitter<ChildDialogEvent> for ChildDialogModel {}
 
 impl ChildDialogModel {
-    pub fn new(session: Entity<SessionStore>, parent_id: String, tab: ChildTab, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        session: Entity<SessionStore>,
+        parent_id: String,
+        tab: ChildTab,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let observe = cx.observe(&session, |model, session, cx| {
             if session.read(cx).workspace_store(&model.parent_id).is_none() {
                 cx.emit(ChildDialogEvent::ParentGone);
@@ -424,13 +452,26 @@ impl ChildDialogModel {
         let registry = session.worktree_registry();
         let github = session.github_api();
         cx.spawn(async move |this, cx| {
-            let failed = |what: &str, error: String| Some(format!("Failed to load {what}: {error}"));
+            let failed =
+                |what: &str, error: String| Some(format!("Failed to load {what}: {error}"));
             let (error, apply): (Option<String>, Apply) = match tab {
                 ChildTab::Create => return,
-                ChildTab::Branch => match (git.list_local_branches(&root).await, git.get_branches_in_worktrees(&root).await) {
+                ChildTab::Branch => match (
+                    git.list_local_branches(&root).await,
+                    git.get_branches_in_worktrees(&root).await,
+                ) {
                     (Ok(local), Ok(taken)) => {
-                        let list = local.into_iter().map(|name| BranchItem { in_worktree: taken.contains(&name), name }).collect();
-                        (None, Box::new(move |m| m.branches.listing = Listing::Loaded(list)))
+                        let list = local
+                            .into_iter()
+                            .map(|name| BranchItem {
+                                in_worktree: taken.contains(&name),
+                                name,
+                            })
+                            .collect();
+                        (
+                            None,
+                            Box::new(move |m| m.branches.listing = Listing::Loaded(list)),
+                        )
                     }
                     (Err(e), _) | (_, Err(e)) => (failed("branches", e.to_string()), emptied(tab)),
                 },
@@ -443,13 +484,18 @@ impl ChildDialogModel {
                             let list = remote
                                 .into_iter()
                                 .map(|name| {
-                                    let local_name = name.split('/').skip(1).collect::<Vec<_>>().join("/");
-                                    let in_worktree =
-                                        taken.contains(&name) || taken.contains(&local_name) || local.contains(&local_name);
+                                    let local_name =
+                                        name.split('/').skip(1).collect::<Vec<_>>().join("/");
+                                    let in_worktree = taken.contains(&name)
+                                        || taken.contains(&local_name)
+                                        || local.contains(&local_name);
                                     BranchItem { name, in_worktree }
                                 })
                                 .collect();
-                            (None, Box::new(move |m| m.remotes.listing = Listing::Loaded(list)))
+                            (
+                                None,
+                                Box::new(move |m| m.remotes.listing = Listing::Loaded(list)),
+                            )
                         }
                         (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => {
                             (failed("remote branches", e.to_string()), emptied(tab))
@@ -466,9 +512,15 @@ impl ChildDialogModel {
                         // A failed registry read is reported even when the worktree list
                         // failed too (its own `.catch`).
                         (ChildTab::Existing, worktrees, entries) => {
-                            let error = entries.as_ref().err().map(|e| format!("Failed to load worktree registry: {e}"));
-                            let by_path: HashMap<String, WorktreeRegistryEntry> =
-                                entries.unwrap_or_default().into_iter().map(|e| (e.path.clone(), e)).collect();
+                            let error = entries
+                                .as_ref()
+                                .err()
+                                .map(|e| format!("Failed to load worktree registry: {e}"));
+                            let by_path: HashMap<String, WorktreeRegistryEntry> = entries
+                                .unwrap_or_default()
+                                .into_iter()
+                                .map(|e| (e.path.clone(), e))
+                                .collect();
                             let worktrees = match worktrees {
                                 Ok(worktrees) => worktrees,
                                 // Electron shows this as an empty list, with no message.
@@ -479,27 +531,46 @@ impl ChildDialogModel {
                             };
                             let list = worktrees
                                 .into_iter()
-                                .map(|info| WorktreeItem { entry: by_path.get(&info.path).cloned(), info })
+                                .map(|info| WorktreeItem {
+                                    entry: by_path.get(&info.path).cloned(),
+                                    info,
+                                })
                                 .collect();
-                            (error, Box::new(move |m| m.existing.listing = Listing::Loaded(list)))
+                            (
+                                error,
+                                Box::new(move |m| m.existing.listing = Listing::Loaded(list)),
+                            )
                         }
                         (_, Ok(worktrees), Ok(entries)) => {
                             let by_path: HashMap<String, WorktreeInfo> =
                                 worktrees.into_iter().map(|w| (w.path.clone(), w)).collect();
                             let mut list: Vec<RecentItem> = entries
                                 .into_iter()
-                                .filter_map(|entry| by_path.get(&entry.path).cloned().map(|info| RecentItem { info, entry }))
+                                .filter_map(|entry| {
+                                    by_path
+                                        .get(&entry.path)
+                                        .cloned()
+                                        .map(|info| RecentItem { info, entry })
+                                })
                                 .collect();
                             list.sort_by_key(|item| std::cmp::Reverse(item.entry.last_used_at));
-                            (None, Box::new(move |m| m.recent.listing = Listing::Loaded(list)))
+                            (
+                                None,
+                                Box::new(move |m| m.recent.listing = Listing::Loaded(list)),
+                            )
                         }
-                        (_, Err(e), _) => (failed("recent workspaces", e.to_string()), emptied(tab)),
+                        (_, Err(e), _) => {
+                            (failed("recent workspaces", e.to_string()), emptied(tab))
+                        }
                         (_, _, Err(e)) => (failed("recent workspaces", e), emptied(tab)),
                     }
                 }
                 ChildTab::Pr => {
                     match github.list_open_prs(&root).await.map_err(|e| e.to_string()) {
-                        Ok(list) => (None, Box::new(move |m| m.prs.listing = Listing::Loaded(list))),
+                        Ok(list) => (
+                            None,
+                            Box::new(move |m| m.prs.listing = Listing::Loaded(list)),
+                        ),
                         Err(e) => (failed("pull requests", e), emptied(tab)),
                     }
                 }
@@ -522,8 +593,14 @@ impl ChildDialogModel {
         let query = query.trim().to_lowercase();
         let rows = match self.tab {
             ChildTab::Create => Some(Vec::new()),
-            ChildTab::Existing => self.existing.loaded().map(|list| existing_rows(list, &self.open_paths(cx), &query)),
-            ChildTab::Recent => self.recent.loaded().map(|list| recent_rows(list, &self.open_paths(cx))),
+            ChildTab::Existing => self
+                .existing
+                .loaded()
+                .map(|list| existing_rows(list, &self.open_paths(cx), &query)),
+            ChildTab::Recent => self
+                .recent
+                .loaded()
+                .map(|list| recent_rows(list, &self.open_paths(cx))),
             ChildTab::Branch => self.branches.loaded().map(|list| branch_rows(list, &query)),
             ChildTab::Remote => self.remotes.loaded().map(|list| branch_rows(list, &query)),
             ChildTab::Pr => self.prs.loaded().map(|list| pr_rows(list, &query)),
@@ -548,19 +625,38 @@ impl ChildDialogModel {
 
     /// Pick the shown tab's row at `key`. The worktree tabs fill in the name and description
     /// they remember: Existing only the empty fields, Recent both (`onSelect`).
-    pub fn pick(&mut self, key: &str, name: &str, description: &str, cx: &mut Context<Self>) -> Fill {
+    pub fn pick(
+        &mut self,
+        key: &str,
+        name: &str,
+        description: &str,
+        cx: &mut Context<Self>,
+    ) -> Fill {
         let fill = match self.tab {
             ChildTab::Create => Fill::default(),
             ChildTab::Existing => match self.existing.pick(key) {
-                Some(WorktreeItem { entry: Some(entry), .. }) => Fill {
-                    name: entry.display_name.clone().filter(|n| !n.is_empty() && name.trim().is_empty()),
-                    description: entry.description.clone().filter(|d| !d.is_empty() && description.trim().is_empty()),
+                Some(WorktreeItem {
+                    entry: Some(entry), ..
+                }) => Fill {
+                    name: entry
+                        .display_name
+                        .clone()
+                        .filter(|n| !n.is_empty() && name.trim().is_empty()),
+                    description: entry
+                        .description
+                        .clone()
+                        .filter(|d| !d.is_empty() && description.trim().is_empty()),
                 },
                 Some(WorktreeItem { entry: None, .. }) | None => Fill::default(),
             },
             ChildTab::Recent => match self.recent.pick(key) {
                 Some(RecentItem { info, entry }) => Fill {
-                    name: Some(entry.display_name.clone().unwrap_or_else(|| info.branch.clone())),
+                    name: Some(
+                        entry
+                            .display_name
+                            .clone()
+                            .unwrap_or_else(|| info.branch.clone()),
+                    ),
                     description: Some(entry.description.clone().unwrap_or_default()),
                 },
                 None => Fill::default(),
@@ -608,15 +704,22 @@ impl ChildDialogModel {
         self.processing().is_none()
             && match self.tab {
                 ChildTab::Create => true,
-                ChildTab::Existing | ChildTab::Recent | ChildTab::Branch | ChildTab::Remote | ChildTab::Pr => {
-                    self.selected_key().is_some()
-                }
+                ChildTab::Existing
+                | ChildTab::Recent
+                | ChildTab::Branch
+                | ChildTab::Remote
+                | ChildTab::Pr => self.selected_key().is_some(),
             }
     }
 
     /// Enter anywhere in the dialog: the tab's submit when [`Self::enter_submits`], else
     /// nothing.
-    pub fn press_enter(&mut self, name: &str, description: &str, cx: &mut Context<Self>) -> Submitted {
+    pub fn press_enter(
+        &mut self,
+        name: &str,
+        description: &str,
+        cx: &mut Context<Self>,
+    ) -> Submitted {
         if !self.enter_submits() {
             return Submitted::Ignored;
         }
@@ -657,7 +760,9 @@ impl ChildDialogModel {
             ChildTab::Branch => match &self.branches.picked {
                 Some(branch) => {
                     tracing::info!("Creating worktree from branch: {}", branch.name);
-                    let source = ChildSource::ExistingBranch { branch: branch.name.clone() };
+                    let source = ChildSource::ExistingBranch {
+                        branch: branch.name.clone(),
+                    };
                     (source, "Failed to create worktree from branch")
                 }
                 None => return self.fail("Please select a branch", cx),
@@ -665,20 +770,35 @@ impl ChildDialogModel {
             ChildTab::Remote => match &self.remotes.picked {
                 Some(remote) => {
                     tracing::info!("Creating worktree from remote branch: {}", remote.name);
-                    (ChildSource::RemoteBranch { remote_branch: remote.name.clone() }, "Failed to create worktree")
+                    (
+                        ChildSource::RemoteBranch {
+                            remote_branch: remote.name.clone(),
+                        },
+                        "Failed to create worktree",
+                    )
                 }
                 None => return self.fail("Please select a remote branch", cx),
             },
             ChildTab::Pr => match &self.prs.picked {
                 Some(pr) => {
-                    tracing::info!("Creating worktree from PR: {} {}", pr.number, pr.head_ref_name);
+                    tracing::info!(
+                        "Creating worktree from PR: {} {}",
+                        pr.number,
+                        pr.head_ref_name
+                    );
                     let (head_ref, title) = (pr.head_ref_name.clone(), pr.title.clone());
-                    (ChildSource::PullRequest { head_ref, title }, "Failed to create worktree from PR")
+                    (
+                        ChildSource::PullRequest { head_ref, title },
+                        "Failed to create worktree from PR",
+                    )
                 }
                 None => return self.fail("Please select a pull request", cx),
             },
         };
-        match self.session.update(cx, |s, cx| s.create_child(&parent, source, options, cx)) {
+        match self
+            .session
+            .update(cx, |s, cx| s.create_child(&parent, source, options, cx))
+        {
             Ok(id) => {
                 cx.emit(ChildDialogEvent::Created(id));
                 Submitted::Started
@@ -712,11 +832,15 @@ impl ChildDialogModel {
         };
         let parent = self.parent_id.clone();
         texts.log.started(&info.path);
-        let opened = self.session.update(cx, |s, cx| s.adopt_worktree(&parent, info, adopt, cx));
+        let opened = self
+            .session
+            .update(cx, |s, cx| s.adopt_worktree(&parent, info, adopt, cx));
         let wait = cx.spawn(async move |this, cx| {
             // Canceled: the adopt went away with the session. (Its errors are never empty, so
             // Electron's `result.error || '…'` fallback shows only then.)
-            let outcome = opened.await.unwrap_or_else(|_| Err(texts.failed.to_owned()));
+            let outcome = opened
+                .await
+                .unwrap_or_else(|_| Err(texts.failed.to_owned()));
             texts.log.finished(&outcome);
             // Err: the dialog is gone (its task would have been dropped with it).
             match this.update(cx, |model, cx| {
@@ -731,7 +855,10 @@ impl ChildDialogModel {
             }
         });
         self.error = None;
-        self.adopting = Adopting::Waiting { message: texts.processing, _wait: wait };
+        self.adopting = Adopting::Waiting {
+            message: texts.processing,
+            _wait: wait,
+        };
         cx.notify();
         Submitted::Started
     }
@@ -767,19 +894,30 @@ impl ChildDialogModel {
 
     /// The applications "Default Application" offers, as `(id, name)` (`showInNewTabMenu`).
     pub fn available_apps(&self, cx: &App) -> Vec<(String, String)> {
-        self.session.read(cx).registry().new_tab_menu().map(|app| (app.id.clone(), app.name.clone())).collect()
+        self.session
+            .read(cx)
+            .registry()
+            .new_tab_menu()
+            .map(|app| (app.id.clone(), app.name.clone()))
+            .collect()
     }
 }
 
 /// `nameValidationError`.
 pub fn name_problem(name: &str) -> Option<&'static str> {
     let name = name.trim();
-    (!name.is_empty() && name.contains('/')).then_some("Name cannot contain \"/\" - use simple names only")
+    (!name.is_empty() && name.contains('/'))
+        .then_some("Name cannot contain \"/\" - use simple names only")
 }
 
 /// The options a tab creates its child with. The PR tab sends no description: it hides the
 /// field, and the workspace takes the PR's title (`onCreateFromPr`).
-fn child_options(tab: ChildTab, detached: bool, description: Option<String>, app: &AppChoice) -> ChildOptions {
+fn child_options(
+    tab: ChildTab,
+    detached: bool,
+    description: Option<String>,
+    app: &AppChoice,
+) -> ChildOptions {
     ChildOptions {
         detached,
         description: description.filter(|_| tab != ChildTab::Pr),
@@ -810,7 +948,11 @@ fn existing_rows(list: &[WorktreeItem], open: &[String], query: &str) -> Vec<Chi
         .filter(|w| !open.contains(&w.info.path))
         .map(|w| ChildRow {
             key: w.key(),
-            name: w.entry.as_ref().and_then(|e| e.display_name.clone()).unwrap_or_else(|| w.info.branch.clone()),
+            name: w
+                .entry
+                .as_ref()
+                .and_then(|e| e.display_name.clone())
+                .unwrap_or_else(|| w.info.branch.clone()),
             branch: Some(w.info.branch.clone()),
             description: None,
             state: RowState::Available,
@@ -818,7 +960,10 @@ fn existing_rows(list: &[WorktreeItem], open: &[String], query: &str) -> Vec<Chi
         .filter(|row| {
             query.is_empty()
                 || row.name.to_lowercase().contains(query)
-                || row.branch.as_ref().is_some_and(|branch| branch.to_lowercase().contains(query))
+                || row
+                    .branch
+                    .as_ref()
+                    .is_some_and(|branch| branch.to_lowercase().contains(query))
         })
         .collect()
 }
@@ -829,7 +974,11 @@ fn recent_rows(list: &[RecentItem], open: &[String]) -> Vec<ChildRow> {
         .filter(|r| !open.contains(&r.info.path))
         .map(|r| ChildRow {
             key: r.key(),
-            name: r.entry.display_name.clone().unwrap_or_else(|| r.info.branch.clone()),
+            name: r
+                .entry
+                .display_name
+                .clone()
+                .unwrap_or_else(|| r.info.branch.clone()),
             branch: Some(r.info.branch.clone()),
             description: r.entry.description.clone().filter(|d| !d.is_empty()),
             state: RowState::Available,
@@ -849,7 +998,10 @@ fn branch_rows(list: &[BranchItem], query: &str) -> Vec<ChildRow> {
             state: if b.available() {
                 RowState::Available
             } else {
-                RowState::Unavailable { badge: "In Worktree", tooltip: IN_WORKTREE_TOOLTIP }
+                RowState::Unavailable {
+                    badge: "In Worktree",
+                    tooltip: IN_WORKTREE_TOOLTIP,
+                }
             },
         })
         .collect()
@@ -876,7 +1028,10 @@ fn pr_rows(list: &[PrListItem], query: &str) -> Vec<ChildRow> {
             state: if pr.available() {
                 RowState::Available
             } else {
-                RowState::Unavailable { badge: "Fork", tooltip: FORK_TOOLTIP }
+                RowState::Unavailable {
+                    badge: "Fork",
+                    tooltip: FORK_TOOLTIP,
+                }
             },
         })
         .collect()
@@ -910,9 +1065,25 @@ mod tests {
     #[test]
     fn the_pr_tab_sends_no_description() {
         let description = Some("typed on another tab".to_owned());
-        let pr = child_options(ChildTab::Pr, true, description.clone(), &AppChoice::Inherited);
-        assert_eq!(pr, ChildOptions { detached: true, ..ChildOptions::default() });
-        let branch = child_options(ChildTab::Branch, false, description.clone(), &AppChoice::Custom(Some("x".into())));
+        let pr = child_options(
+            ChildTab::Pr,
+            true,
+            description.clone(),
+            &AppChoice::Inherited,
+        );
+        assert_eq!(
+            pr,
+            ChildOptions {
+                detached: true,
+                ..ChildOptions::default()
+            }
+        );
+        let branch = child_options(
+            ChildTab::Branch,
+            false,
+            description.clone(),
+            &AppChoice::Custom(Some("x".into())),
+        );
         assert_eq!(branch.description, description);
         assert_eq!(branch.default_application_id.as_deref(), Some("x"));
         let unpicked = child_options(ChildTab::Create, false, None, &AppChoice::Custom(None));
@@ -924,19 +1095,40 @@ mod tests {
         let rows = pr_rows(&[pr(1, HeadRepo::Origin), pr(2, HeadRepo::Fork)], "");
         assert_eq!(rows[0].state, RowState::Available);
         assert_eq!(rows[0].branch.as_deref(), Some("feature-1 \u{b7} octo"));
-        assert_eq!(rows[1].state, RowState::Unavailable { badge: "Fork", tooltip: FORK_TOOLTIP });
+        assert_eq!(
+            rows[1].state,
+            RowState::Unavailable {
+                badge: "Fork",
+                tooltip: FORK_TOOLTIP
+            }
+        );
         assert_eq!(FORK_TOOLTIP, "PR is from a fork — open it manually instead");
-        assert_eq!(pr_rows(&[pr(1, HeadRepo::Origin), pr(22, HeadRepo::Fork)], "22").len(), 1);
+        assert_eq!(
+            pr_rows(&[pr(1, HeadRepo::Origin), pr(22, HeadRepo::Fork)], "22").len(),
+            1
+        );
     }
 
     #[test]
     fn a_remote_branch_with_a_worktree_is_unavailable_with_its_tooltip() {
         let list = [
-            BranchItem { name: "origin/main".into(), in_worktree: true },
-            BranchItem { name: "origin/free".into(), in_worktree: false },
+            BranchItem {
+                name: "origin/main".into(),
+                in_worktree: true,
+            },
+            BranchItem {
+                name: "origin/free".into(),
+                in_worktree: false,
+            },
         ];
         let rows = branch_rows(&list, "");
-        assert_eq!(rows[0].state, RowState::Unavailable { badge: "In Worktree", tooltip: IN_WORKTREE_TOOLTIP });
+        assert_eq!(
+            rows[0].state,
+            RowState::Unavailable {
+                badge: "In Worktree",
+                tooltip: IN_WORKTREE_TOOLTIP
+            }
+        );
         assert_eq!(rows[1].state, RowState::Available);
         assert_eq!(branch_rows(&list, "fre").len(), 1);
     }
@@ -944,9 +1136,14 @@ mod tests {
     #[test]
     fn an_existing_worktree_is_searched_by_its_name_and_branch() {
         let item = |path: &str, branch: &str, display_name: Option<&str>| WorktreeItem {
-            info: WorktreeInfo { path: path.to_owned(), branch: branch.to_owned() },
-            entry: display_name
-                .map(|name| WorktreeRegistryEntry { display_name: Some(name.to_owned()), ..entry(path, None) }),
+            info: WorktreeInfo {
+                path: path.to_owned(),
+                branch: branch.to_owned(),
+            },
+            entry: display_name.map(|name| WorktreeRegistryEntry {
+                display_name: Some(name.to_owned()),
+                ..entry(path, None)
+            }),
         };
         let list = [
             item("/a", "feature/login", None),
@@ -955,10 +1152,17 @@ mod tests {
         ];
         let open = ["/open".to_owned()];
         let names = |query: &str| -> Vec<String> {
-            existing_rows(&list, &open, query).into_iter().map(|row| row.name).collect()
+            existing_rows(&list, &open, query)
+                .into_iter()
+                .map(|row| row.name)
+                .collect()
         };
         assert_eq!(names(""), ["feature/login", "Crash Fix"]);
-        assert_eq!(names("feature"), ["feature/login"], "an open worktree stays out");
+        assert_eq!(
+            names("feature"),
+            ["feature/login"],
+            "an open worktree stays out"
+        );
         assert_eq!(names("crash fix"), ["Crash Fix"], "by its remembered name");
         assert_eq!(names("fix-"), ["Crash Fix"], "by its branch");
         assert!(names("nothing").is_empty());
@@ -967,10 +1171,18 @@ mod tests {
     #[test]
     fn a_recent_row_shows_only_a_non_empty_description() {
         let item = |path: &str, description| RecentItem {
-            info: WorktreeInfo { path: path.to_owned(), branch: "b".to_owned() },
+            info: WorktreeInfo {
+                path: path.to_owned(),
+                branch: "b".to_owned(),
+            },
             entry: entry(path, description),
         };
-        let list = [item("/a", Some("")), item("/b", None), item("/c", Some("notes")), item("/open", Some("x"))];
+        let list = [
+            item("/a", Some("")),
+            item("/b", None),
+            item("/c", Some("notes")),
+            item("/open", Some("x")),
+        ];
         let rows = recent_rows(&list, &["/open".to_owned()]);
         let descriptions: Vec<_> = rows.iter().map(|r| r.description.as_deref()).collect();
         assert_eq!(descriptions, [None, None, Some("notes")]);
@@ -981,19 +1193,34 @@ mod tests {
         let mut picker = Picker::new();
         assert!(picker.pick("free").is_none(), "nothing listed yet");
         picker.listing = Listing::Loaded(vec![
-            BranchItem { name: "taken".into(), in_worktree: true },
-            BranchItem { name: "free".into(), in_worktree: false },
+            BranchItem {
+                name: "taken".into(),
+                in_worktree: true,
+            },
+            BranchItem {
+                name: "free".into(),
+                in_worktree: false,
+            },
         ]);
         assert!(picker.pick("taken").is_none());
-        assert_eq!(picker.pick("free").map(Pickable::key).as_deref(), Some("free"));
+        assert_eq!(
+            picker.pick("free").map(Pickable::key).as_deref(),
+            Some("free")
+        );
         picker.listing = Listing::Loading;
-        assert_eq!(picker.picked.as_ref().map(Pickable::key).as_deref(), Some("free"));
+        assert_eq!(
+            picker.picked.as_ref().map(Pickable::key).as_deref(),
+            Some("free")
+        );
     }
 
     #[test]
     fn a_name_with_a_slash_is_refused() {
         assert_eq!(name_problem("  "), None);
         assert_eq!(name_problem("ok"), None);
-        assert_eq!(name_problem("a/b"), Some("Name cannot contain \"/\" - use simple names only"));
+        assert_eq!(
+            name_problem("a/b"),
+            Some("Name cannot contain \"/\" - use simple names only")
+        );
     }
 }

@@ -139,7 +139,8 @@ fn clicking_the_selected_row_does_not_list_again(cx: &mut TestAppContext) {
 
 /// What the viewer of the selected process shows.
 fn status(m: &ActiveProcesses, cx: &gpui_kit::App) -> Option<ViewerStatus> {
-    m.selected().map(|(_, terminal)| viewer_status(terminal.read(cx)))
+    m.selected()
+        .map(|(_, terminal)| viewer_status(terminal.read(cx)))
 }
 
 #[gpui_kit::test]
@@ -152,7 +153,9 @@ fn the_viewer_attaches_then_shows_the_process(cx: &mut TestAppContext) {
 
     model.update(cx, |m, cx| m.select(&a, cx));
     assert_eq!(model.read_with(cx, status), Some(ViewerStatus::Attaching));
-    wait_until_app(cx, &model, |m, cx| status(m, cx) == Some(ViewerStatus::Ready));
+    wait_until_app(cx, &model, |m, cx| {
+        status(m, cx) == Some(ViewerStatus::Ready)
+    });
 }
 
 #[gpui_kit::test]
@@ -187,7 +190,10 @@ fn a_viewer_logs_no_raw_characters_and_draws_no_debug_badge(cx: &mut TestAppCont
     // `PtyViewer` is no `BaseTerminal`.
     let (raw_chars, badge) = model.read_with(cx, |m, cx| {
         let terminal = m.selected().unwrap().1.read(cx);
-        (terminal.options().settings.show_raw_chars, terminal.show_debug_badge())
+        (
+            terminal.options().settings.show_raw_chars,
+            terminal.show_debug_badge(),
+        )
     });
     assert_eq!((raw_chars, badge), (false, false));
     assert!(!logs.text().contains("[RAW]"), "{}", logs.text());

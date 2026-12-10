@@ -16,8 +16,8 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{ElementExt as _, h_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, Anchor, App, Bounds, Context, DragMoveEvent, EntityId, MouseButton, Pixels, Point, ScrollHandle,
-    SharedString, Window, div, px,
+    Anchor, AnyElement, App, Bounds, Context, DragMoveEvent, EntityId, MouseButton, Pixels, Point,
+    ScrollHandle, SharedString, Window, div, px,
 };
 use treeterm_core::layout::{Maximize, Side};
 use treeterm_model::workspace_store::ActivityState;
@@ -88,7 +88,11 @@ pub struct DraggedTab {
 
 impl DraggedTab {
     pub fn new(id: &str, icon: &str, title: &str) -> Self {
-        Self { id: id.to_owned(), icon: icon.to_owned(), title: title.to_owned() }
+        Self {
+            id: id.to_owned(),
+            icon: icon.to_owned(),
+            title: title.to_owned(),
+        }
     }
 
     /// The tab's id.
@@ -123,8 +127,9 @@ type DropHint = Option<(String, Side)>;
 /// `None` without tabs.
 pub fn landing<T>(tabs: &[(T, Bounds<Pixels>)], pointer: Point<Pixels>) -> Option<(&T, Side)> {
     let (last, _) = tabs.last()?;
-    let before =
-        tabs.iter().find(|(_, tab)| pointer.y > tab.top() && pointer.y < tab.bottom() && pointer.x < tab.center().x);
+    let before = tabs.iter().find(|(_, tab)| {
+        pointer.y > tab.top() && pointer.y < tab.bottom() && pointer.x < tab.center().x
+    });
     Some(before.map_or((last, Side::After), |(tab, _)| (tab, Side::Before)))
 }
 
@@ -134,7 +139,15 @@ fn shown_tabs<'a>(scroll: &ScrollHandle, ids: &'a [String]) -> Vec<(&'a String, 
     let (viewport, offset) = (scroll.bounds(), scroll.offset());
     ids.iter()
         .zip(tab_bounds(scroll, ids.len()))
-        .map(|(id, tab)| (id, Bounds { origin: tab.origin + offset, size: tab.size }))
+        .map(|(id, tab)| {
+            (
+                id,
+                Bounds {
+                    origin: tab.origin + offset,
+                    size: tab.size,
+                },
+            )
+        })
         .filter(|(_, tab)| tab.right() > viewport.left() && tab.left() < viewport.right())
         .collect()
 }
@@ -152,7 +165,8 @@ fn drag_over(
     move |event, _, cx| {
         let pointer = event.event.position;
         let next = if event.bounds.contains(&pointer) && !docks_at_edge() {
-            landing(&shown_tabs(&scroll, &ids), pointer).map(|(tab, side)| (String::clone(tab), side))
+            landing(&shown_tabs(&scroll, &ids), pointer)
+                .map(|(tab, side)| (String::clone(tab), side))
         } else {
             None
         };
@@ -220,10 +234,17 @@ const EDGE: Pixels = px(0.5);
 
 /// The tabs not wholly inside the strip (flex-layout's `hiddenTabs`), by index: from the
 /// strip's `viewport`, its horizontal scroll `offset` and each tab's unscrolled bounds.
-pub fn hidden_tabs(viewport: Bounds<Pixels>, offset: Pixels, tabs: &[Bounds<Pixels>]) -> Vec<usize> {
+pub fn hidden_tabs(
+    viewport: Bounds<Pixels>,
+    offset: Pixels,
+    tabs: &[Bounds<Pixels>],
+) -> Vec<usize> {
     tabs.iter()
         .enumerate()
-        .filter(|(_, tab)| tab.left() + offset < viewport.left() - EDGE || tab.right() + offset > viewport.right() + EDGE)
+        .filter(|(_, tab)| {
+            tab.left() + offset < viewport.left() - EDGE
+                || tab.right() + offset > viewport.right() + EDGE
+        })
         .map(|(ix, _)| ix)
         .collect()
 }
@@ -231,30 +252,54 @@ pub fn hidden_tabs(viewport: Bounds<Pixels>, offset: Pixels, tabs: &[Bounds<Pixe
 /// The new-tab menu's corner on "+": right-aligned, opening leftward, once "+" ends 140px or
 /// more from the window's left edge; left-aligned before that (`NewTabDropdownMenu`).
 pub fn new_tab_menu_anchor(plus_right: Pixels) -> Anchor {
-    if plus_right >= px(140.) { Anchor::TopRight } else { Anchor::TopLeft }
+    if plus_right >= px(140.) {
+        Anchor::TopRight
+    } else {
+        Anchor::TopLeft
+    }
 }
 
 /// Each tab's bounds as last laid out, unscrolled.
 fn tab_bounds(scroll: &ScrollHandle, count: usize) -> Vec<Bounds<Pixels>> {
-    (0..count).map_while(|ix| scroll.bounds_for_item(ix)).collect()
+    (0..count)
+        .map_while(|ix| scroll.bounds_for_item(ix))
+        .collect()
 }
 
 impl TabStripState {
     fn hidden(&self, count: usize) -> Vec<usize> {
-        hidden_tabs(self.scroll.bounds(), self.scroll.offset().x, &tab_bounds(&self.scroll, count))
+        hidden_tabs(
+            self.scroll.bounds(),
+            self.scroll.offset().x,
+            &tab_bounds(&self.scroll, count),
+        )
     }
 }
 
 impl TabStrip {
     /// The strip, `id` naming it among the window's strips. `view` is the view that renders
     /// it: it renders again whenever a frame's layout leaves the strip out of date.
-    pub fn render(self, id: &str, state: &mut TabStripState, view: EntityId, cx: &App) -> AnyElement {
+    pub fn render(
+        self,
+        id: &str,
+        state: &mut TabStripState,
+        view: EntityId,
+        cx: &App,
+    ) -> AnyElement {
         let c = colors(cx);
-        let (secondary, primary, active_bg, hover) = (c.text_secondary, c.text_primary, c.bg_primary, c.bg_hover);
+        let (secondary, primary, active_bg, hover) =
+            (c.text_secondary, c.text_primary, c.bg_primary, c.bg_hover);
         let accent = c.accent;
         let painted = state.painted.get();
-        let active_ix = self.active.as_ref().and_then(|active| self.tabs.iter().position(|tab| &tab.id == active));
-        let wanted = self.active.clone().map(|tab| Reveal { tab, width: painted.width, overflowing: painted.overflowing });
+        let active_ix = self
+            .active
+            .as_ref()
+            .and_then(|active| self.tabs.iter().position(|tab| &tab.id == active));
+        let wanted = self.active.clone().map(|tab| Reveal {
+            tab,
+            width: painted.width,
+            overflowing: painted.overflowing,
+        });
         let requested = state.reveal_requested.take();
         // `scroll_to_item` measures against the last frame's strip, so not before there was one.
         if painted.width > px(0.) && (wanted != state.revealed || requested) {
@@ -274,7 +319,10 @@ impl TabStrip {
             let text = if is_active { primary } else { secondary };
             let (on_select, on_close) = (self.on_select.clone(), self.on_close.clone());
             let (select_id, close_id) = (tab.id.clone(), tab.id.clone());
-            let side = hint.as_ref().filter(|(over, _)| *over == tab.id).map(|(_, side)| *side);
+            let side = hint
+                .as_ref()
+                .filter(|(over, _)| *over == tab.id)
+                .map(|(_, side)| *side);
             // flex-layout's tab strip (`flexlayout-overrides.css`): tabs 31px high from a 2px
             // inset, rounded on top, 4px apart. Every closable tab, active or not, shows its
             // close button while hovered (`.flexlayout__tab_button_trailing` at `opacity: 0`
@@ -292,15 +340,22 @@ impl TabStrip {
                     .text_size(px(12.))
                     .text_color(text)
                     .when(is_active, |d| d.bg(active_bg))
-                    .when(!is_active, |d| d.hover(move |s| s.bg(hover).text_color(primary)))
+                    .when(!is_active, |d| {
+                        d.hover(move |s| s.bg(hover).text_color(primary))
+                    })
                     .cursor_pointer()
                     .child(div().flex_shrink_0().mr(px(6.)).child(tab.icon.clone()))
                     .child(div().whitespace_nowrap().child(tab.title.clone()))
                     // `TabActivityIndicator`, titled with its state.
                     .child(
-                        crate::ui::activity_glyph(SharedString::from(format!("tab-activity-{}", tab.id)), tab.activity, 10., text)
-                            .ml(px(4.))
-                            .tooltip(crate::ui::activity_hint(tab.activity)),
+                        crate::ui::activity_glyph(
+                            SharedString::from(format!("tab-activity-{}", tab.id)),
+                            tab.activity,
+                            10.,
+                            text,
+                        )
+                        .ml(px(4.))
+                        .tooltip(crate::ui::activity_hint(tab.activity)),
                     )
                     .when(tab.closable, |d| {
                         d.child(
@@ -315,7 +370,11 @@ impl TabStrip {
                                 .invisible()
                                 .group_hover(group.clone(), |d| d.visible())
                                 .hover(move |s| s.bg(hover))
-                                .child(crate::ui::icon(gpui_kit::assets::IconName::X, 11., secondary))
+                                .child(crate::ui::icon(
+                                    gpui_kit::assets::IconName::X,
+                                    11.,
+                                    secondary,
+                                ))
                                 .on_click(move |_, window, cx| {
                                     cx.stop_propagation();
                                     on_close(&close_id, window, cx);
@@ -324,13 +383,20 @@ impl TabStrip {
                     })
                     .on_click(move |_, window, cx| on_select(&select_id, window, cx))
                     .relative()
-                    .on_drag(DraggedTab::new(&tab.id, &tab.icon, &tab.title), |dragged, _, _, cx| {
-                        cx.new(|_| dragged.clone())
-                    })
+                    .on_drag(
+                        DraggedTab::new(&tab.id, &tab.icon, &tab.title),
+                        |dragged, _, _, cx| cx.new(|_| dragged.clone()),
+                    )
                     // flex-layout's drop outline in a tab strip: a 3px accent bar from 2px left
                     // of the edge the tab would land against.
                     .when_some(side, |d, side| {
-                        let bar = div().absolute().top_0().bottom_0().w(px(3.)).rounded(px(1.5)).bg(accent);
+                        let bar = div()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .w(px(3.))
+                            .rounded(px(1.5))
+                            .bg(accent);
                         d.child(match side {
                             Side::Before => bar.left(px(-2.)),
                             Side::After => bar.right(px(-1.)),
@@ -366,26 +432,43 @@ impl TabStrip {
                     crate::ui::Trigger::new(
                         crate::ui::item_action(SharedString::from(format!("new-tab-{id}")), cx)
                             .text_size(px(16.))
-                            .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("New tab").build(window, cx))
+                            .tooltip(|window, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new("New tab")
+                                    .build(window, cx)
+                            })
                             .child("+"),
                     )
-                    .dropdown_menu_with_anchor(anchor, move |mut menu, _window, _cx| {
-                        for app in apps.iter() {
-                            // `.app-menu-item`: a 16px centred icon, 8px gap, the name (13px).
-                            let (icon, name) = (app.icon.clone(), app.name.clone());
-                            let item = PopupMenuItem::element(move |_, _| {
-                                h_flex()
-                                    .h(px(29.5))
-                                    .gap(px(8.))
-                                    .text_size(px(13.))
-                                    .child(div().w(px(16.)).flex_shrink_0().flex().justify_center().child(icon.clone()))
-                                    .child(div().flex_1().whitespace_nowrap().child(name.clone()))
-                            });
-                            let (on_new_tab, app_id) = (on_new_tab.clone(), app.id.clone());
-                            menu = menu.item(item.on_click(move |_, window, cx| on_new_tab(&app_id, window, cx)));
-                        }
-                        menu
-                    }),
+                    .dropdown_menu_with_anchor(
+                        anchor,
+                        move |mut menu, _window, _cx| {
+                            for app in apps.iter() {
+                                // `.app-menu-item`: a 16px centred icon, 8px gap, the name (13px).
+                                let (icon, name) = (app.icon.clone(), app.name.clone());
+                                let item = PopupMenuItem::element(move |_, _| {
+                                    h_flex()
+                                        .h(px(29.5))
+                                        .gap(px(8.))
+                                        .text_size(px(13.))
+                                        .child(
+                                            div()
+                                                .w(px(16.))
+                                                .flex_shrink_0()
+                                                .flex()
+                                                .justify_center()
+                                                .child(icon.clone()),
+                                        )
+                                        .child(
+                                            div().flex_1().whitespace_nowrap().child(name.clone()),
+                                        )
+                                });
+                                let (on_new_tab, app_id) = (on_new_tab.clone(), app.id.clone());
+                                menu = menu.item(item.on_click(move |_, window, cx| {
+                                    on_new_tab(&app_id, window, cx)
+                                }));
+                            }
+                            menu
+                        },
+                    ),
                 )
                 .on_prepaint(move |bounds, _, _| {
                     let mut painted = measured.get();
@@ -415,32 +498,48 @@ impl TabStrip {
                         .text_color(secondary)
                         .cursor_pointer()
                         .hover(move |s| s.bg(hover).text_color(primary))
-                        .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Hidden tabs").build(window, cx))
-                        .child(div().w(px(12.)).flex().justify_center().text_size(px(9.)).child("▼"))
+                        .tooltip(|window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new("Hidden tabs")
+                                .build(window, cx)
+                        })
+                        .child(
+                            div()
+                                .w(px(12.))
+                                .flex()
+                                .justify_center()
+                                .text_size(px(9.))
+                                .child("▼"),
+                        )
                         .child(div().child(hidden.len().to_string())),
                 )
-                .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, window, _cx| {
-                    // `.flexlayout__popup_menu_container`: at most half the height, scrolling.
-                    menu = menu.scrollable(true).max_h(window.viewport_size().height / 2.);
-                    for (tab_id, icon, title) in &entries {
-                        // `.flexlayout__popup_menu_item` holding the tab's stamp: icon, title.
-                        let (icon, title) = (icon.clone(), title.clone());
-                        let item = PopupMenuItem::element(move |_, _| {
-                            h_flex()
-                                .py(px(2.))
-                                .gap(px(3.6))
-                                .text_size(px(12.))
-                                .child(div().flex_shrink_0().mr(px(6.)).child(icon.clone()))
-                                .child(div().whitespace_nowrap().child(title.clone()))
-                        });
-                        let (on_select, requested, tab_id) = (on_select.clone(), requested.clone(), tab_id.clone());
-                        menu = menu.item(item.on_click(move |_, window, cx| {
-                            requested.set(true);
-                            on_select(&tab_id, window, cx);
-                        }));
-                    }
-                    menu
-                }),
+                .dropdown_menu_with_anchor(
+                    Anchor::TopRight,
+                    move |mut menu, window, _cx| {
+                        // `.flexlayout__popup_menu_container`: at most half the height, scrolling.
+                        menu = menu
+                            .scrollable(true)
+                            .max_h(window.viewport_size().height / 2.);
+                        for (tab_id, icon, title) in &entries {
+                            // `.flexlayout__popup_menu_item` holding the tab's stamp: icon, title.
+                            let (icon, title) = (icon.clone(), title.clone());
+                            let item = PopupMenuItem::element(move |_, _| {
+                                h_flex()
+                                    .py(px(2.))
+                                    .gap(px(3.6))
+                                    .text_size(px(12.))
+                                    .child(div().flex_shrink_0().mr(px(6.)).child(icon.clone()))
+                                    .child(div().whitespace_nowrap().child(title.clone()))
+                            });
+                            let (on_select, requested, tab_id) =
+                                (on_select.clone(), requested.clone(), tab_id.clone());
+                            menu = menu.item(item.on_click(move |_, window, cx| {
+                                requested.set(true);
+                                on_select(&tab_id, window, cx);
+                            }));
+                        }
+                        menu
+                    },
+                ),
             )
         });
 
@@ -460,7 +559,9 @@ impl TabStrip {
                 .text_color(secondary)
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover).text_color(primary))
-                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(title).build(window, cx))
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(title).build(window, cx)
+                })
                 .child(gpui_kit::component::Icon::new(icon).size(px(12.)))
                 .on_click(move |_, window, cx| on_maximize(window, cx))
         });
@@ -485,15 +586,29 @@ impl TabStrip {
         // coming or going, a tab added or closed), render again.
         let check = {
             let (scroll, measured) = (state.scroll.clone(), state.painted.clone());
-            let (count, active, revealed) = (self.tabs.len(), self.active.clone(), state.revealed.clone());
+            let (count, active, revealed) =
+                (self.tabs.len(), self.active.clone(), state.revealed.clone());
             let rendered = hidden.clone();
             move |bounds: Bounds<Pixels>, window: &mut Window, _: &mut App| {
-                let now = Painted { width: bounds.size.width, overflowing: !rendered.is_empty(), ..measured.get() };
+                let now = Painted {
+                    width: bounds.size.width,
+                    overflowing: !rendered.is_empty(),
+                    ..measured.get()
+                };
                 measured.set(now);
                 let unrevealed = active.is_some_and(|tab| {
-                    revealed != Some(Reveal { tab, width: now.width, overflowing: now.overflowing })
+                    revealed
+                        != Some(Reveal {
+                            tab,
+                            width: now.width,
+                            overflowing: now.overflowing,
+                        })
                 });
-                let moved = hidden_tabs(scroll.bounds(), scroll.offset().x, &tab_bounds(&scroll, count)) != rendered;
+                let moved = hidden_tabs(
+                    scroll.bounds(),
+                    scroll.offset().x,
+                    &tab_bounds(&scroll, count),
+                ) != rendered;
                 if unrevealed || moved || new_tab_menu_anchor(now.plus_right) != anchor {
                     window.on_next_frame(move |_, cx| cx.notify(view));
                 }
@@ -504,7 +619,8 @@ impl TabStrip {
         // tab (flex-layout's `tabStripRect`). A press on it activates the tabset, and a
         // double-click toggles its maximize (`onPointerDown`, `onDoubleClick`).
         let ids = self.tabs.iter().map(|tab| tab.id.clone()).collect();
-        let (on_activate, on_maximize, maximize) = (self.on_activate, self.on_maximize, self.maximize);
+        let (on_activate, on_maximize, maximize) =
+            (self.on_activate, self.on_maximize, self.maximize);
         h_flex()
             .on_drag_move(drag_over(ids, state, self.docks_at_edge, view))
             .on_drop(drop_on(state, self.on_move, view))
@@ -540,7 +656,10 @@ impl TabStrip {
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::{Modifiers, MouseButton, MouseMoveEvent, Render, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext, TouchPhase, VisualTestContext, bounds, point, size};
+    use gpui_kit::{
+        Modifiers, MouseButton, MouseMoveEvent, Render, ScrollDelta, ScrollEvent, ScrollSource,
+        TestAppContext, TouchPhase, VisualTestContext, bounds, point, size,
+    };
 
     use super::*;
 
@@ -551,7 +670,10 @@ mod tests {
     #[test]
     fn tabs_inside_the_strip_are_shown() {
         let viewport = span(100., 400.);
-        assert_eq!(hidden_tabs(viewport, px(0.), &[span(100., 200.), span(200., 400.)]), Vec::<usize>::new());
+        assert_eq!(
+            hidden_tabs(viewport, px(0.), &[span(100., 200.), span(200., 400.)]),
+            Vec::<usize>::new()
+        );
         assert_eq!(hidden_tabs(viewport, px(0.), &[]), Vec::<usize>::new());
     }
 
@@ -603,11 +725,19 @@ mod tests {
             let strip = TabStrip {
                 tabs,
                 active: self.active.clone(),
-                apps: vec![NewTabApp { id: "terminal".to_owned(), name: "Terminal".to_owned(), icon: ">_".to_owned() }],
-                on_select: Rc::new(move |tab, _, _| selects.borrow_mut().push(format!("select {tab}"))),
+                apps: vec![NewTabApp {
+                    id: "terminal".to_owned(),
+                    name: "Terminal".to_owned(),
+                    icon: ">_".to_owned(),
+                }],
+                on_select: Rc::new(move |tab, _, _| {
+                    selects.borrow_mut().push(format!("select {tab}"))
+                }),
                 on_close: none.clone(),
                 on_move: Rc::new(move |dragged, target, side, _, _| {
-                    moves.borrow_mut().push(format!("move {dragged} {target} {side:?}"));
+                    moves
+                        .borrow_mut()
+                        .push(format!("move {dragged} {target} {side:?}"));
                 }),
                 on_new_tab: none,
                 on_activate: {
@@ -625,7 +755,10 @@ mod tests {
                 },
             };
             let view = cx.entity_id();
-            div().pl(px(200.)).w(px(600.)).child(strip.render("test", &mut self.state, view, cx))
+            div()
+                .pl(px(200.))
+                .w(px(600.))
+                .child(strip.render("test", &mut self.state, view, cx))
         }
     }
 
@@ -640,7 +773,11 @@ mod tests {
         }
     }
 
-    fn strip<'a>(count: usize, active: &str, cx: &'a mut TestAppContext) -> (gpui_kit::Entity<Host>, &'a mut VisualTestContext) {
+    fn strip<'a>(
+        count: usize,
+        active: &str,
+        cx: &'a mut TestAppContext,
+    ) -> (gpui_kit::Entity<Host>, &'a mut VisualTestContext) {
         strip_with(count, active, Maximize::Unavailable, cx)
     }
 
@@ -707,7 +844,10 @@ mod tests {
         assert_eq!(presses(&host, cx), ["maximize", "activate"]);
         // On a tab too (flex-layout's tabs cannot be renamed, so theirs reaches the strip).
         press(tab_at(&host, 1, cx).center(), 2, cx);
-        assert_eq!(presses(&host, cx), ["maximize", "activate", "maximize", "activate"]);
+        assert_eq!(
+            presses(&host, cx),
+            ["maximize", "activate", "maximize", "activate"]
+        );
     }
 
     #[gpui_kit::test]
@@ -724,7 +864,11 @@ mod tests {
         let (host, cx) = strip_with(2, "t0", Maximize::Maximized, cx);
         let toggle = point(px(598. - 3.6 - 7.), tab_at(&host, 0, cx).center().y);
         press(toggle, 1, cx);
-        assert_eq!(presses(&host, cx), ["maximize"], "the toolbar is not the strip");
+        assert_eq!(
+            presses(&host, cx),
+            ["maximize"],
+            "the toolbar is not the strip"
+        );
         // Left of it, the strip (no "+" there).
         press(point(toggle.x - px(12.), toggle.y), 1, cx);
         assert_eq!(presses(&host, cx), ["maximize", "activate"]);
@@ -746,7 +890,13 @@ mod tests {
         let (host, cx) = strip(2, "t1", cx);
         let painted = painted(&host, cx);
         assert!(!painted.overflowing);
-        let last = cx.update(|_, cx| host.read(cx).state.scroll.bounds_for_item(1).expect("laid out"));
+        let last = cx.update(|_, cx| {
+            host.read(cx)
+                .state
+                .scroll
+                .bounds_for_item(1)
+                .expect("laid out")
+        });
         // The tab, the strip's 4px padding, then "+" 5px in and 24px wide.
         assert_eq!(painted.plus_right, last.right() + px(4. + 5. + 24.));
     }
@@ -756,7 +906,11 @@ mod tests {
         let (host, cx) = strip(25, "t24", cx);
         let painted = painted(&host, cx);
         assert!(painted.overflowing);
-        assert!(painted.plus_right <= px(600.), "+ ends at {:?}", painted.plus_right);
+        assert!(
+            painted.plus_right <= px(600.),
+            "+ ends at {:?}",
+            painted.plus_right
+        );
         assert!(shown(&host, 24, cx), "the active last tab is in view");
         assert!(!shown(&host, 0, cx), "the first tab is scrolled out");
 
@@ -769,14 +923,21 @@ mod tests {
         assert!(shown(&host, 0, cx));
         assert!(!shown(&host, 24, cx));
         // Flush with the strip's edge, as flex-layout places it: the 4px inset scrolls away.
-        assert_eq!(cx.update(|_, cx| host.read(cx).state.scroll.offset().x), px(-4.));
+        assert_eq!(
+            cx.update(|_, cx| host.read(cx).state.scroll.offset().x),
+            px(-4.)
+        );
     }
 
     #[gpui_kit::test]
     fn a_wheel_scroll_moves_the_strip_and_stays(cx: &mut TestAppContext) {
         let (host, cx) = strip(25, "t0", cx);
         let position = point(px(300.), px(15.));
-        cx.simulate_event(MouseMoveEvent { position, pressed_button: None, modifiers: Modifiers::default() });
+        cx.simulate_event(MouseMoveEvent {
+            position,
+            pressed_button: None,
+            modifiers: Modifiers::default(),
+        });
         cx.simulate_event(ScrollEvent {
             position,
             delta: ScrollDelta::Pixels(point(px(0.), px(-150.))),
@@ -785,8 +946,14 @@ mod tests {
             source: ScrollSource::Pointer,
         });
         settle(cx);
-        assert_eq!(cx.update(|_, cx| host.read(cx).state.scroll.offset().x), px(-150.));
-        assert!(!shown(&host, 0, cx), "the wheel scrolled the active tab out, and it stays out");
+        assert_eq!(
+            cx.update(|_, cx| host.read(cx).state.scroll.offset().x),
+            px(-150.)
+        );
+        assert!(
+            !shown(&host, 0, cx),
+            "the wheel scrolled the active tab out, and it stays out"
+        );
 
         // Picking the active tab from the Hidden tabs menu brings it back.
         host.update(cx, |host, cx| {
@@ -800,9 +967,16 @@ mod tests {
     #[test]
     fn a_dropped_tab_lands_before_the_first_tab_whose_middle_is_right_of_the_pointer() {
         // Three tabs 4px apart, in a row from 2px below the strip's top to its rule at 33px.
-        let tab = |left: f32, right: f32| bounds(point(px(left), px(2.)), size(px(right - left), px(31.)));
-        let tabs = [("a", tab(100., 200.)), ("b", tab(204., 304.)), ("c", tab(308., 408.))];
-        let at = |x: f32, y: f32| landing(&tabs, point(px(x), px(y))).map(|(tab, side)| (*tab, side));
+        let tab = |left: f32, right: f32| {
+            bounds(point(px(left), px(2.)), size(px(right - left), px(31.)))
+        };
+        let tabs = [
+            ("a", tab(100., 200.)),
+            ("b", tab(204., 304.)),
+            ("c", tab(308., 408.)),
+        ];
+        let at =
+            |x: f32, y: f32| landing(&tabs, point(px(x), px(y))).map(|(tab, side)| (*tab, side));
         // Left of a's middle, the strip's edge included: before a.
         assert_eq!(at(97., 15.), Some(("a", Side::Before)));
         assert_eq!(at(149., 15.), Some(("a", Side::Before)));
@@ -822,8 +996,18 @@ mod tests {
         assert_eq!(landing::<&str>(&[], point(px(120.), px(15.))), None);
     }
 
-    fn tab_at(host: &gpui_kit::Entity<Host>, ix: usize, cx: &mut VisualTestContext) -> Bounds<Pixels> {
-        cx.update(|_, cx| host.read(cx).state.scroll.bounds_for_item(ix).expect("laid out"))
+    fn tab_at(
+        host: &gpui_kit::Entity<Host>,
+        ix: usize,
+        cx: &mut VisualTestContext,
+    ) -> Bounds<Pixels> {
+        cx.update(|_, cx| {
+            host.read(cx)
+                .state
+                .scroll
+                .bounds_for_item(ix)
+                .expect("laid out")
+        })
     }
 
     fn hint(host: &gpui_kit::Entity<Host>, cx: &mut VisualTestContext) -> DropHint {
@@ -844,7 +1028,10 @@ mod tests {
         cx.simulate_mouse_move(from, None, Modifiers::default());
         cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
         cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::default());
-        assert!(cx.update(|_, cx| cx.has_active_drag()), "a tab is being dragged");
+        assert!(
+            cx.update(|_, cx| cx.has_active_drag()),
+            "a tab is being dragged"
+        );
         drag_to(to, cx);
     }
 
@@ -853,7 +1040,9 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn a_dragged_tab_lands_between_the_tabs_whose_middles_the_pointer_is_between(cx: &mut TestAppContext) {
+    fn a_dragged_tab_lands_between_the_tabs_whose_middles_the_pointer_is_between(
+        cx: &mut TestAppContext,
+    ) {
         // Two tabs fit the strip.
         let (host, cx) = strip(2, "t0", cx);
         let (first, second) = (tab_at(&host, 0, cx), tab_at(&host, 1, cx));
@@ -871,7 +1060,11 @@ mod tests {
         settle(cx);
 
         cx.simulate_mouse_up(left_of_first, MouseButton::Left, Modifiers::default());
-        assert_eq!(log(&host, cx), ["move t1 t0 Before"], "a drag is not a click");
+        assert_eq!(
+            log(&host, cx),
+            ["move t1 t0 Before"],
+            "a drag is not a click"
+        );
         assert_eq!(hint(&host, cx), None);
     }
 
@@ -909,11 +1102,21 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn a_tab_dropped_in_the_gap_between_two_tabs_lands_before_the_right_one(cx: &mut TestAppContext) {
+    fn a_tab_dropped_in_the_gap_between_two_tabs_lands_before_the_right_one(
+        cx: &mut TestAppContext,
+    ) {
         let (host, cx) = strip(3, "t0", cx);
-        let (first, second, third) = (tab_at(&host, 0, cx), tab_at(&host, 1, cx), tab_at(&host, 2, cx));
+        let (first, second, third) = (
+            tab_at(&host, 0, cx),
+            tab_at(&host, 1, cx),
+            tab_at(&host, 2, cx),
+        );
         let row = second.center().y;
-        assert_eq!(third.left() - second.right(), px(4.), "the tabs are 4px apart");
+        assert_eq!(
+            third.left() - second.right(),
+            px(4.),
+            "the tabs are 4px apart"
+        );
         let gap = point(second.right() + px(2.), row);
 
         // From the middle tab's right half, across the gap, to the right tab's left half: the
@@ -934,7 +1137,11 @@ mod tests {
     fn a_tab_dragged_off_the_strip_lands_nowhere(cx: &mut TestAppContext) {
         let (host, cx) = strip(2, "t0", cx);
         let (first, second) = (tab_at(&host, 0, cx), tab_at(&host, 1, cx));
-        drag(second.center(), point(first.left() + px(4.), first.center().y), cx);
+        drag(
+            second.center(),
+            point(first.left() + px(4.), first.center().y),
+            cx,
+        );
         assert_eq!(hint(&host, cx), hinted("t0", Side::Before));
 
         let below = point(first.center().x, first.bottom() + px(40.));
@@ -948,7 +1155,11 @@ mod tests {
     fn a_tab_on_an_edge_dock_of_the_layout_lands_nowhere_in_the_strip(cx: &mut TestAppContext) {
         let (host, cx) = strip(2, "t0", cx);
         let (first, second) = (tab_at(&host, 0, cx), tab_at(&host, 1, cx));
-        drag(second.center(), point(first.left() + px(4.), first.center().y), cx);
+        drag(
+            second.center(),
+            point(first.left() + px(4.), first.center().y),
+            cx,
+        );
         assert_eq!(hint(&host, cx), hinted("t0", Side::Before));
 
         // The layout docks it at its edge there: the strip shows nothing, and takes no drop.
@@ -968,7 +1179,10 @@ mod tests {
         let ids: Vec<String> = (0..25).map(|ix| format!("t{ix}")).collect();
         let last_shown = cx.update(|_, cx| {
             let shown = shown_tabs(&host.read(cx).state.scroll, &ids);
-            shown.last().map(|(id, _)| (*id).clone()).expect("a tab is shown")
+            shown
+                .last()
+                .map(|(id, _)| (*id).clone())
+                .expect("a tab is shown")
         });
         // The last tab lies past the strip's right edge, under "+" and the Hidden tabs button.
         assert!(tab_at(&host, 24, cx).left() > viewport.right());
@@ -977,7 +1191,10 @@ mod tests {
         // Over "+" and the Hidden tabs button, the tab lands beside the last tab shown.
         let past = point(viewport.right() + px(20.), viewport.center().y);
         drag(tab_at(&host, 0, cx).center(), past, cx);
-        assert_eq!(hint(&host, cx).map(|(tab, _)| tab), Some(last_shown.clone()));
+        assert_eq!(
+            hint(&host, cx).map(|(tab, _)| tab),
+            Some(last_shown.clone())
+        );
         drag_to(point(past.x, viewport.top() + px(1.)), cx);
         assert_eq!(hint(&host, cx), Some((last_shown, Side::After)));
     }

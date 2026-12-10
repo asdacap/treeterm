@@ -4,10 +4,12 @@ use std::collections::HashSet;
 
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Context, Entity, FontWeight, Hsla, SharedString, Subscription, Window, div, px, rgb};
+use gpui_kit::{
+    AnyElement, Context, Entity, FontWeight, Hsla, SharedString, Subscription, Window, div, px, rgb,
+};
 use treeterm_model::tool_tabs::analyzer_history::{
-    AnalyzerHistory, HistorySource, buffer_preview, clock, kind_pill, response_preview, summarize, transition_extra,
-    transition_kind,
+    AnalyzerHistory, HistorySource, buffer_preview, clock, kind_pill, response_preview, summarize,
+    transition_extra, transition_kind,
 };
 
 use crate::ui::{MONO, normal_line, text_button};
@@ -47,15 +49,32 @@ fn pill(text: impl Into<SharedString>, background: u32, fg: u32, mono: bool) -> 
 
 /// An 11px monospace span.
 fn mono(text: impl Into<SharedString>, color: u32) -> gpui_kit::Div {
-    div().flex_shrink_0().font_family(MONO).text_color(rgb(color)).child(text.into())
+    div()
+        .flex_shrink_0()
+        .font_family(MONO)
+        .text_color(rgb(color))
+        .child(text.into())
 }
 
 /// A section heading: the `h3` (18.72px bold) with its entry count.
 fn heading(title: &'static str, count: usize) -> gpui_kit::Div {
     h_flex()
         .gap(px(12.))
-        .child(div().text_size(px(18.72)).line_height(px(22.)).font_weight(FontWeight::BOLD).text_color(rgb(LIGHT)).child(title))
-        .child(div().text_size(px(12.)).line_height(normal_line(12.)).text_color(rgb(GREY)).child(format!("{count} entries")))
+        .child(
+            div()
+                .text_size(px(18.72))
+                .line_height(px(22.))
+                .font_weight(FontWeight::BOLD)
+                .text_color(rgb(LIGHT))
+                .child(title),
+        )
+        .child(
+            div()
+                .text_size(px(12.))
+                .line_height(normal_line(12.))
+                .text_color(rgb(GREY))
+                .child(format!("{count} entries")),
+        )
 }
 
 /// The bordered row every entry sits in, its body and Debug button side by side.
@@ -74,24 +93,45 @@ fn entry(body: gpui_kit::Div, debug: AnyElement) -> gpui_kit::Div {
 }
 
 fn empty(text: &'static str) -> gpui_kit::Div {
-    div().p(px(8.)).text_size(px(13.)).line_height(normal_line(13.)).text_color(rgb(GREY)).child(text)
+    div()
+        .p(px(8.))
+        .text_size(px(13.))
+        .line_height(normal_line(13.))
+        .text_color(rgb(GREY))
+        .child(text)
 }
 
 impl AnalyzerHistoryView {
     pub fn new(model: Entity<AnalyzerHistory>, cx: &mut Context<Self>) -> Self {
         let observe = cx.observe(&model, |_, _, cx| cx.notify());
-        Self { model, open: HashSet::new(), _observe: observe }
+        Self {
+            model,
+            open: HashSet::new(),
+            _observe: observe,
+        }
     }
 
     /// A `pre` (11px monospace, wrapping) that expands on click; `boxed` ones sit on #1a1a1a.
-    fn fold(&self, fold: Fold, full: String, collapsed: String, color: u32, boxed: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn fold(
+        &self,
+        fold: Fold,
+        full: String,
+        collapsed: String,
+        color: u32,
+        boxed: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let id = SharedString::from(match fold {
             Fold::Snapshot(i) => format!("snapshot-{i}"),
             Fold::Buffer(i) => format!("buffer-{i}"),
             Fold::Response(i) => format!("response-{i}"),
             Fold::Prompt(i) => format!("prompt-{i}"),
         });
-        let text = if self.open.contains(&fold) { full } else { collapsed };
+        let text = if self.open.contains(&fold) {
+            full
+        } else {
+            collapsed
+        };
         div()
             .id(id)
             .min_w_0()
@@ -101,7 +141,11 @@ impl AnalyzerHistoryView {
             .text_color(rgb(color))
             .cursor_pointer()
             .when(boxed, |d| d.p(px(4.)).rounded(px(3.)).bg(rgb(0x1a1a1a)))
-            .children(text.lines().map(|line| div().min_h(normal_line(11.)).child(line.to_owned())).collect::<Vec<_>>())
+            .children(
+                text.lines()
+                    .map(|line| div().min_h(normal_line(11.)).child(line.to_owned()))
+                    .collect::<Vec<_>>(),
+            )
             .on_click(cx.listener(move |view, _, _, cx| {
                 if !view.open.remove(&fold) {
                     view.open.insert(fold);
@@ -113,9 +157,18 @@ impl AnalyzerHistoryView {
 
     fn debug_button(&self, id: String, buffer: String) -> AnyElement {
         let model = self.model.clone();
-        text_button(SharedString::from(id), "Debug", 11., (4., 8.), rgb(LIGHT), rgb(0x333333), rgb(0x555555), 4.)
-            .on_click(move |_, _, cx| model.update(cx, |m, cx| m.debug(&buffer, cx)))
-            .into_any_element()
+        text_button(
+            SharedString::from(id),
+            "Debug",
+            11.,
+            (4., 8.),
+            rgb(LIGHT),
+            rgb(0x333333),
+            rgb(0x555555),
+            4.,
+        )
+        .on_click(move |_, _, cx| model.update(cx, |m, cx| m.debug(&buffer, cx)))
+        .into_any_element()
     }
 
     fn transitions(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -139,14 +192,38 @@ impl AnalyzerHistoryView {
                         .text_size(px(11.))
                         .line_height(normal_line(11.))
                         .child(mono(clock(transition.timestamp), GREY))
-                        .child(mono(format!("{} → {}", transition.from.as_str(), transition.to.as_str()), LIGHT))
-                        .child(pill(transition_kind(&transition.detail), 0x555555, 0xffffff, false))
-                        .when(!extra.is_empty(), |row| row.child(div().text_color(rgb(GREY)).child(extra))),
+                        .child(mono(
+                            format!("{} → {}", transition.from.as_str(), transition.to.as_str()),
+                            LIGHT,
+                        ))
+                        .child(pill(
+                            transition_kind(&transition.detail),
+                            0x555555,
+                            0xffffff,
+                            false,
+                        ))
+                        .when(!extra.is_empty(), |row| {
+                            row.child(div().text_color(rgb(GREY)).child(extra))
+                        }),
                 )
-                .child(self.fold(Fold::Snapshot(index), snapshot.clone(), buffer_preview(&snapshot), 0x666666, false, cx));
-            list = list.child(entry(body, self.debug_button(format!("debug-transition-{index}"), snapshot)));
+                .child(self.fold(
+                    Fold::Snapshot(index),
+                    snapshot.clone(),
+                    buffer_preview(&snapshot),
+                    0x666666,
+                    false,
+                    cx,
+                ));
+            list = list.child(entry(
+                body,
+                self.debug_button(format!("debug-transition-{index}"), snapshot),
+            ));
         }
-        v_flex().gap(px(12.)).child(heading("Activity Transitions", count)).child(list).into_any_element()
+        v_flex()
+            .gap(px(12.))
+            .child(heading("Activity Transitions", count))
+            .child(list)
+            .into_any_element()
     }
 
     fn calls(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -168,15 +245,28 @@ impl AnalyzerHistoryView {
                     .child(mono(clock(call.timestamp), GREY))
                     .child(pill(kind, kind_color, 0xffffff, false))
                     .child(mono(call.model.clone(), GREY))
-                    .when(summary.cached, |row| row.child(pill("cached", 0x2e7d32, 0xffffff, false)))
-                    .when_some(summary.duration, |row, duration| {
-                        row.child(pill(format!("{}ms", duration.as_millis()), 0x555555, 0xdddddd, true))
+                    .when(summary.cached, |row| {
+                        row.child(pill("cached", 0x2e7d32, 0xffffff, false))
                     })
-                    .when(summary.error.is_some(), |row| row.child(pill("error", 0xf44747, 0xffffff, false))),
+                    .when_some(summary.duration, |row, duration| {
+                        row.child(pill(
+                            format!("{}ms", duration.as_millis()),
+                            0x555555,
+                            0xdddddd,
+                            true,
+                        ))
+                    })
+                    .when(summary.error.is_some(), |row| {
+                        row.child(pill("error", 0xf44747, 0xffffff, false))
+                    }),
             );
             if let Some(message) = &summary.error {
                 body = body.child(
-                    div().text_size(px(12.)).line_height(normal_line(12.)).text_color(rgb(0xf44747)).child(message.clone()),
+                    div()
+                        .text_size(px(12.))
+                        .line_height(normal_line(12.))
+                        .text_color(rgb(0xf44747))
+                        .child(message.clone()),
                 );
             }
             body = body.child(self.fold(
@@ -189,7 +279,14 @@ impl AnalyzerHistoryView {
             ));
             if !summary.response.is_empty() {
                 let collapsed = response_preview(&summary.response);
-                body = body.child(self.fold(Fold::Response(index), summary.response.clone(), collapsed, 0x23d18b, true, cx));
+                body = body.child(self.fold(
+                    Fold::Response(index),
+                    summary.response.clone(),
+                    collapsed,
+                    0x23d18b,
+                    true,
+                    cx,
+                ));
             }
             if let Some(prompt) = summary.system_prompt {
                 body = body.child(self.fold(
@@ -201,16 +298,28 @@ impl AnalyzerHistoryView {
                     cx,
                 ));
             }
-            list = list.child(entry(body, self.debug_button(format!("debug-call-{index}"), call.buffer_text.clone())));
+            list = list.child(entry(
+                body,
+                self.debug_button(format!("debug-call-{index}"), call.buffer_text.clone()),
+            ));
         }
         Some(
             v_flex()
                 .gap(px(12.))
                 .child(
                     heading("Analyzer History", count).child(
-                        text_button("analyzer-refresh", "Refresh", 12., (4., 12.), rgb(LIGHT), rgb(0x333333), rgb(0x555555), 4.)
-                            // The list follows the analyzer live; Refresh just redraws it.
-                            .on_click(cx.listener(|_, _, _, cx| cx.notify())),
+                        text_button(
+                            "analyzer-refresh",
+                            "Refresh",
+                            12.,
+                            (4., 12.),
+                            rgb(LIGHT),
+                            rgb(0x333333),
+                            rgb(0x555555),
+                            4.,
+                        )
+                        // The list follows the analyzer live; Refresh just redraws it.
+                        .on_click(cx.listener(|_, _, _, cx| cx.notify())),
                     ),
                 )
                 .child(list)
@@ -223,7 +332,11 @@ impl Render for AnalyzerHistoryView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if *self.model.read(cx).source() == HistorySource::Missing {
             let error: Hsla = rgb(0xf14c4c).into();
-            return v_flex().id("analyzer-history").p(px(16.)).text_color(error).child("Invalid state: missing sourceTabId");
+            return v_flex()
+                .id("analyzer-history")
+                .p(px(16.))
+                .text_color(error)
+                .child("Invalid state: missing sourceTabId");
         }
         let transitions = self.transitions(cx);
         let calls = self.calls(cx);

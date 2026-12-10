@@ -56,12 +56,20 @@ impl Scrollbar {
 
     /// The thumb for a viewport of `rows` lines over `history` lines of scrollback, with
     /// the view `offset` lines up from the bottom.
-    pub fn new(element: Bounds<Pixels>, rows: usize, history: usize, offset: usize) -> Option<Self> {
+    pub fn new(
+        element: Bounds<Pixels>,
+        rows: usize,
+        history: usize,
+        offset: usize,
+    ) -> Option<Self> {
         if history == 0 {
             return None;
         }
         let track = Bounds::new(
-            point(element.origin.x + element.size.width - Self::WIDTH, element.origin.y),
+            point(
+                element.origin.x + element.size.width - Self::WIDTH,
+                element.origin.y,
+            ),
             size(Self::WIDTH, element.size.height),
         );
         let total = (rows + history) as f32;
@@ -119,7 +127,10 @@ impl Geometry {
     /// Whether `position` is over a cell: not the padding, the scrollbar or the strip the
     /// column limit leaves unused.
     pub fn contains(&self, position: Point<Pixels>) -> bool {
-        let grid = size(self.cell.width * self.cols as f32, self.cell.height * self.rows as f32);
+        let grid = size(
+            self.cell.width * self.cols as f32,
+            self.cell.height * self.rows as f32,
+        );
         Bounds::new(self.origin, grid).contains(&position)
     }
 
@@ -153,8 +164,16 @@ impl TermFont {
             ])),
             fallbacks: (!self.fallbacks.is_empty())
                 .then(|| FontFallbacks::from_fonts(self.fallbacks.clone())),
-            weight: if bold { FontWeight::BOLD } else { FontWeight::NORMAL },
-            style: if italic { FontStyle::Italic } else { FontStyle::Normal },
+            weight: if bold {
+                FontWeight::BOLD
+            } else {
+                FontWeight::NORMAL
+            },
+            style: if italic {
+                FontStyle::Italic
+            } else {
+                FontStyle::Normal
+            },
         }
     }
 
@@ -345,9 +364,12 @@ impl Element for TerminalElement {
         let cols = term.columns();
         let rows = term.screen_lines();
         let scrollbar = match model.options().scrollbar {
-            ScrollbarVisibility::Shown => {
-                Scrollbar::new(bounds, rows, term.history_size(), term.grid().display_offset())
-            }
+            ScrollbarVisibility::Shown => Scrollbar::new(
+                bounds,
+                rows,
+                term.history_size(),
+                term.grid().display_offset(),
+            ),
             ScrollbarVisibility::Hidden => None,
         };
         let geometry = Geometry {
@@ -362,7 +384,9 @@ impl Element for TerminalElement {
         let overrides = content.colors;
         let background_rgb = self.palette.background();
         let background = hsla(background_rgb);
-        let default_fg = self.palette.resolve(overrides, Color::Named(NamedColor::Foreground));
+        let default_fg = self
+            .palette
+            .resolve(overrides, Color::Named(NamedColor::Foreground));
         let selection = content.selection;
         let display_offset = content.display_offset;
         let mut rects: Vec<(Bounds<Pixels>, Hsla)> = Vec::new();
@@ -380,17 +404,18 @@ impl Element for TerminalElement {
             let y = inner.origin.y + cell.height * row as f32;
             let mut segments: Vec<Segment> = Vec::new();
             let mut bg_run: Option<(usize, Rgb)> = None;
-            let flush_bg = |rects: &mut Vec<(Bounds<Pixels>, Hsla)>, run: Option<(usize, Rgb)>, end: usize| {
-                if let Some((start, color)) = run {
-                    rects.push((
-                        Bounds::new(
-                            point(inner.origin.x + cell.width * start as f32, y),
-                            size(cell.width * (end - start) as f32, cell.height),
-                        ),
-                        hsla(color),
-                    ));
-                }
-            };
+            let flush_bg =
+                |rects: &mut Vec<(Bounds<Pixels>, Hsla)>, run: Option<(usize, Rgb)>, end: usize| {
+                    if let Some((start, color)) = run {
+                        rects.push((
+                            Bounds::new(
+                                point(inner.origin.x + cell.width * start as f32, y),
+                                size(cell.width * (end - start) as f32, cell.height),
+                            ),
+                            hsla(color),
+                        ));
+                    }
+                };
 
             // Last column with something to draw, so trailing blanks cost nothing.
             let mut last_text = 0;
@@ -432,18 +457,24 @@ impl Element for TerminalElement {
                     continue;
                 }
                 let on_link = link_columns.is_some_and(|columns| columns.contains(&column));
-                let underline = (on_link || flags.intersects(Flags::ALL_UNDERLINES)).then(|| UnderlineStyle {
-                    thickness: px(1.),
-                    color: Some(hsla(fg)),
-                    wavy: flags.contains(Flags::UNDERCURL),
-                });
+                let underline =
+                    (on_link || flags.intersects(Flags::ALL_UNDERLINES)).then(|| UnderlineStyle {
+                        thickness: px(1.),
+                        color: Some(hsla(fg)),
+                        wavy: flags.contains(Flags::UNDERCURL),
+                    });
                 let strike = flags.contains(Flags::STRIKEOUT);
-                let blank = (cell_data.c == ' ' || cell_data.c == '\0') && underline.is_none() && !strike;
+                let blank =
+                    (cell_data.c == ' ' || cell_data.c == '\0') && underline.is_none() && !strike;
                 if column >= last_text && blank {
                     continue;
                 }
                 let mut text = String::new();
-                text.push(if cell_data.c == '\0' { ' ' } else { cell_data.c });
+                text.push(if cell_data.c == '\0' {
+                    ' '
+                } else {
+                    cell_data.c
+                });
                 if let Some(zerowidth) = cell_data.zerowidth() {
                     text.extend(zerowidth.iter());
                 }
@@ -533,12 +564,8 @@ impl Element for TerminalElement {
                         }),
                     })
                     .collect();
-                let shaped = text_system.shape_line(
-                    segment.text.into(),
-                    self.font.size,
-                    &runs,
-                    force_width,
-                );
+                let shaped =
+                    text_system.shape_line(segment.text.into(), self.font.size, &runs, force_width);
                 let x = inner.origin.x + cell.width * segment.column as f32;
                 lines.push((point(x, y), shaped));
             }
@@ -564,23 +591,31 @@ impl Element for TerminalElement {
             };
             let blinking = self.focused && term.cursor_style().blinking;
             let shown = !blinking || self.cursor_on;
-            let color = hsla(self.palette.resolve(overrides, Color::Named(NamedColor::Cursor)));
-            let glyph = (shape == CursorShape::Block && shown && cell_data.c != ' ' && cell_data.c != '\0')
-                .then(|| {
-                    let text: String = std::iter::once(cell_data.c)
-                        .chain(cell_data.zerowidth().into_iter().flatten().copied())
-                        .collect();
-                    let run = TextRun {
-                        len: text.len(),
-                        font: self.font.font(cell_data.flags.contains(Flags::BOLD), cell_data.flags.contains(Flags::ITALIC)),
-                        color: background,
-                        background_color: None,
-                        underline: None,
-                        strikethrough: None,
-                    };
-                    let shaped = text_system.shape_line(text.into(), self.font.size, &[run], None);
-                    (bounds.origin, shaped)
-                });
+            let color = hsla(
+                self.palette
+                    .resolve(overrides, Color::Named(NamedColor::Cursor)),
+            );
+            let glyph =
+                (shape == CursorShape::Block && shown && cell_data.c != ' ' && cell_data.c != '\0')
+                    .then(|| {
+                        let text: String = std::iter::once(cell_data.c)
+                            .chain(cell_data.zerowidth().into_iter().flatten().copied())
+                            .collect();
+                        let run = TextRun {
+                            len: text.len(),
+                            font: self.font.font(
+                                cell_data.flags.contains(Flags::BOLD),
+                                cell_data.flags.contains(Flags::ITALIC),
+                            ),
+                            color: background,
+                            background_color: None,
+                            underline: None,
+                            strikethrough: None,
+                        };
+                        let shaped =
+                            text_system.shape_line(text.into(), self.font.size, &[run], None);
+                        (bounds.origin, shaped)
+                    });
             shown.then_some(CursorPaint {
                 bounds,
                 shape,
@@ -592,28 +627,37 @@ impl Element for TerminalElement {
         };
 
         // IME preedit sits on the cursor, over whatever the grid shows there.
-        let preedit = self.marked_text.as_ref().filter(|text| !text.is_empty()).map(|text| {
-            let row = cursor_row.clamp(0, rows as i32 - 1) as usize;
-            let origin = geometry.cell_bounds(row, cursor_point.column.0).origin;
-            let run = TextRun {
-                len: text.len(),
-                font: self.font.font(false, false),
-                color: hsla(default_fg),
-                background_color: None,
-                underline: Some(UnderlineStyle {
-                    thickness: px(1.),
-                    color: Some(hsla(default_fg)),
-                    wavy: false,
-                }),
-                strikethrough: None,
-            };
-            let shaped = text_system.shape_line(text.clone().into(), self.font.size, &[run], None);
-            let bounds = Bounds::new(origin, size(shaped.width.max(cell.width), cell.height));
-            (bounds, shaped)
-        });
+        let preedit = self
+            .marked_text
+            .as_ref()
+            .filter(|text| !text.is_empty())
+            .map(|text| {
+                let row = cursor_row.clamp(0, rows as i32 - 1) as usize;
+                let origin = geometry.cell_bounds(row, cursor_point.column.0).origin;
+                let run = TextRun {
+                    len: text.len(),
+                    font: self.font.font(false, false),
+                    color: hsla(default_fg),
+                    background_color: None,
+                    underline: Some(UnderlineStyle {
+                        thickness: px(1.),
+                        color: Some(hsla(default_fg)),
+                        wavy: false,
+                    }),
+                    strikethrough: None,
+                };
+                let shaped =
+                    text_system.shape_line(text.clone().into(), self.font.size, &[run], None);
+                let bounds = Bounds::new(origin, size(shaped.width.max(cell.width), cell.height));
+                (bounds, shaped)
+            });
 
         let unused_strip = width_limit
-            .unused_strip(f32::from(inner.size.width), cols as u16, f32::from(cell.width))
+            .unused_strip(
+                f32::from(inner.size.width),
+                cols as u16,
+                f32::from(cell.width),
+            )
             .map(|left| {
                 let x = inner.origin.x + px(left);
                 Bounds::new(
@@ -671,7 +715,9 @@ impl Element for TerminalElement {
             }
             let line_height = frame.geometry.cell.height;
             for (origin, line) in &frame.lines {
-                if let Err(error) = line.paint(*origin, line_height, TextAlign::Left, None, window, cx) {
+                if let Err(error) =
+                    line.paint(*origin, line_height, TextAlign::Left, None, window, cx)
+                {
                     tracing::warn!(%error, "terminal line paint failed");
                 }
             }
@@ -680,7 +726,9 @@ impl Element for TerminalElement {
             }
             if let Some((rect, line)) = &frame.preedit {
                 window.paint_quad(fill(*rect, frame.background));
-                if let Err(error) = line.paint(rect.origin, line_height, TextAlign::Left, None, window, cx) {
+                if let Err(error) =
+                    line.paint(rect.origin, line_height, TextAlign::Left, None, window, cx)
+                {
                     tracing::warn!(%error, "preedit paint failed");
                 }
             }
@@ -712,7 +760,10 @@ fn paint_unused_strip(strip: Bounds<Pixels>, border: Hsla, window: &mut Window) 
     // the x axis, √2 times the 45° stripes' own thickness and spacing.
     let scale = window.scale_factor();
     let stripe = std::f32::consts::SQRT_2 * scale;
-    window.paint_quad(fill(strip, gpui_kit::pattern_slash(shade, stripe, 6. * stripe)));
+    window.paint_quad(fill(
+        strip,
+        gpui_kit::pattern_slash(shade, stripe, 6. * stripe),
+    ));
     for top in dash_offsets(f32::from(strip.size.height)) {
         let dash = Bounds::new(
             point(strip.origin.x, strip.origin.y + px(top)),
@@ -737,7 +788,11 @@ fn dash_offsets(length: f32) -> impl Iterator<Item = f32> {
         DASH_GAP
     } else {
         let (shrunk, stretched) = (gap_for(fewer + 1.), gap_for(fewer));
-        if shrunk <= 0. || (stretched - DASH_GAP).abs() < (shrunk - DASH_GAP).abs() { stretched } else { shrunk }
+        if shrunk <= 0. || (stretched - DASH_GAP).abs() < (shrunk - DASH_GAP).abs() {
+            stretched
+        } else {
+            shrunk
+        }
     };
     (0..)
         .map(move |index| index as f32 * (DASH + gap))
@@ -750,22 +805,33 @@ fn paint_cursor(cursor: &CursorPaint, line_height: Pixels, window: &mut Window, 
         CursorShape::Block => {
             window.paint_quad(fill(b, cursor.color));
             if let Some((origin, glyph)) = &cursor.glyph
-                && let Err(error) = glyph.paint(*origin, line_height, TextAlign::Left, None, window, cx)
+                && let Err(error) =
+                    glyph.paint(*origin, line_height, TextAlign::Left, None, window, cx)
             {
                 tracing::warn!(%error, "cursor glyph paint failed");
             }
         }
         CursorShape::Beam => {
-            window.paint_quad(fill(Bounds::new(b.origin, size(px(2.), b.size.height)), cursor.color));
+            window.paint_quad(fill(
+                Bounds::new(b.origin, size(px(2.), b.size.height)),
+                cursor.color,
+            ));
         }
         CursorShape::Underline => {
             window.paint_quad(fill(
-                Bounds::new(point(b.origin.x, b.origin.y + b.size.height - px(2.)), size(b.size.width, px(2.))),
+                Bounds::new(
+                    point(b.origin.x, b.origin.y + b.size.height - px(2.)),
+                    size(b.size.width, px(2.)),
+                ),
                 cursor.color,
             ));
         }
         CursorShape::HollowBlock => {
-            window.paint_quad(gpui_kit::outline(b, cursor.color, gpui_kit::BorderStyle::Solid));
+            window.paint_quad(gpui_kit::outline(
+                b,
+                cursor.color,
+                gpui_kit::BorderStyle::Solid,
+            ));
         }
         CursorShape::Hidden => {}
     }
@@ -777,8 +843,14 @@ mod tests {
 
     /// 10 columns by 5 rows of 8x16 cells from (100, 50).
     const GEOMETRY: Geometry = Geometry {
-        origin: Point { x: px(100.), y: px(50.) },
-        cell: Size { width: px(8.), height: px(16.) },
+        origin: Point {
+            x: px(100.),
+            y: px(50.),
+        },
+        cell: Size {
+            width: px(8.),
+            height: px(16.),
+        },
         cols: 10,
         rows: 5,
         scrollbar: None,
@@ -790,14 +862,22 @@ mod tests {
         assert_eq!(at(117., 70.), (1, 2, false));
         assert_eq!(at(130., 70.), (1, 3, true));
         assert_eq!(at(60., 20.), (0, 0, false), "left of and above the grid");
-        assert_eq!(at(400., 300.), (4, 9, true), "right of and below it: the last cell whole");
+        assert_eq!(
+            at(400., 300.),
+            (4, 9, true),
+            "right of and below it: the last cell whole"
+        );
     }
 
     #[test]
     fn overshoot_is_the_distance_above_or_below_the_rows() {
         assert_eq!(GEOMETRY.overshoot(px(40.)), -10.);
         assert_eq!(GEOMETRY.overshoot(px(50.)), 0.);
-        assert_eq!(GEOMETRY.overshoot(px(130.)), 0., "the bottom edge is over the rows");
+        assert_eq!(
+            GEOMETRY.overshoot(px(130.)),
+            0.,
+            "the bottom edge is over the rows"
+        );
         assert_eq!(GEOMETRY.overshoot(px(133.)), 3.);
     }
 
@@ -809,7 +889,10 @@ mod tests {
         // 200px: 40 dashes 80/39px apart (as Chrome draws it) beat 41 dashes 77/40px apart.
         let tall = dashes(200.);
         assert_eq!(tall.len(), 40);
-        assert!((tall[39] + DASH - 200.).abs() < 1e-3, "the last dash ends at the bottom");
+        assert!(
+            (tall[39] + DASH - 200.).abs() < 1e-3,
+            "the last dash ends at the bottom"
+        );
         // 27px: 6 dashes 1.8px apart beat 5 dashes 3px apart.
         let shrunk = dashes(27.);
         assert_eq!(shrunk.len(), 6);

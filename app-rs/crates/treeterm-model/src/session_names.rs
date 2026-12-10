@@ -38,7 +38,10 @@ impl SessionNames {
     /// Directories in Electron's localStorage there the first time.
     pub fn new(user_data_dir: Option<PathBuf>) -> Self {
         let Some(user_data_dir) = user_data_dir else {
-            return Self { path: None, state: UiState::default() };
+            return Self {
+                path: None,
+                state: UiState::default(),
+            };
         };
         let path = ui_state::ui_state_path(&user_data_dir);
         let mut state = match ui_state::load(&path, SystemTime::now()) {
@@ -55,15 +58,23 @@ impl SessionNames {
             // Logged, not overwritten: saving would drop whatever the file holds.
             Err(error) => {
                 tracing::error!(%error, "UI state not loaded; session names start empty");
-                return Self { path: None, state: UiState::default() };
+                return Self {
+                    path: None,
+                    state: UiState::default(),
+                };
             }
         };
         let imported = ui_state::import_electron_recent_directories(&mut state, &user_data_dir);
-        let names = Self { path: Some(path), state };
+        let names = Self {
+            path: Some(path),
+            state,
+        };
         match imported {
             Ok(true) => names.save(),
             Ok(false) => {}
-            Err(error) => tracing::warn!(%error, "Electron's recent directories not imported; tried again at the next start"),
+            Err(error) => {
+                tracing::warn!(%error, "Electron's recent directories not imported; tried again at the next start")
+            }
         }
         names
     }
@@ -96,7 +107,10 @@ impl SessionNames {
         let order = &self.state.session_order;
         items.sort_by_cached_key(|item| {
             let key = ui_state::session_key(target(item));
-            order.iter().position(|placed| *placed == key).unwrap_or(usize::MAX)
+            order
+                .iter()
+                .position(|placed| *placed == key)
+                .unwrap_or(usize::MAX)
         });
     }
 
@@ -123,10 +137,13 @@ impl SessionNames {
             }
         }
         order.retain(|key| *key != dragged);
-        let at = order.iter().position(|key| *key == onto).map_or(order.len(), |at| match side {
-            Side::Before => at,
-            Side::After => at + 1,
-        });
+        let at = order
+            .iter()
+            .position(|key| *key == onto)
+            .map_or(order.len(), |at| match side {
+                Side::Before => at,
+                Side::After => at + 1,
+            });
         order.insert(at, dragged);
         self.save();
         cx.notify();
@@ -134,12 +151,24 @@ impl SessionNames {
 
     /// The directories opened as workspaces on `target`, most recent first.
     pub fn recent_directories(&self, target: &ConnectionTarget) -> &[String] {
-        self.state.recent_directories.get(&ui_state::session_key(target)).map_or(&[], Vec::as_slice)
+        self.state
+            .recent_directories
+            .get(&ui_state::session_key(target))
+            .map_or(&[], Vec::as_slice)
     }
 
     /// `addRecent`: `path` moves to the front; the oldest beyond the limit drop off.
-    pub fn add_recent_directory(&mut self, target: &ConnectionTarget, path: &str, cx: &mut Context<Self>) {
-        let recent = self.state.recent_directories.entry(ui_state::session_key(target)).or_default();
+    pub fn add_recent_directory(
+        &mut self,
+        target: &ConnectionTarget,
+        path: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let recent = self
+            .state
+            .recent_directories
+            .entry(ui_state::session_key(target))
+            .or_default();
         recent.retain(|existing| existing != path);
         recent.insert(0, path.to_owned());
         recent.truncate(MAX_RECENT_DIRECTORIES);

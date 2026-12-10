@@ -14,9 +14,16 @@ pub struct TrafficBadge {
 }
 
 impl TrafficBadge {
-    pub fn new(meter: Entity<TrafficMeter>, id: impl Into<SharedString>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        meter: Entity<TrafficMeter>,
+        id: impl Into<SharedString>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         cx.observe(&meter, |_, _, cx| cx.notify()).detach();
-        Self { meter, id: id.into() }
+        Self {
+            meter,
+            id: id.into(),
+        }
     }
 }
 
@@ -28,7 +35,10 @@ impl Render for TrafficBadge {
             .text_size(px(crate::ui::SMALL))
             .font_weight(gpui_kit::FontWeight::NORMAL)
             // `font-variant-numeric: tabular-nums`: the rate does not jitter as it changes.
-            .font_features(gpui_kit::FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])))
+            .font_features(gpui_kit::FontFeatures(std::sync::Arc::new(vec![(
+                "tnum".into(),
+                1,
+            )])))
             .whitespace_nowrap()
             .text_color(colors(cx).text_secondary);
         match self.meter.read(cx).reading() {
@@ -37,7 +47,9 @@ impl Render for TrafficBadge {
                 let total = format_bytes(rate.total_bytes);
                 badge
                     .child(format!("↓ {}", format_rate(rate.bytes_per_sec)))
-                    .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(total.clone()).build(window, cx))
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(total.clone()).build(window, cx)
+                    })
             }
         }
     }

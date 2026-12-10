@@ -11,8 +11,8 @@ use futures::future::LocalBoxFuture;
 use gpui_kit::{AsyncApp, Context, Task, WeakEntity};
 use treeterm_core::git::GitApi;
 use treeterm_core::git_status::{
-    DepError, GitControllerDeps, GitStatus, GitWorkspace, Next, RefreshScheduler, StatusGitApi, WorkingTree,
-    refresh_git,
+    DepError, GitControllerDeps, GitStatus, GitWorkspace, Next, RefreshScheduler, StatusGitApi,
+    WorkingTree, refresh_git,
 };
 use treeterm_core::github::{GitHubApi, GitHubClient};
 use treeterm_core::settings::GithubSettings;
@@ -33,12 +33,10 @@ impl Deps {
     fn read(&self, id: &str) -> Option<GitWorkspace> {
         self.session
             .read_with(&self.cx, |session, cx| {
-                session
-                    .workspace_store(id)
-                    .map(|store| {
-                        let ws = store.read(cx).workspace();
-                        GitWorkspace::from_file(&ws.id, &ws.path, &ws.file)
-                    })
+                session.workspace_store(id).map(|store| {
+                    let ws = store.read(cx).workspace();
+                    GitWorkspace::from_file(&ws.id, &ws.path, &ws.file)
+                })
             })
             .ok()
             .flatten()
@@ -52,7 +50,12 @@ impl Deps {
         let Some(workspace) = self.read(id) else {
             return async { Ok(()) }.boxed_local();
         };
-        let (git, session, id, cx) = (self.git.clone(), self.session.clone(), id.to_owned(), self.cx.clone());
+        let (git, session, id, cx) = (
+            self.git.clone(),
+            self.session.clone(),
+            id.to_owned(),
+            self.cx.clone(),
+        );
         async move {
             let info = git.read_info(&workspace.path).await?;
             match session.update(&mut cx.clone(), |session, cx| {
@@ -96,7 +99,10 @@ impl GitControllerDeps for Deps {
         self.refresh_info(&self.id.clone())
     }
 
-    fn refresh_workspace_git_info(&self, id: &str) -> LocalBoxFuture<'static, Result<(), DepError>> {
+    fn refresh_workspace_git_info(
+        &self,
+        id: &str,
+    ) -> LocalBoxFuture<'static, Result<(), DepError>> {
         self.refresh_info(id)
     }
 }
@@ -110,8 +116,17 @@ pub fn github_client(
     settings: SharedGithubSettings,
 ) -> Result<Arc<dyn GitHubApi>, treeterm_core::http::HttpSetupError> {
     let http = treeterm_core::http::ReqwestHttp::new(conn.rt().clone())?;
-    let source = move || settings.read().map(|s| s.clone()).unwrap_or_else(|poisoned| poisoned.into_inner().clone());
-    Ok(Arc::new(GitHubClient::new(Arc::new(conn.exec_client()), Arc::new(http), Arc::new(source))))
+    let source = move || {
+        settings
+            .read()
+            .map(|s| s.clone())
+            .unwrap_or_else(|poisoned| poisoned.into_inner().clone())
+    };
+    Ok(Arc::new(GitHubClient::new(
+        Arc::new(conn.exec_client()),
+        Arc::new(http),
+        Arc::new(source),
+    )))
 }
 
 /// A pull's outcome when its workspace left the session before the pull finished.
@@ -150,7 +165,12 @@ enum Lifecycle {
 }
 
 impl GitController {
-    pub fn new(id: String, session: WeakEntity<SessionStore>, git: GitApi, github: Arc<dyn GitHubApi>) -> Self {
+    pub fn new(
+        id: String,
+        session: WeakEntity<SessionStore>,
+        git: GitApi,
+        github: Arc<dyn GitHubApi>,
+    ) -> Self {
         Self {
             id,
             session,
@@ -199,18 +219,27 @@ impl GitController {
         }
         self.pull = PullState::Pulling;
         let (outcome, receiver) = oneshot::channel();
-        let (id, session, git, github) = (self.id.clone(), self.session.clone(), self.git.clone(), self.github.clone());
+        let (id, session, git, github) = (
+            self.id.clone(),
+            self.session.clone(),
+            self.git.clone(),
+            self.github.clone(),
+        );
         self._pull = Some(cx.spawn(async move |this, cx| {
-            let deps = Deps { id, session, git, github, cx: cx.clone() };
+            let deps = Deps {
+                id,
+                session,
+                git,
+                github,
+                cx: cx.clone(),
+            };
             let mut sink = cx.clone();
             let apply_to = this.clone();
-            let mut apply = move |update| {
-                match apply_to.update(&mut sink, |controller, cx| {
-                    controller.status.apply(update);
-                    cx.notify();
-                }) {
-                    Ok(()) | Err(_) => {}
-                }
+            let mut apply = move |update| match apply_to.update(&mut sink, |controller, cx| {
+                controller.status.apply(update);
+                cx.notify();
+            }) {
+                Ok(()) | Err(_) => {}
             };
             let result = treeterm_core::git_status::pull_from_remote(&deps, &mut apply).await;
             match this.update(cx, |controller, cx| {
@@ -283,18 +312,27 @@ impl GitController {
         }
         self.open_github = OpenGitHubState::Opening;
         let (outcome, receiver) = oneshot::channel();
-        let (id, session, git, github) = (self.id.clone(), self.session.clone(), self.git.clone(), self.github.clone());
+        let (id, session, git, github) = (
+            self.id.clone(),
+            self.session.clone(),
+            self.git.clone(),
+            self.github.clone(),
+        );
         self._open_github = Some(cx.spawn(async move |this, cx| {
-            let deps = Deps { id, session, git, github, cx: cx.clone() };
+            let deps = Deps {
+                id,
+                session,
+                git,
+                github,
+                cx: cx.clone(),
+            };
             let mut sink = cx.clone();
             let apply_to = this.clone();
-            let mut apply = move |update| {
-                match apply_to.update(&mut sink, |controller, cx| {
-                    controller.status.apply(update);
-                    cx.notify();
-                }) {
-                    Ok(()) | Err(_) => {}
-                }
+            let mut apply = move |update| match apply_to.update(&mut sink, |controller, cx| {
+                controller.status.apply(update);
+                cx.notify();
+            }) {
+                Ok(()) | Err(_) => {}
             };
             let result = match treeterm_core::git_status::open_github(&deps, &mut apply).await {
                 Ok(treeterm_core::git_status::GitHubPage::PullRequest { url })
@@ -327,9 +365,20 @@ impl GitController {
         comments: Vec<treeterm_core::review::ReviewComment>,
         cx: &mut Context<Self>,
     ) -> Task<Result<treeterm_core::github::PostCommentsOutcome, String>> {
-        let (id, session, git, github) = (self.id.clone(), self.session.clone(), self.git.clone(), self.github.clone());
+        let (id, session, git, github) = (
+            self.id.clone(),
+            self.session.clone(),
+            self.git.clone(),
+            self.github.clone(),
+        );
         cx.spawn(async move |_, cx| {
-            let deps = Deps { id, session, git, github, cx: cx.clone() };
+            let deps = Deps {
+                id,
+                session,
+                git,
+                github,
+                cx: cx.clone(),
+            };
             treeterm_core::git_status::push_review_comments_to_github(&deps, comments)
                 .await
                 .map_err(|error| error.to_string())
@@ -337,19 +386,28 @@ impl GitController {
     }
 
     fn start_run(&mut self, cx: &mut Context<Self>) {
-        let (id, session, git, github) = (self.id.clone(), self.session.clone(), self.git.clone(), self.github.clone());
+        let (id, session, git, github) = (
+            self.id.clone(),
+            self.session.clone(),
+            self.git.clone(),
+            self.github.clone(),
+        );
         let working_tree: WorkingTree = self.status.working_tree;
         self._run = Some(cx.spawn(async move |this, cx| {
-            let deps = Deps { id, session, git, github, cx: cx.clone() };
+            let deps = Deps {
+                id,
+                session,
+                git,
+                github,
+                cx: cx.clone(),
+            };
             let mut sink = cx.clone();
             let apply_to = this.clone();
-            let mut apply = move |update| {
-                match apply_to.update(&mut sink, |controller, cx| {
-                    controller.status.apply(update);
-                    cx.notify();
-                }) {
-                    Ok(()) | Err(_) => {}
-                }
+            let mut apply = move |update| match apply_to.update(&mut sink, |controller, cx| {
+                controller.status.apply(update);
+                cx.notify();
+            }) {
+                Ok(()) | Err(_) => {}
             };
             let failures = refresh_git(&deps, working_tree, &mut apply).await;
             match this.update(cx, |controller, cx| {
@@ -403,17 +461,32 @@ pub fn pr_signal(status: &GitStatus) -> PrSignal {
         return PrSignal::None;
     };
     let completed = |c: &&treeterm_core::github::CheckRun| c.status == CheckStatus::Completed;
-    if details.check_runs.iter().filter(completed).any(|c| c.conclusion == CheckConclusion::Failure) {
+    if details
+        .check_runs
+        .iter()
+        .filter(completed)
+        .any(|c| c.conclusion == CheckConclusion::Failure)
+    {
         return PrSignal::CiFailure;
     }
-    if details.check_runs.iter().any(|c| c.status != CheckStatus::Completed) {
+    if details
+        .check_runs
+        .iter()
+        .any(|c| c.status != CheckStatus::Completed)
+    {
         return PrSignal::CiRunning;
     }
     if details.state != PrState::Open {
         return PrSignal::None;
     }
-    let approved = details.reviews.iter().any(|r| r.state == ReviewState::Approved);
-    let changes_requested = details.reviews.iter().any(|r| r.state == ReviewState::ChangesRequested);
+    let approved = details
+        .reviews
+        .iter()
+        .any(|r| r.state == ReviewState::Approved);
+    let changes_requested = details
+        .reviews
+        .iter()
+        .any(|r| r.state == ReviewState::ChangesRequested);
     if approved && !changes_requested && details.unresolved_threads.is_empty() {
         PrSignal::ReadyToMerge
     } else {
@@ -426,10 +499,15 @@ mod tests {
     use super::*;
     use treeterm_core::git_status::{ParentConflicts, PullRequest};
     use treeterm_core::github::{
-        CheckConclusion, CheckRun, CheckStatus, PrDetails, PrInfo, PrState, PrStatus, Review, ReviewState,
+        CheckConclusion, CheckRun, CheckStatus, PrDetails, PrInfo, PrState, PrStatus, Review,
+        ReviewState,
     };
 
-    fn with_pr(state: PrState, reviews: Vec<ReviewState>, checks: Vec<(CheckStatus, CheckConclusion)>) -> GitStatus {
+    fn with_pr(
+        state: PrState,
+        reviews: Vec<ReviewState>,
+        checks: Vec<(CheckStatus, CheckConclusion)>,
+    ) -> GitStatus {
         GitStatus {
             pull_request: PullRequest::Found(PrInfo {
                 number: 7,
@@ -437,10 +515,20 @@ mod tests {
                 title: "t".into(),
                 details: PrDetails::Loaded(PrStatus {
                     state,
-                    reviews: reviews.into_iter().map(|state| Review { author: "a".into(), state }).collect(),
+                    reviews: reviews
+                        .into_iter()
+                        .map(|state| Review {
+                            author: "a".into(),
+                            state,
+                        })
+                        .collect(),
                     check_runs: checks
                         .into_iter()
-                        .map(|(status, conclusion)| CheckRun { name: "ci".into(), status, conclusion })
+                        .map(|(status, conclusion)| CheckRun {
+                            name: "ci".into(),
+                            status,
+                            conclusion,
+                        })
                         .collect(),
                     unresolved_threads: Vec::new(),
                 }),
@@ -451,16 +539,35 @@ mod tests {
 
     #[test]
     fn conflicts_win_then_ci_then_approval() {
-        let conflicting = GitStatus { parent_conflicts: ParentConflicts::Conflicting, ..GitStatus::default() };
+        let conflicting = GitStatus {
+            parent_conflicts: ParentConflicts::Conflicting,
+            ..GitStatus::default()
+        };
         assert_eq!(pr_signal(&conflicting), PrSignal::MergeConflict);
         assert_eq!(pr_signal(&GitStatus::default()), PrSignal::None);
-        let failing = with_pr(PrState::Open, vec![ReviewState::Approved], vec![(CheckStatus::Completed, CheckConclusion::Failure)]);
+        let failing = with_pr(
+            PrState::Open,
+            vec![ReviewState::Approved],
+            vec![(CheckStatus::Completed, CheckConclusion::Failure)],
+        );
         assert_eq!(pr_signal(&failing), PrSignal::CiFailure);
-        let running = with_pr(PrState::Open, vec![], vec![(CheckStatus::InProgress, CheckConclusion::NotYet)]);
+        let running = with_pr(
+            PrState::Open,
+            vec![],
+            vec![(CheckStatus::InProgress, CheckConclusion::NotYet)],
+        );
         assert_eq!(pr_signal(&running), PrSignal::CiRunning);
-        let ready = with_pr(PrState::Open, vec![ReviewState::Approved], vec![(CheckStatus::Completed, CheckConclusion::Success)]);
+        let ready = with_pr(
+            PrState::Open,
+            vec![ReviewState::Approved],
+            vec![(CheckStatus::Completed, CheckConclusion::Success)],
+        );
         assert_eq!(pr_signal(&ready), PrSignal::ReadyToMerge);
-        let contested = with_pr(PrState::Open, vec![ReviewState::Approved, ReviewState::ChangesRequested], vec![]);
+        let contested = with_pr(
+            PrState::Open,
+            vec![ReviewState::Approved, ReviewState::ChangesRequested],
+            vec![],
+        );
         assert_eq!(pr_signal(&contested), PrSignal::None);
         let merged = with_pr(PrState::Merged, vec![ReviewState::Approved], vec![]);
         assert_eq!(pr_signal(&merged), PrSignal::None);

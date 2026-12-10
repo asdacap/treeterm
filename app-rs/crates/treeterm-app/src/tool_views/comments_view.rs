@@ -7,8 +7,8 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, Axis, ClipboardItem, Context, Div, ElementId, Entity, FocusHandle, FontWeight, Hsla, ScrollHandle, SharedString, Stateful,
-    Subscription, Window, div, px, rgb, rgba,
+    App, Axis, ClipboardItem, Context, Div, ElementId, Entity, FocusHandle, FontWeight, Hsla,
+    ScrollHandle, SharedString, Stateful, Subscription, Window, div, px, rgb, rgba,
 };
 use treeterm_core::review::{Freshness, Resolution};
 use treeterm_model::session_store::SessionStore;
@@ -32,9 +32,21 @@ pub struct CommentsView {
 }
 
 impl CommentsView {
-    pub fn new(model: Entity<CommentsModel>, session: Entity<SessionStore>, workspace_id: String, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        model: Entity<CommentsModel>,
+        session: Entity<SessionStore>,
+        workspace_id: String,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let observe = cx.observe(&model, |_, _, cx| cx.notify());
-        Self { model, session, workspace_id, first_order: document_orders(), focus: cx.focus_handle(), _observe: observe }
+        Self {
+            model,
+            session,
+            workspace_id,
+            first_order: document_orders(),
+            focus: cx.focus_handle(),
+            _observe: observe,
+        }
     }
 }
 
@@ -45,10 +57,21 @@ const CODE_ROW: f32 = 18.;
 /// scrolls sideways, under Chromium's 10px scrollbar, while a vertical wheel over the block
 /// still scrolls the tab. The line numbers cannot be selected (`user-select: none`); the
 /// code is one run of text, so that a selection copies its blank lines too.
-fn code_block(id: SharedString, lines: Vec<CodeLine>, text: &mut ReadingOrder, window: &mut Window, cx: &mut App) -> Div {
+fn code_block(
+    id: SharedString,
+    lines: Vec<CodeLine>,
+    text: &mut ReadingOrder,
+    window: &mut Window,
+    cx: &mut App,
+) -> Div {
     let c = colors(cx);
     let (secondary, background) = (c.text_secondary, c.bg_secondary);
-    let scroll = window.use_keyed_state((ElementId::from(id.clone()), "scroll"), cx, |_, _| ScrollHandle::new()).read(cx).clone();
+    let scroll = window
+        .use_keyed_state((ElementId::from(id.clone()), "scroll"), cx, |_, _| {
+            ScrollHandle::new()
+        })
+        .read(cx)
+        .clone();
     let target = lines.iter().position(|line| line.target);
     let numbers = v_flex()
         .min_w(px(40.))
@@ -56,8 +79,16 @@ fn code_block(id: SharedString, lines: Vec<CodeLine>, text: &mut ReadingOrder, w
         .flex_shrink_0()
         .items_end()
         .text_color(secondary)
-        .children(lines.iter().map(|line| div().child(line.number.to_string())));
-    let code = lines.into_iter().map(|line| line.text).collect::<Vec<_>>().join("\n");
+        .children(
+            lines
+                .iter()
+                .map(|line| div().child(line.number.to_string())),
+        );
+    let code = lines
+        .into_iter()
+        .map(|line| line.text)
+        .collect::<Vec<_>>()
+        .join("\n");
     // As wide as the longest line (and at least the block), so that the commented line's band
     // runs under all of it.
     let rows = h_flex()
@@ -66,10 +97,21 @@ fn code_block(id: SharedString, lines: Vec<CodeLine>, text: &mut ReadingOrder, w
         .px(px(8.))
         .items_start()
         .children(target.map(|row| {
-            div().absolute().left_0().right_0().top(px(CODE_ROW * row as f32)).h(px(CODE_ROW)).bg(rgba(0xffff001a))
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .top(px(CODE_ROW * row as f32))
+                .h(px(CODE_ROW))
+                .bg(rgba(0xffff001a))
         }))
         .child(numbers)
-        .child(div().flex_shrink_0().whitespace_nowrap().child(text.text("code", code)));
+        .child(
+            div()
+                .flex_shrink_0()
+                .whitespace_nowrap()
+                .child(text.text("code", code)),
+        );
     let selector = id.clone();
     v_flex()
         .debug_selector(move || selector.to_string())
@@ -109,7 +151,13 @@ fn file_path(id: SharedString, path: String, text: &mut ReadingOrder, cx: &App) 
 
 /// The tab's borderless text buttons (`.comments-push-btn`, `.comments-reprompt-btn`, …):
 /// secondary text, and [`lit_on_hover`] where Electron's `:hover` applies.
-fn flat_button(id: impl Into<ElementId>, label: impl Into<SharedString>, size: f32, pad: (f32, f32), cx: &App) -> Stateful<Div> {
+fn flat_button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    size: f32,
+    pad: (f32, f32),
+    cx: &App,
+) -> Stateful<Div> {
     div()
         .id(id)
         .flex_shrink_0()
@@ -137,10 +185,16 @@ impl Render for CommentsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = colors(cx);
         let (error, tertiary, hover_bg) = (c.error, c.bg_tertiary, c.bg_hover);
-        let (secondary, primary, accent, border) = (c.text_secondary, c.text_primary, c.accent, c.border);
+        let (secondary, primary, accent, border) =
+            (c.text_secondary, c.text_primary, c.accent, c.border);
         // Restricted to its axis, so that a sideways swipe over a code block scrolls only the block.
-        let root =
-            v_flex().id("comments-tab").track_focus(&self.focus).size_full().p(px(8.)).overflow_y_scroll().restrict_scroll_to_axis();
+        let root = v_flex()
+            .id("comments-tab")
+            .track_focus(&self.focus)
+            .size_full()
+            .p(px(8.))
+            .overflow_y_scroll()
+            .restrict_scroll_to_axis();
         let empty = |text: String| {
             div()
                 .p(px(24.))
@@ -160,12 +214,26 @@ impl Render for CommentsView {
             return root.child(empty("No review comments yet".to_owned()));
         }
         let filter = model.filter();
-        let (push, failure, prompt, expanded) =
-            (model.push_state().clone(), model.error().map(str::to_owned), model.prompt(cx), model.prompt_expanded());
-        let unprompted = comments.iter().filter(|c| c.resolution == Resolution::Open).count();
+        let (push, failure, prompt, expanded) = (
+            model.push_state().clone(),
+            model.error().map(str::to_owned),
+            model.prompt(cx),
+            model.prompt_expanded(),
+        );
+        let unprompted = comments
+            .iter()
+            .filter(|c| c.resolution == Resolution::Open)
+            .count();
         let prompted = comments.len() - unprompted;
-        let shown: Vec<_> = comments.iter().filter(|c| c.resolution == filter).cloned().collect();
-        let contexts: Vec<_> = shown.iter().map(|comment| model.code_context(comment)).collect();
+        let shown: Vec<_> = comments
+            .iter()
+            .filter(|c| c.resolution == filter)
+            .cloned()
+            .collect();
+        let contexts: Vec<_> = shown
+            .iter()
+            .map(|comment| model.code_context(comment))
+            .collect();
         // The paths, code, comments and prompt can be selected and copied, as in the browser.
         let mut text = ReadingOrder::after(self.first_order);
 
@@ -175,7 +243,9 @@ impl Render for CommentsView {
                 .font_weight(FontWeight::MEDIUM)
                 .when(active, |d| d.bg(accent).text_color(primary))
                 .when(!active, |d| lit_on_hover(d, cx))
-                .on_click(cx.listener(move |view, _, _, cx| view.model.update(cx, |m, cx| m.set_filter(target, cx))))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.model.update(cx, |m, cx| m.set_filter(target, cx))
+                }))
         };
         let pushing = push == PushState::Pushing;
         let can_push = unprompted > 0 && !pushing;
@@ -188,13 +258,27 @@ impl Render for CommentsView {
             .child(
                 h_flex()
                     .gap(px(4.))
-                    .child(tab("comments-unprompted", format!("Unprompted ({unprompted})"), Resolution::Open, cx))
-                    .child(tab("comments-prompted", format!("Prompted ({prompted})"), Resolution::Addressed, cx)),
+                    .child(tab(
+                        "comments-unprompted",
+                        format!("Unprompted ({unprompted})"),
+                        Resolution::Open,
+                        cx,
+                    ))
+                    .child(tab(
+                        "comments-prompted",
+                        format!("Prompted ({prompted})"),
+                        Resolution::Addressed,
+                        cx,
+                    )),
             )
             .child(
                 flat_button(
                     "comments-push",
-                    if pushing { "Pushing…".to_owned() } else { format!("Push to GitHub ({unprompted})") },
+                    if pushing {
+                        "Pushing…".to_owned()
+                    } else {
+                        format!("Push to GitHub ({unprompted})")
+                    },
                     12.,
                     (3., 10.),
                     cx,
@@ -202,17 +286,30 @@ impl Render for CommentsView {
                 .when(!can_push, |d| d.opacity(0.5).cursor_default())
                 .when(can_push, |d| lit_on_hover(d, cx))
                 .tooltip(|window, cx| {
-                    Tooltip::new("Push unprompted comments to GitHub as inline PR review comments").build(window, cx)
+                    Tooltip::new("Push unprompted comments to GitHub as inline PR review comments")
+                        .build(window, cx)
                 })
                 .when(can_push, |d| {
                     d.on_click(cx.listener(|view, _, _, cx| {
-                        let controller = view.session.read(cx).git_controller(&view.workspace_id).cloned();
-                        view.model.update(cx, |m, cx| m.push_to_github(controller, cx));
+                        let controller = view
+                            .session
+                            .read(cx)
+                            .git_controller(&view.workspace_id)
+                            .cloned();
+                        view.model
+                            .update(cx, |m, cx| m.push_to_github(controller, cx));
                     }))
                 }),
             );
         let status = |text: String, color: Hsla| {
-            div().px(px(8.)).py(px(4.)).mb(px(4.)).text_size(px(12.)).line_height(normal_line(12.)).text_color(color).child(text)
+            div()
+                .px(px(8.))
+                .py(px(4.))
+                .mb(px(4.))
+                .text_size(px(12.))
+                .line_height(normal_line(12.))
+                .text_color(color)
+                .child(text)
         };
         let mut cards = v_flex().gap(px(8.));
         if shown.is_empty() {
@@ -231,8 +328,16 @@ impl Render for CommentsView {
                 .p(px(12.))
                 .rounded(px(4.))
                 .border_1()
-                .border_color(if outdated { rgb(0xf0a000).into() } else { border })
-                .bg(if outdated { rgba(0xf0a0000d).into() } else { tertiary })
+                .border_color(if outdated {
+                    rgb(0xf0a000).into()
+                } else {
+                    border
+                })
+                .bg(if outdated {
+                    rgba(0xf0a0000d).into()
+                } else {
+                    tertiary
+                })
                 .when(addressed, |d| d.opacity(0.7))
                 .child(
                     h_flex()
@@ -246,16 +351,18 @@ impl Render for CommentsView {
                             &mut text,
                             cx,
                         ))
-                        .child(
-                            div()
-                                .font_family(MONO)
-                                .text_color(accent)
-                                .child(format!("L{} ({})", comment.line_number, comment.side.as_str())),
-                        )
+                        .child(div().font_family(MONO).text_color(accent).child(format!(
+                            "L{} ({})",
+                            comment.line_number,
+                            comment.side.as_str()
+                        )))
                         .when(outdated, |d| {
                             d.child(
                                 div()
-                                    .id(SharedString::from(format!("comment-outdated-{}", comment.id)))
+                                    .id(SharedString::from(format!(
+                                        "comment-outdated-{}",
+                                        comment.id
+                                    )))
                                     .px(px(6.))
                                     .py(px(2.))
                                     .rounded(px(3.))
@@ -265,7 +372,10 @@ impl Render for CommentsView {
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(0x1e1e1e))
                                     .child("OUTDATED")
-                                    .tooltip(|window, cx| Tooltip::new("This comment may be outdated").build(window, cx)),
+                                    .tooltip(|window, cx| {
+                                        Tooltip::new("This comment may be outdated")
+                                            .build(window, cx)
+                                    }),
                             )
                         })
                         .child({
@@ -283,7 +393,9 @@ impl Render for CommentsView {
                                 .cursor_pointer()
                                 .hover(move |d| d.bg(hover).text_color(rgb(0xf14c4c)))
                                 .child("×")
-                                .tooltip(|window, cx| Tooltip::new("Delete comment").build(window, cx))
+                                .tooltip(|window, cx| {
+                                    Tooltip::new("Delete comment").build(window, cx)
+                                })
                                 .on_click(cx.listener(move |view, _, _, cx| {
                                     view.model.update(cx, |m, cx| m.delete(&delete_id, cx));
                                 }))
@@ -305,14 +417,23 @@ impl Render for CommentsView {
                         .text_size(px(13.))
                         .line_height(px(19.5))
                         .text_color(primary)
-                        .child(text.text(SharedString::from(format!("comment-text-{}", comment.id)), comment.text.clone())),
+                        .child(text.text(
+                            SharedString::from(format!("comment-text-{}", comment.id)),
+                            comment.text.clone(),
+                        )),
                 )
                 .child(
                     h_flex()
                         .gap(px(8.))
                         .text_size(px(11.))
                         .line_height(normal_line(11.))
-                        .child(div().flex_1().min_w_0().text_color(secondary).child(created_at(&comment)))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_color(secondary)
+                                .child(created_at(&comment)),
+                        )
                         .child(
                             lit_on_hover(
                                 flat_button(
@@ -332,19 +453,32 @@ impl Render for CommentsView {
                                 })
                                 .build(window, cx)
                             })
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                view.model.update(cx, |m, cx| m.prompt_comment(&prompt_id, cx));
-                            })),
+                            .on_click(cx.listener(
+                                move |view, _, _, cx| {
+                                    view.model
+                                        .update(cx, |m, cx| m.prompt_comment(&prompt_id, cx));
+                                },
+                            )),
                         )
                         .child(
                             lit_on_hover(
-                                flat_button(SharedString::from(format!("comment-goto-{}", comment.id)), "Go to file", 11., (3., 8.), cx),
+                                flat_button(
+                                    SharedString::from(format!("comment-goto-{}", comment.id)),
+                                    "Go to file",
+                                    11.,
+                                    (3., 8.),
+                                    cx,
+                                ),
                                 cx,
                             )
-                            .tooltip(|window, cx| Tooltip::new("Open file at this line").build(window, cx))
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                view.model.update(cx, |m, cx| m.go_to_file(&goto, cx));
-                            })),
+                            .tooltip(|window, cx| {
+                                Tooltip::new("Open file at this line").build(window, cx)
+                            })
+                            .on_click(cx.listener(
+                                move |view, _, _, cx| {
+                                    view.model.update(cx, |m, cx| m.go_to_file(&goto, cx));
+                                },
+                            )),
                         ),
                 );
             cards = cards.child(card);
@@ -365,7 +499,11 @@ impl Render for CommentsView {
                         .border_b_1()
                         // `border-bottom-color: var(--border)` is invalid, so an open preview's
                         // rule takes the text colour.
-                        .border_color(if expanded { secondary } else { gpui_kit::transparent_black() })
+                        .border_color(if expanded {
+                            secondary
+                        } else {
+                            gpui_kit::transparent_black()
+                        })
                         .text_size(px(12.))
                         .line_height(normal_line(12.))
                         .font_weight(FontWeight::SEMIBOLD)
@@ -375,16 +513,32 @@ impl Render for CommentsView {
                             let d = d.text_color(primary);
                             if expanded { d.border_color(primary) } else { d }
                         })
-                        .child(format!("{} Generated Prompt", if expanded { "▼" } else { "▶" }))
+                        .child(format!(
+                            "{} Generated Prompt",
+                            if expanded { "▼" } else { "▶" }
+                        ))
                         .child(
-                            lit_on_hover(flat_button("comments-copy", "Copy to Clipboard", 11., (2., 8.), cx), cx)
-                                .tooltip(|window, cx| Tooltip::new("Copy to clipboard").build(window, cx))
-                                .on_click(move |_, _, cx| {
-                                    cx.stop_propagation();
-                                    cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
-                                }),
+                            lit_on_hover(
+                                flat_button(
+                                    "comments-copy",
+                                    "Copy to Clipboard",
+                                    11.,
+                                    (2., 8.),
+                                    cx,
+                                ),
+                                cx,
+                            )
+                            .tooltip(|window, cx| {
+                                Tooltip::new("Copy to clipboard").build(window, cx)
+                            })
+                            .on_click(move |_, _, cx| {
+                                cx.stop_propagation();
+                                cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
+                            }),
                         )
-                        .on_click(cx.listener(|view, _, _, cx| view.model.update(cx, |m, cx| m.toggle_prompt(cx)))),
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.model.update(cx, |m, cx| m.toggle_prompt(cx))
+                        })),
                 )
                 .when(expanded, |d| {
                     d.child(
@@ -419,8 +573,8 @@ impl Render for CommentsView {
 mod tests {
     use gpui_kit::base::TextSelection;
     use gpui_kit::{
-        Bounds, Modifiers, MouseButton, Pixels, Point, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext, TouchPhase,
-        VisualTestContext, WindowOptions, point,
+        Bounds, Modifiers, MouseButton, Pixels, Point, ScrollDelta, ScrollEvent, ScrollSource,
+        TestAppContext, TouchPhase, VisualTestContext, WindowOptions, point,
     };
     use treeterm_model::tool_tabs::comments::code_context;
 
@@ -443,11 +597,16 @@ mod tests {
         }
     }
 
-    fn open<V: Render>(view: impl FnOnce() -> V + 'static, cx: &mut TestAppContext) -> &mut VisualTestContext {
+    fn open<V: Render>(
+        view: impl FnOnce() -> V + 'static,
+        cx: &mut TestAppContext,
+    ) -> &mut VisualTestContext {
         let window = cx.update(|cx| {
             gpui_kit::init(cx);
             crate::theme::install(cx);
-            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| view())).expect("open a window").0
+            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| view()))
+                .expect("open a window")
+                .0
         });
         let cx = VisualTestContext::from_window(window, cx).into_mut();
         draw(cx);
@@ -477,7 +636,10 @@ mod tests {
 
     /// The first point at height `row_y` with selectable text, past the line numbers.
     fn line_start(row_y: Pixels, cx: &mut VisualTestContext) -> Point<Pixels> {
-        (0..300).map(|x| point(px(x as f32), row_y)).find(|at| selectable_at(*at, cx)).expect("text on the row")
+        (0..300)
+            .map(|x| point(px(x as f32), row_y))
+            .find(|at| selectable_at(*at, cx))
+            .expect("text on the row")
     }
 
     fn wheel(at: Point<Pixels>, delta: Point<Pixels>, cx: &mut VisualTestContext) {
@@ -518,13 +680,23 @@ mod tests {
         let short = line_start(row(0), cx);
 
         wheel(short, point(px(0.), px(-100.)), cx);
-        assert_eq!(line_start(row(0), cx), short, "a vertical wheel leaves the code where it was");
-        assert!(!copy_drag(point(px(150.), row(1)), point(px(299.), row(1)), cx).contains("END"), "the end is out of sight");
+        assert_eq!(
+            line_start(row(0), cx),
+            short,
+            "a vertical wheel leaves the code where it was"
+        );
+        assert!(
+            !copy_drag(point(px(150.), row(1)), point(px(299.), row(1)), cx).contains("END"),
+            "the end is out of sight"
+        );
 
         wheel(short, point(px(-2000.), px(0.)), cx);
         assert_ne!(line_start(row(0), cx), short, "the code scrolled sideways");
         let copied = copy_drag(point(px(150.), row(1)), point(px(299.), row(1)), cx);
-        assert!(copied.contains("xEND"), "the end of the long line: {copied:?}");
+        assert!(
+            copied.contains("xEND"),
+            "the end of the long line: {copied:?}"
+        );
     }
 
     /// Code that fits its block shows no scrollbar.
@@ -541,10 +713,15 @@ mod tests {
     fn a_long_code_line_shows_a_scrollbar_under_the_code(cx: &mut TestAppContext) {
         let cx = card(&format!("short\n{}\nthird", long_line()), cx);
         let block = code(cx);
-        assert_eq!(block.size.height, px(4. + 3. * CODE_ROW + 4. + 10.), "the bar under the code");
+        assert_eq!(
+            block.size.height,
+            px(4. + 3. * CODE_ROW + 4. + 10.),
+            "the bar under the code"
+        );
         let bar = |x: f32| point(px(x), block.bottom() - px(5.));
-        let end_in_sight =
-            |cx: &mut VisualTestContext| copy_drag(point(px(150.), row(1)), point(px(299.), row(1)), cx).contains("xEND");
+        let end_in_sight = |cx: &mut VisualTestContext| {
+            copy_drag(point(px(150.), row(1)), point(px(299.), row(1)), cx).contains("xEND")
+        };
 
         // The thumb, at the start of the bar, dragged to its end.
         cx.simulate_mouse_move(bar(5.), None, Modifiers::none());
@@ -568,9 +745,15 @@ mod tests {
     fn a_drag_over_the_code_copies_its_lines_without_their_numbers(cx: &mut TestAppContext) {
         let cx = card("one\ntwo\nthree", cx);
         let from = line_start(row(0), cx);
-        assert_eq!(copy_drag(from, point(px(299.), row(2)), cx), "one\ntwo\nthree");
+        assert_eq!(
+            copy_drag(from, point(px(299.), row(2)), cx),
+            "one\ntwo\nthree"
+        );
         // On to the comment under the block.
-        assert_eq!(copy_drag(from, point(px(299.), row(3) + px(8.)), cx), "one\ntwo\nthree\nthe comment");
+        assert_eq!(
+            copy_drag(from, point(px(299.), row(3) + px(8.)), cx),
+            "one\ntwo\nthree\nthe comment"
+        );
     }
 
     /// A blank code line is copied too, as Chromium copies it from the `<pre>`.
@@ -589,7 +772,11 @@ mod tests {
         let cx = card("one\ntwo\nthree", cx);
         let from = line_start(row(0), cx);
         assert_eq!(copy_drag(from, point(px(299.), row(1)), cx), "one\ntwo");
-        assert_eq!(copy_drag(from, line_start(row(2), cx), cx), "one\ntwo\n", "to the start of the next line");
+        assert_eq!(
+            copy_drag(from, line_start(row(2), cx), cx),
+            "one\ntwo\n",
+            "to the start of the next line"
+        );
     }
 
     /// A drag ending on a blank line copies the line break before it, not its own.
@@ -611,7 +798,10 @@ mod tests {
             h_flex()
                 .w(px(200.))
                 .gap(px(8.))
-                .child(file_path("path".into(), self.path.clone(), &mut text, cx).debug_selector(|| "path".to_owned()))
+                .child(
+                    file_path("path".into(), self.path.clone(), &mut text, cx)
+                        .debug_selector(|| "path".to_owned()),
+                )
                 .child(div().child("L12 (RIGHT)"))
         }
     }
@@ -626,20 +816,34 @@ mod tests {
         let cx = open(move || Header { path: shown }, cx);
         // Some 1400px of path in its 100-odd.
         let bounds = cx.debug_bounds("path").expect("the path is drawn");
-        let (from, end) = (point(bounds.left() + px(1.), bounds.center().y), point(bounds.right() - px(1.), bounds.center().y));
+        let (from, end) = (
+            point(bounds.left() + px(1.), bounds.center().y),
+            point(bounds.right() - px(1.), bounds.center().y),
+        );
         assert!(selectable_at(from, cx), "the path is selectable");
 
         assert_eq!(copy_drag(from, end, cx), path, "the whole path");
         let start = copy_drag(from, point(bounds.left() + px(60.), bounds.center().y), cx);
-        assert!(!start.is_empty() && path.starts_with(&start) && start.len() < 12, "the start shown: {start:?}");
+        assert!(
+            !start.is_empty() && path.starts_with(&start) && start.len() < 12,
+            "the start shown: {start:?}"
+        );
     }
 
     /// A path that fits is copied as shown.
     #[gpui_kit::test]
     fn a_path_that_fits_is_copied_as_shown(cx: &mut TestAppContext) {
-        let cx = open(|| Header { path: "src/a.rs".to_owned() }, cx);
+        let cx = open(
+            || Header {
+                path: "src/a.rs".to_owned(),
+            },
+            cx,
+        );
         let bounds = cx.debug_bounds("path").expect("the path is drawn");
         let from = point(bounds.left() + px(1.), bounds.center().y);
-        assert_eq!(copy_drag(from, point(bounds.right() - px(1.), bounds.center().y), cx), "src/a.rs");
+        assert_eq!(
+            copy_drag(from, point(bounds.right() - px(1.), bounds.center().y), cx),
+            "src/a.rs"
+        );
     }
 }

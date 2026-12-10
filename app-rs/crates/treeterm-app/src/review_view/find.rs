@@ -6,13 +6,13 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui_kit::component::diff::{DiffLineRange, DiffLinePosition, DiffSide, DiffState};
+use gpui_kit::component::diff::{DiffLinePosition, DiffLineRange, DiffSide, DiffState};
 use gpui_kit::component::input::{InputEvent, InputState, Search};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, ClipboardItem, Context, Entity, KeyBinding, MouseButton, MouseDownEvent, Pixels, Point, SharedString, Window,
-    actions, div,
+    AnyElement, App, ClipboardItem, Context, Entity, KeyBinding, MouseButton, MouseDownEvent,
+    Pixels, Point, SharedString, Window, actions, div,
 };
 use treeterm_core::review::Side;
 use treeterm_core::search::{DiffStyle, UnchangedRegions, word_at};
@@ -49,8 +49,16 @@ impl ReviewView {
     /// How the diff lays its rows out now.
     pub(super) fn layout(&self) -> DiffLayout {
         DiffLayout {
-            style: if self.split { DiffStyle::Split } else { DiffStyle::Unified },
-            unchanged: if self.hide_unchanged { UnchangedRegions::Collapsed } else { UnchangedRegions::Expanded },
+            style: if self.split {
+                DiffStyle::Split
+            } else {
+                DiffStyle::Unified
+            },
+            unchanged: if self.hide_unchanged {
+                UnchangedRegions::Collapsed
+            } else {
+                UnchangedRegions::Expanded
+            },
         }
     }
 
@@ -86,24 +94,35 @@ impl ReviewView {
             return input.clone();
         }
         let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
-        let events = cx.subscribe_in(&input, window, |view, input, event: &InputEvent, _, cx| match event {
-            InputEvent::Change => {
-                let query = input.read(cx).value().to_string();
-                view.model.update(cx, |m, cx| m.set_find_query(&query, cx));
-            }
-            InputEvent::PressEnter { shift, .. } => {
-                let (forward, matches) = (!*shift, view.find_matches.clone());
-                view.model.update(cx, |m, cx| m.step_find(&matches, forward, cx));
-            }
-            InputEvent::Focus | InputEvent::Blur => cx.notify(),
-        });
+        let events =
+            cx.subscribe_in(
+                &input,
+                window,
+                |view, input, event: &InputEvent, _, cx| match event {
+                    InputEvent::Change => {
+                        let query = input.read(cx).value().to_string();
+                        view.model.update(cx, |m, cx| m.set_find_query(&query, cx));
+                    }
+                    InputEvent::PressEnter { shift, .. } => {
+                        let (forward, matches) = (!*shift, view.find_matches.clone());
+                        view.model
+                            .update(cx, |m, cx| m.step_find(&matches, forward, cx));
+                    }
+                    InputEvent::Focus | InputEvent::Blur => cx.notify(),
+                },
+            );
         self.find_input = Some((input.clone(), events));
         input
     }
 
     /// Bring the chosen match into view and select its line, once per choice; with none
     /// chosen, its line is no longer selected. Focus the box when the bar was (re)opened.
-    fn apply_find(&mut self, state: &Entity<DiffState>, window: &mut Window, cx: &mut Context<Self>) {
+    fn apply_find(
+        &mut self,
+        state: &Entity<DiffState>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let DiffFind::Open(find) = self.model.read(cx).find().clone() else {
             return;
         };
@@ -126,12 +145,17 @@ impl ReviewView {
                 let position = DiffLinePosition::new(target.path.clone(), side, line);
                 self.find_selection = state.update(cx, |s, cx| {
                     s.scroll_to_line_at(position.clone(), MATCH_AT, cx);
-                    s.set_selected_lines(Some(DiffLineRange::new(target.path.clone(), side, line, line)), cx);
+                    s.set_selected_lines(
+                        Some(DiffLineRange::new(target.path.clone(), side, line, line)),
+                        cx,
+                    );
                     s.selected_lines()
                 });
                 // The rows above it are estimated until laid out: aim again once they are.
                 let state = state.clone();
-                window.on_next_frame(move |_, cx| state.update(cx, |s, cx| s.scroll_to_line_at(position, MATCH_AT, cx)));
+                window.on_next_frame(move |_, cx| {
+                    state.update(cx, |s, cx| s.scroll_to_line_at(position, MATCH_AT, cx))
+                });
             }
             Some(_) => {}
             None => self.clear_find_selection(state, cx),
@@ -167,7 +191,11 @@ impl ReviewView {
         };
         let layout = self.layout();
         let searched: Vec<String> = match &self.diff {
-            Some(diff) => paths.iter().filter(|path| !diff.has_placeholder(path)).cloned().collect(),
+            Some(diff) => paths
+                .iter()
+                .filter(|path| !diff.has_placeholder(path))
+                .cloned()
+                .collect(),
             None => paths.to_vec(),
         };
         let (matches, rows, count) = {
@@ -180,16 +208,37 @@ impl ReviewView {
         self.find_matches = matches.clone();
         self.apply_find(state, window, cx);
         let input = self.find_input(window, cx);
-        let (select, step, open, close) = (self.model.clone(), self.model.clone(), self.model.clone(), self.model.clone());
+        let (select, step, open, close) = (
+            self.model.clone(),
+            self.model.clone(),
+            self.model.clone(),
+            self.model.clone(),
+        );
         let (select_matches, step_matches) = (matches.clone(), matches.clone());
         let actions = crate::search_panel::PanelActions {
-            select: Rc::new(move |index, cx| select.update(cx, |m, cx| m.select_find_match(&select_matches, index, cx))),
+            select: Rc::new(move |index, cx| {
+                select.update(cx, |m, cx| m.select_find_match(&select_matches, index, cx))
+            }),
             open_repo: Rc::new(move |hit, cx| open.update(cx, |m, cx| m.open_find_hit(hit, cx))),
-            step: Rc::new(move |forward, cx| step.update(cx, |m, cx| m.step_find(&step_matches, forward, cx))),
+            step: Rc::new(move |forward, cx| {
+                step.update(cx, |m, cx| m.step_find(&step_matches, forward, cx))
+            }),
             close: Rc::new(move |cx| close.update(cx, |m, cx| m.close_find(cx))),
         };
-        let bar = crate::search_panel::Bar { input, count, has_matches: !matches.is_empty(), has_query: !find.query.is_empty() };
-        Some(crate::search_panel::panel(bar, rows, &mut self.find_results, &actions, window, cx))
+        let bar = crate::search_panel::Bar {
+            input,
+            count,
+            has_matches: !matches.is_empty(),
+            has_query: !find.query.is_empty(),
+        };
+        Some(crate::search_panel::panel(
+            bar,
+            rows,
+            &mut self.find_results,
+            &actions,
+            window,
+            cx,
+        ))
     }
 
     /// The diff with its right-click menu (`contextTarget`): "Search “…”" for a one-line
@@ -197,17 +246,29 @@ impl ReviewView {
     /// "Copy" for the selection, else that word. The chosen match's line is no selection here.
     /// With neither, or below the files, there is no menu; file headers and comments have none
     /// (they keep the right button).
-    pub(super) fn with_diff_menu(&self, diff: AnyElement, state: &Entity<DiffState>, cx: &Context<Self>) -> AnyElement {
+    pub(super) fn with_diff_menu(
+        &self,
+        diff: AnyElement,
+        state: &Entity<DiffState>,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         // What the press under way points at, for the menu the Kit builds after it.
         let pressed: Rc<Cell<Option<(SharedString, DiffMenu)>>> = Rc::default();
-        let (target, state, model, this) = (pressed.clone(), state.clone(), self.model.clone(), cx.weak_entity());
+        let (target, state, model, this) = (
+            pressed.clone(),
+            state.clone(),
+            self.model.clone(),
+            cx.weak_entity(),
+        );
         div()
             .id("review-diff")
             .size_full()
             .child(diff)
             .on_mouse_down(MouseButton::Right, move |event: &MouseDownEvent, _, cx| {
                 // Read now: the match is chosen after this render builds the diff.
-                let find_selection = this.upgrade().and_then(|view| view.read(cx).find_selection.clone());
+                let find_selection = this
+                    .upgrade()
+                    .and_then(|view| view.read(cx).find_selection.clone());
                 let found = diff_menu_at(&state, event.position, find_selection.as_ref(), cx);
                 if found.is_none() {
                     // No menu: the Kit's would open empty, and hold focus unseen.
@@ -223,9 +284,13 @@ impl ReviewView {
                 let menu = if search.is_empty() {
                     menu
                 } else {
-                    menu.item(PopupMenuItem::new(format!("Search \u{201c}{search}\u{201d}")).on_click(move |_, _, cx| {
-                        model.update(cx, |m, cx| m.search_in_diff(&search, &file, cx));
-                    }))
+                    menu.item(
+                        PopupMenuItem::new(format!("Search \u{201c}{search}\u{201d}")).on_click(
+                            move |_, _, cx| {
+                                model.update(cx, |m, cx| m.search_in_diff(&search, &file, cx));
+                            },
+                        ),
+                    )
                 };
                 menu.item(PopupMenuItem::new("Copy").on_click(move |_, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
@@ -248,7 +313,10 @@ pub(super) fn diff_menu_at(
 ) -> Option<(SharedString, DiffMenu)> {
     let state = state.read(cx);
     let file = state.file_at(point)?;
-    let word = state.text_at(point).map(|(_, text, offset)| word_at(&text, offset).to_owned()).unwrap_or_default();
+    let word = state
+        .text_at(point)
+        .map(|(_, text, offset)| word_at(&text, offset).to_owned())
+        .unwrap_or_default();
     let selected = match (state.selected_lines(), find_selection) {
         (Some(lines), Some(found)) if &lines == found => String::new(),
         _ => state.selected_text(cx),
@@ -277,7 +345,11 @@ mod tests {
                 assert!(finds, "{keys}");
             }
             let shift = [Keystroke::parse("cmd-shift-f").expect("a keystroke")];
-            assert!(!keymap.bindings_for_action(&FindInDiff).any(|binding| binding.match_keystrokes(&shift).is_some()));
+            assert!(
+                !keymap
+                    .bindings_for_action(&FindInDiff)
+                    .any(|binding| binding.match_keystrokes(&shift).is_some())
+            );
         });
     }
 }

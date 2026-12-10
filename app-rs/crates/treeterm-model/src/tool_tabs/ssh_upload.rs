@@ -93,7 +93,11 @@ struct UploadTabKey {
 
 impl UploadTabKey {
     fn new(connection: &ConnectionId, workspace: &str, tab: &str) -> Self {
-        Self { connection: connection.clone(), workspace: workspace.to_owned(), tab: tab.to_owned() }
+        Self {
+            connection: connection.clone(),
+            workspace: workspace.to_owned(),
+            tab: tab.to_owned(),
+        }
     }
 }
 
@@ -116,18 +120,26 @@ impl UploadTabs {
     }
 
     /// The model kept for that tab, if any.
-    pub fn get(&self, connection: &ConnectionId, workspace: &str, tab: &str) -> Option<&Entity<SshUpload>> {
-        self.tabs.get(&UploadTabKey::new(connection, workspace, tab))
+    pub fn get(
+        &self,
+        connection: &ConnectionId,
+        workspace: &str,
+        tab: &str,
+    ) -> Option<&Entity<SshUpload>> {
+        self.tabs
+            .get(&UploadTabKey::new(connection, workspace, tab))
     }
 
     /// The tab was closed.
     pub fn forget_tab(&mut self, connection: &ConnectionId, workspace: &str, tab: &str) {
-        self.tabs.remove(&UploadTabKey::new(connection, workspace, tab));
+        self.tabs
+            .remove(&UploadTabKey::new(connection, workspace, tab));
     }
 
     /// The workspace was removed from the connection's session.
     pub fn forget_workspace(&mut self, connection: &ConnectionId, workspace: &str) {
-        self.tabs.retain(|key, _| !(key.connection == *connection && key.workspace == workspace));
+        self.tabs
+            .retain(|key, _| !(key.connection == *connection && key.workspace == workspace));
     }
 
     /// The connection was closed for good.
@@ -138,13 +150,19 @@ impl UploadTabs {
 
 /// The last path segment (`basename`), for POSIX or Windows separators.
 pub fn basename(path: &str) -> &str {
-    path.split(['/', '\\']).rfind(|part| !part.is_empty()).unwrap_or(path)
+    path.split(['/', '\\'])
+        .rfind(|part| !part.is_empty())
+        .unwrap_or(path)
 }
 
 /// `<dir>/<file name>` on the host.
 pub fn destination(remote_dir: &str, local: &Path) -> String {
     let local = local.to_string_lossy();
-    format!("{}/{}", remote_dir.trim().trim_end_matches('/'), basename(&local))
+    format!(
+        "{}/{}",
+        remote_dir.trim().trim_end_matches('/'),
+        basename(&local)
+    )
 }
 
 /// At a connection status event Electron sets the directory to `prev || /home/<user>`: a
@@ -212,7 +230,11 @@ impl SshUpload {
         let ConnectionTarget::Remote(config) = &slot.target else {
             return UploadTarget::Local;
         };
-        UploadTarget::Remote { name: config.display_name(), user: config.user.clone(), status: link_status(&slot.state) }
+        UploadTarget::Remote {
+            name: config.display_name(),
+            user: config.user.clone(),
+            status: link_status(&slot.state),
+        }
     }
 
     /// The host's file system for "Browse...": the connected session's, none while the
@@ -259,8 +281,17 @@ impl SshUpload {
     }
 
     pub fn can_upload(&self, cx: &App) -> bool {
-        let connected = matches!(self.target(cx), UploadTarget::Remote { status: LinkStatus::Connected, .. });
-        self.local_path.is_some() && !self.remote_dir(cx).trim().is_empty() && connected && self.upload != UploadState::Uploading
+        let connected = matches!(
+            self.target(cx),
+            UploadTarget::Remote {
+                status: LinkStatus::Connected,
+                ..
+            }
+        );
+        self.local_path.is_some()
+            && !self.remote_dir(cx).trim().is_empty()
+            && connected
+            && self.upload != UploadState::Uploading
     }
 
     /// "Upload".
@@ -275,7 +306,11 @@ impl SshUpload {
             return;
         };
         let dest = destination(&self.remote_dir(cx), &local);
-        let copy = match app.read(cx).manager().upload_file(&remote.connection, local, dest.clone()) {
+        let copy = match app
+            .read(cx)
+            .manager()
+            .upload_file(&remote.connection, local, dest.clone())
+        {
             Ok(copy) => copy,
             Err(error) => {
                 self.upload = UploadState::Failed(error.to_string());
@@ -310,7 +345,10 @@ mod tests {
         assert_eq!(basename("/Users/me/notes.txt"), "notes.txt");
         assert_eq!(basename("C:\\Users\\me\\a.bin"), "a.bin");
         assert_eq!(basename("dir/"), "dir");
-        assert_eq!(destination(" /srv/drop/ ", Path::new("/tmp/a.tar")), "/srv/drop/a.tar");
+        assert_eq!(
+            destination(" /srv/drop/ ", Path::new("/tmp/a.tar")),
+            "/srv/drop/a.tar"
+        );
         assert_eq!(destination("/", Path::new("/tmp/a.tar")), "/a.tar");
     }
 
@@ -322,8 +360,20 @@ mod tests {
         };
         let connecting = ConnState::Connecting(treeterm_core::connection::ConnectPhase::Tunnel);
         assert_eq!(down(connecting), "connecting");
-        assert_eq!(down(ConnState::Reconnecting { attempt: 2, error: "lost".to_owned() }), "reconnecting");
-        assert_eq!(down(ConnState::Failed { error: "refused".to_owned(), hash_mismatch: false }), "error");
+        assert_eq!(
+            down(ConnState::Reconnecting {
+                attempt: 2,
+                error: "lost".to_owned()
+            }),
+            "reconnecting"
+        );
+        assert_eq!(
+            down(ConnState::Failed {
+                error: "refused".to_owned(),
+                hash_mismatch: false
+            }),
+            "error"
+        );
     }
 
     #[test]
@@ -340,7 +390,11 @@ mod tests {
 
     #[test]
     fn browsing_starts_at_the_typed_directory_else_the_home_directory() {
-        let remote = UploadTarget::Remote { name: "me@host".to_owned(), user: "me".to_owned(), status: LinkStatus::Connected };
+        let remote = UploadTarget::Remote {
+            name: "me@host".to_owned(),
+            user: "me".to_owned(),
+            status: LinkStatus::Connected,
+        };
         assert_eq!(browse_start("  /srv/drop ", &remote), "/srv/drop");
         assert_eq!(browse_start("", &remote), "/home/me");
         assert_eq!(browse_start("   ", &remote), "/home/me");

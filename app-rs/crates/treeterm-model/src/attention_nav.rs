@@ -28,11 +28,26 @@ pub fn next_place(
             rows.into_iter().map(move |row| (id, session, row.id))
         })
         .collect();
-    let at = shown.and_then(|(id, workspace)| rows.iter().position(|row| row.0 == id && row.2 == workspace));
+    let at = shown.and_then(|(id, workspace)| {
+        rows.iter()
+            .position(|row| row.0 == id && row.2 == workspace)
+    });
     // From the one below `shown`, leaving that out; everything when none is shown.
     let (start, count) = at.map_or((0, rows.len()), |at| (at + 1, rows.len() - 1));
-    rows.iter().cycle().skip(start).take(count).find_map(|(id, session, workspace)| {
-        let needs = session.read(cx).workspace_store(workspace)?.read(cx).needs_user()?;
-        Some(Place { connection: (*id).clone(), workspace: workspace.clone(), needs })
-    })
+    rows.iter()
+        .cycle()
+        .skip(start)
+        .take(count)
+        .find_map(|(id, session, workspace)| {
+            let needs = session
+                .read(cx)
+                .workspace_store(workspace)?
+                .read(cx)
+                .needs_user()?;
+            Some(Place {
+                connection: (*id).clone(),
+                workspace: workspace.clone(),
+                needs,
+            })
+        })
 }

@@ -53,8 +53,14 @@ struct SourceLine {
 /// its nth addition.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Pair {
-    Unchanged { original: u32, modified: SourceLine },
-    Changed { original: Option<SourceLine>, modified: Option<SourceLine> },
+    Unchanged {
+        original: u32,
+        modified: SourceLine,
+    },
+    Changed {
+        original: Option<SourceLine>,
+        modified: Option<SourceLine>,
+    },
 }
 
 impl Pair {
@@ -73,7 +79,10 @@ struct PatchFile {
 
 impl PatchFile {
     fn flush(&mut self, deleted: &mut Vec<SourceLine>, added: &mut Vec<SourceLine>) {
-        let (mut deleted, mut added) = (std::mem::take(deleted).into_iter(), std::mem::take(added).into_iter());
+        let (mut deleted, mut added) = (
+            std::mem::take(deleted).into_iter(),
+            std::mem::take(added).into_iter(),
+        );
         loop {
             match (deleted.next(), added.next()) {
                 (None, None) => break,
@@ -98,7 +107,11 @@ fn parse(patch: &str) -> Vec<PatchFile> {
     let (mut deleted, mut added) = (Vec::new(), Vec::new());
     let (mut old, mut new, mut hunk_start) = (0u32, 0u32, 0usize);
     let mut in_hunk = false;
-    let finish = |file: &mut Option<PatchFile>, files: &mut Vec<PatchFile>, deleted: &mut Vec<SourceLine>, added: &mut Vec<SourceLine>, hunk_start: usize| {
+    let finish = |file: &mut Option<PatchFile>,
+                  files: &mut Vec<PatchFile>,
+                  deleted: &mut Vec<SourceLine>,
+                  added: &mut Vec<SourceLine>,
+                  hunk_start: usize| {
         if let Some(mut done) = file.take() {
             done.flush(deleted, added);
             done.end_hunk(hunk_start);
@@ -112,8 +125,14 @@ fn parse(patch: &str) -> Vec<PatchFile> {
         } else if !in_hunk && let Some(rest) = line.strip_prefix("--- ") {
             old_path = rest.strip_prefix("a/").map(str::to_owned);
         } else if !in_hunk && let Some(rest) = line.strip_prefix("+++ ") {
-            let path = rest.strip_prefix("b/").map(str::to_owned).or_else(|| old_path.clone());
-            file = path.map(|path| PatchFile { path, ..PatchFile::default() });
+            let path = rest
+                .strip_prefix("b/")
+                .map(str::to_owned)
+                .or_else(|| old_path.clone());
+            file = path.map(|path| PatchFile {
+                path,
+                ..PatchFile::default()
+            });
         } else if let Some(rest) = line.strip_prefix("@@ -") {
             let Some(current) = file.as_mut() else {
                 continue;
@@ -124,7 +143,14 @@ fn parse(patch: &str) -> Vec<PatchFile> {
             // `@@ -a[,b] +c[,d] @@`
             let mut parts = rest.split(' ');
             let start = |part: Option<&str>| {
-                part.and_then(|p| p.trim_start_matches('+').split(',').next()?.parse::<u32>().ok()).unwrap_or(0)
+                part.and_then(|p| {
+                    p.trim_start_matches('+')
+                        .split(',')
+                        .next()?
+                        .parse::<u32>()
+                        .ok()
+                })
+                .unwrap_or(0)
             };
             (old, new) = (start(parts.next()), start(parts.next()));
             in_hunk = true;
@@ -142,7 +168,10 @@ fn parse(patch: &str) -> Vec<PatchFile> {
                 Some(b'\\') => {} // "\ No newline at end of file"
                 Some(_) | None => {
                     current.flush(&mut deleted, &mut added);
-                    current.pairs.push(Pair::Unchanged { original: old, modified: SourceLine { line: new, text } });
+                    current.pairs.push(Pair::Unchanged {
+                        original: old,
+                        modified: SourceLine { line: new, text },
+                    });
                     old += 1;
                     new += 1;
                 }
@@ -234,12 +263,20 @@ fn rows(file: &PatchFile, layout: DiffLayout) -> Vec<(Side, &SourceLine)> {
                     }
                     DiffStyle::Unified => {
                         for pair in run {
-                            if let Pair::Changed { original: Some(line), .. } = pair {
+                            if let Pair::Changed {
+                                original: Some(line),
+                                ..
+                            } = pair
+                            {
                                 rows.push((Side::Original, line));
                             }
                         }
                         for pair in run {
-                            if let Pair::Changed { modified: Some(line), .. } = pair {
+                            if let Pair::Changed {
+                                modified: Some(line),
+                                ..
+                            } = pair
+                            {
                                 rows.push((Side::Modified, line));
                             }
                         }
@@ -253,7 +290,12 @@ fn rows(file: &PatchFile, layout: DiffLayout) -> Vec<(Side, &SourceLine)> {
 
 /// Every line of `files` (in that order; files the patch lacks have none) the diff shows
 /// that matches `query` (smart case); none for an empty query.
-pub fn find_in_patch(patch: &str, files: &[String], query: &str, layout: DiffLayout) -> Vec<DiffMatch> {
+pub fn find_in_patch(
+    patch: &str,
+    files: &[String],
+    query: &str,
+    layout: DiffLayout,
+) -> Vec<DiffMatch> {
     if query.is_empty() {
         return Vec::new();
     }
@@ -266,7 +308,12 @@ pub fn find_in_patch(patch: &str, files: &[String], query: &str, layout: DiffLay
             rows(file, layout)
                 .into_iter()
                 .filter(|(_, line)| matcher.matches(&line.text))
-                .map(|(side, line)| DiffMatch { path: file.path.clone(), side, line: line.line, preview: line.text.clone() })
+                .map(|(side, line)| DiffMatch {
+                    path: file.path.clone(),
+                    side,
+                    line: line.line,
+                    preview: line.text.clone(),
+                })
                 .collect::<Vec<_>>()
         })
         .collect()
@@ -278,25 +325,40 @@ pub fn find_in_patch(patch: &str, files: &[String], query: &str, layout: DiffLay
 /// one row on both sides, and a row's deleted side (side by side, its left) is read first.
 /// Lines a file's loaded diff does not show come after those it does, by line; a file not
 /// in `files` comes last.
-pub fn reading_order(diffs: &FileDiffs, files: &[String], lines: &[(String, Side, u32)], style: DiffStyle) -> Vec<usize> {
+pub fn reading_order(
+    diffs: &FileDiffs,
+    files: &[String],
+    lines: &[(String, Side, u32)],
+    style: DiffStyle,
+) -> Vec<usize> {
     let mut shown: HashMap<&str, HashMap<(Side, u32), usize>> = HashMap::new();
     for (path, _, _) in lines {
         if shown.contains_key(path.as_str()) {
             continue;
         }
         let rows = match diffs.get(path) {
-            Some(FileDiff::Loaded(section)) => {
-                parse(section).iter().find(|file| &file.path == path).map(|file| line_rows(file, style)).unwrap_or_default()
+            Some(FileDiff::Loaded(section)) => parse(section)
+                .iter()
+                .find(|file| &file.path == path)
+                .map(|file| line_rows(file, style))
+                .unwrap_or_default(),
+            Some(FileDiff::NotLoaded | FileDiff::Loading | FileDiff::Failed(_)) | None => {
+                HashMap::new()
             }
-            Some(FileDiff::NotLoaded | FileDiff::Loading | FileDiff::Failed(_)) | None => HashMap::new(),
         };
         shown.insert(path, rows);
     }
     let mut order: Vec<usize> = (0..lines.len()).collect();
     order.sort_by_cached_key(|&ix| {
         let (path, side, line) = &lines[ix];
-        let file = files.iter().position(|listed| listed == path).unwrap_or(files.len());
-        let row = shown.get(path.as_str()).and_then(|rows| rows.get(&(*side, *line))).copied();
+        let file = files
+            .iter()
+            .position(|listed| listed == path)
+            .unwrap_or(files.len());
+        let row = shown
+            .get(path.as_str())
+            .and_then(|rows| rows.get(&(*side, *line)))
+            .copied();
         (file, row.is_none(), row, *line, *side == Side::Modified)
     });
     order
@@ -306,9 +368,15 @@ pub fn reading_order(diffs: &FileDiffs, files: &[String], lines: &[(String, Side
 /// order (side by side, a change's nth deletion just before its nth addition); an unchanged
 /// line has the same row on both sides.
 fn line_rows(file: &PatchFile, style: DiffStyle) -> HashMap<(Side, u32), usize> {
-    let layout = DiffLayout { style, unchanged: UnchangedRegions::Expanded };
-    let mut at: HashMap<(Side, u32), usize> =
-        rows(file, layout).into_iter().enumerate().map(|(row, (side, line))| ((side, line.line), row)).collect();
+    let layout = DiffLayout {
+        style,
+        unchanged: UnchangedRegions::Expanded,
+    };
+    let mut at: HashMap<(Side, u32), usize> = rows(file, layout)
+        .into_iter()
+        .enumerate()
+        .map(|(row, (side, line))| ((side, line.line), row))
+        .collect();
     for pair in &file.pairs {
         if let Pair::Unchanged { original, modified } = pair
             && let Some(&row) = at.get(&(Side::Modified, modified.line))
@@ -321,7 +389,8 @@ fn line_rows(file: &PatchFile, style: DiffStyle) -> HashMap<(Side, u32), usize> 
 
 /// The matches in `file` first ("In this file"), then the rest of the diff in order.
 pub fn in_file_first(matches: Vec<DiffMatch>, file: &str) -> Vec<DiffMatch> {
-    let (mut first, rest): (Vec<DiffMatch>, Vec<DiffMatch>) = matches.into_iter().partition(|m| m.path == file);
+    let (mut first, rest): (Vec<DiffMatch>, Vec<DiffMatch>) =
+        matches.into_iter().partition(|m| m.path == file);
     first.extend(rest);
     first
 }
@@ -345,8 +414,15 @@ impl DiffMenu {
             return None;
         }
         let trimmed = selected.trim();
-        let search = if trimmed.is_empty() || trimmed.contains('\n') { word } else { trimmed };
-        Some(Self { copy: copy.to_owned(), search: search.to_owned() })
+        let search = if trimmed.is_empty() || trimmed.contains('\n') {
+            word
+        } else {
+            trimmed
+        };
+        Some(Self {
+            copy: copy.to_owned(),
+            search: search.to_owned(),
+        })
     }
 }
 
@@ -356,11 +432,22 @@ mod tests {
 
     #[test]
     fn the_diff_menu_copies_the_selection_else_the_word_and_searches_one_line() {
-        let menu = |copy: &str, search: &str| Some(DiffMenu { copy: copy.to_owned(), search: search.to_owned() });
+        let menu = |copy: &str, search: &str| {
+            Some(DiffMenu {
+                copy: copy.to_owned(),
+                search: search.to_owned(),
+            })
+        };
         // A one-line selection is searched trimmed and copied as it is, whatever the word.
-        assert_eq!(DiffMenu::new("  needle ", "word"), menu("  needle ", "needle"));
+        assert_eq!(
+            DiffMenu::new("  needle ", "word"),
+            menu("  needle ", "needle")
+        );
         // A multi-line selection is copied; the word is searched.
-        assert_eq!(DiffMenu::new("two\nlines", "word"), menu("two\nlines", "word"));
+        assert_eq!(
+            DiffMenu::new("two\nlines", "word"),
+            menu("two\nlines", "word")
+        );
         assert_eq!(DiffMenu::new("two\nlines", ""), menu("two\nlines", ""));
         // Blank selected: copied; the word is searched.
         assert_eq!(DiffMenu::new("  ", "word"), menu("  ", "word"));
@@ -370,9 +457,18 @@ mod tests {
         assert_eq!(DiffMenu::new("", ""), None);
     }
 
-    const SPLIT_FOLDED: DiffLayout = DiffLayout { style: DiffStyle::Split, unchanged: UnchangedRegions::Collapsed };
-    const UNIFIED_FOLDED: DiffLayout = DiffLayout { style: DiffStyle::Unified, unchanged: UnchangedRegions::Collapsed };
-    const SPLIT_ALL: DiffLayout = DiffLayout { style: DiffStyle::Split, unchanged: UnchangedRegions::Expanded };
+    const SPLIT_FOLDED: DiffLayout = DiffLayout {
+        style: DiffStyle::Split,
+        unchanged: UnchangedRegions::Collapsed,
+    };
+    const UNIFIED_FOLDED: DiffLayout = DiffLayout {
+        style: DiffStyle::Unified,
+        unchanged: UnchangedRegions::Collapsed,
+    };
+    const SPLIT_ALL: DiffLayout = DiffLayout {
+        style: DiffStyle::Split,
+        unchanged: UnchangedRegions::Expanded,
+    };
 
     /// A whole-file patch (as Review asks git for) of a file of `count` lines `line N`,
     /// each line of `changed` replaced by `CHANGED N` and `added N`.
@@ -386,7 +482,9 @@ mod tests {
             }
         }
         let new_count = count as usize + changed.len();
-        format!("diff --git a/{path} b/{path}\nindex 1..2 100644\n--- a/{path}\n+++ b/{path}\n@@ -1,{count} +1,{new_count} @@\n{body}")
+        format!(
+            "diff --git a/{path} b/{path}\nindex 1..2 100644\n--- a/{path}\n+++ b/{path}\n@@ -1,{count} +1,{new_count} @@\n{body}"
+        )
     }
 
     fn whole_file_patch(path: &str, count: u32, changed: u32) -> String {
@@ -429,12 +527,24 @@ mod tests {
         let split = find_in_patch(patch, &files, "x", SPLIT_FOLDED);
         assert_eq!(
             found(&split),
-            vec![(Side::Original, 1), (Side::Modified, 1), (Side::Original, 2), (Side::Modified, 2), (Side::Modified, 3)]
+            vec![
+                (Side::Original, 1),
+                (Side::Modified, 1),
+                (Side::Original, 2),
+                (Side::Modified, 2),
+                (Side::Modified, 3)
+            ]
         );
         let unified = find_in_patch(patch, &files, "x", UNIFIED_FOLDED);
         assert_eq!(
             found(&unified),
-            vec![(Side::Original, 1), (Side::Original, 2), (Side::Modified, 1), (Side::Modified, 2), (Side::Modified, 3)]
+            vec![
+                (Side::Original, 1),
+                (Side::Original, 2),
+                (Side::Modified, 1),
+                (Side::Modified, 2),
+                (Side::Modified, 3)
+            ]
         );
     }
 
@@ -443,7 +553,10 @@ mod tests {
         let files = vec!["a".to_owned()];
         // Changes at 5 and 15: their context covers 1–9 and 11–19, leaving line 10 alone.
         let one = patch_changing("a", 19, &[5, 15]);
-        assert_eq!(find_in_patch(&one, &files, "line 10", SPLIT_FOLDED).len(), 1);
+        assert_eq!(
+            find_in_patch(&one, &files, "line 10", SPLIT_FOLDED).len(),
+            1
+        );
         // Changes at 5 and 16: lines 10 and 11 fold.
         let two = patch_changing("a", 20, &[5, 16]);
         assert!(find_in_patch(&two, &files, "line 10", SPLIT_FOLDED).is_empty());
@@ -453,14 +566,31 @@ mod tests {
 
     #[test]
     fn smart_case_files_order_and_this_file_first() {
-        let patch = format!("{}{}", whole_file_patch("a.txt", 3, 2), whole_file_patch("b.txt", 3, 2));
-        let files = vec!["b.txt".to_owned(), "a.txt".to_owned(), "missing.txt".to_owned()];
+        let patch = format!(
+            "{}{}",
+            whole_file_patch("a.txt", 3, 2),
+            whole_file_patch("b.txt", 3, 2)
+        );
+        let files = vec![
+            "b.txt".to_owned(),
+            "a.txt".to_owned(),
+            "missing.txt".to_owned(),
+        ];
         let hits = find_in_patch(&patch, &files, "changed", SPLIT_FOLDED);
-        assert_eq!(hits.iter().map(|m| m.path.as_str()).collect::<Vec<_>>(), vec!["b.txt", "a.txt"]);
-        assert!(find_in_patch(&patch, &files, "Changed", SPLIT_FOLDED).is_empty(), "a capital makes it exact");
+        assert_eq!(
+            hits.iter().map(|m| m.path.as_str()).collect::<Vec<_>>(),
+            vec!["b.txt", "a.txt"]
+        );
+        assert!(
+            find_in_patch(&patch, &files, "Changed", SPLIT_FOLDED).is_empty(),
+            "a capital makes it exact"
+        );
         assert!(find_in_patch(&patch, &files, "", SPLIT_FOLDED).is_empty());
         let ordered = in_file_first(hits, "a.txt");
-        assert_eq!(ordered.iter().map(|m| m.path.as_str()).collect::<Vec<_>>(), vec!["a.txt", "b.txt"]);
+        assert_eq!(
+            ordered.iter().map(|m| m.path.as_str()).collect::<Vec<_>>(),
+            vec!["a.txt", "b.txt"]
+        );
     }
 
     #[test]
@@ -469,8 +599,14 @@ mod tests {
         let files = vec!["gone.txt".to_owned(), "new.txt".to_owned()];
         let hits = find_in_patch(patch, &files, "bye", SPLIT_FOLDED);
         assert_eq!(
-            hits.iter().map(|m| (m.path.as_str(), m.side, m.line)).collect::<Vec<_>>(),
-            vec![("gone.txt", Side::Original, 1), ("gone.txt", Side::Original, 2), ("new.txt", Side::Modified, 1)]
+            hits.iter()
+                .map(|m| (m.path.as_str(), m.side, m.line))
+                .collect::<Vec<_>>(),
+            vec![
+                ("gone.txt", Side::Original, 1),
+                ("gone.txt", Side::Original, 2),
+                ("new.txt", Side::Modified, 1)
+            ]
         );
     }
 
@@ -505,13 +641,26 @@ mod tests {
     ) -> Vec<(String, Side, u32)> {
         let mut diffs = FileDiffs::not_loaded(files.iter().chain(unread).copied());
         diffs.set_read(files.iter().copied(), &Ok(patch.to_owned()));
-        let listed: Vec<String> = files.iter().chain(unread).map(|path| (*path).to_owned()).collect();
-        let lines: Vec<(String, Side, u32)> = lines.iter().map(|(path, side, line)| ((*path).to_owned(), *side, *line)).collect();
-        reading_order(&diffs, &listed, &lines, style).into_iter().map(|ix| lines[ix].clone()).collect()
+        let listed: Vec<String> = files
+            .iter()
+            .chain(unread)
+            .map(|path| (*path).to_owned())
+            .collect();
+        let lines: Vec<(String, Side, u32)> = lines
+            .iter()
+            .map(|(path, side, line)| ((*path).to_owned(), *side, *line))
+            .collect();
+        reading_order(&diffs, &listed, &lines, style)
+            .into_iter()
+            .map(|ix| lines[ix].clone())
+            .collect()
     }
 
     fn owned(lines: &[(&str, Side, u32)]) -> Vec<(String, Side, u32)> {
-        lines.iter().map(|(path, side, line)| ((*path).to_owned(), *side, *line)).collect()
+        lines
+            .iter()
+            .map(|(path, side, line)| ((*path).to_owned(), *side, *line))
+            .collect()
     }
 
     #[test]
@@ -565,15 +714,25 @@ mod tests {
             ("a", Side::Original, 5),
             ("a", Side::Modified, 6),
         ]);
-        assert_eq!(read_in_order(&patch, &["a"], &[], &lines, DiffStyle::Split), read);
-        assert_eq!(read_in_order(&patch, &["a"], &[], &lines, DiffStyle::Unified), read);
+        assert_eq!(
+            read_in_order(&patch, &["a"], &[], &lines, DiffStyle::Split),
+            read
+        );
+        assert_eq!(
+            read_in_order(&patch, &["a"], &[], &lines, DiffStyle::Unified),
+            read
+        );
     }
 
     /// Files in list order; in a file, the lines its diff does not show (or all of them,
     /// before its diff is read) after the rest, by line; a file not listed last.
     #[test]
     fn comments_read_file_by_file_and_lines_not_shown_last() {
-        let patch = format!("{}{}", whole_file_patch("a", 3, 2), whole_file_patch("b", 3, 2));
+        let patch = format!(
+            "{}{}",
+            whole_file_patch("a", 3, 2),
+            whole_file_patch("b", 3, 2)
+        );
         let lines = [
             ("gone", Side::Modified, 1),
             ("a", Side::Original, 50),

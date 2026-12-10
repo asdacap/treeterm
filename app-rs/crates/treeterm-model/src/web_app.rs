@@ -60,11 +60,17 @@ pub fn forward_id_for_tab(tab_id: &str) -> PortForwardId {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WebAppPhase {
     AllocatingPort,
-    WaitingForServer { port: u16 },
-    Forwarding { port: u16 },
+    WaitingForServer {
+        port: u16,
+    },
+    Forwarding {
+        port: u16,
+    },
     /// `home` is the server's start page (Home), through the forward on an ssh session. The
     /// page opens on the one the tab remembers (`WorkspaceStore::page_url`).
-    Ready { home: String },
+    Ready {
+        home: String,
+    },
     Error(String),
 }
 
@@ -123,11 +129,19 @@ fn probe_request(port: u16) -> ExecRequest {
     ExecRequest {
         cwd: "/".to_owned(),
         command: "curl".to_owned(),
-        args: ["-s", "-o", "/dev/null", "--connect-timeout", "1", "--max-time", "2"]
-            .iter()
-            .map(|a| (*a).to_owned())
-            .chain([format!("http://localhost:{port}/")])
-            .collect(),
+        args: [
+            "-s",
+            "-o",
+            "/dev/null",
+            "--connect-timeout",
+            "1",
+            "--max-time",
+            "2",
+        ]
+        .iter()
+        .map(|a| (*a).to_owned())
+        .chain([format!("http://localhost:{port}/")])
+        .collect(),
         env: HashMap::new(),
         timeout: ExecTimeout::After(DEFAULT_EXEC_TIMEOUT),
     }
@@ -135,7 +149,10 @@ fn probe_request(port: u16) -> ExecRequest {
 
 /// curl's exit code for `http://localhost:<port>/` on the daemon's host.
 async fn probe(exec: &ExecClient, port: u16) -> Result<i32, String> {
-    exec.run(probe_request(port)).await.map(|output| output.exit_code).map_err(|e| format!("curl: {e}"))
+    exec.run(probe_request(port))
+        .await
+        .map(|output| output.exit_code)
+        .map_err(|e| format!("curl: {e}"))
 }
 
 impl WebAppModel {
@@ -231,12 +248,16 @@ impl WebAppModel {
         if let Some(remote) = &self.remote
             && let Some(app) = remote.app.upgrade()
         {
-            app.read(cx).manager().remove_port_forward(&forward_id_for_tab(&self.tab_id));
+            app.read(cx)
+                .manager()
+                .remove_port_forward(&forward_id_for_tab(&self.tab_id));
         }
     }
 
     fn set_phase(&mut self, phase: WebAppPhase, cx: &mut Context<Self>) {
-        if matches!(phase, WebAppPhase::Ready { .. }) && !matches!(self.phase, WebAppPhase::Ready { .. }) {
+        if matches!(phase, WebAppPhase::Ready { .. })
+            && !matches!(self.phase, WebAppPhase::Ready { .. })
+        {
             self.mount += 1;
         }
         self.phase = phase;
@@ -252,8 +273,12 @@ impl WebAppModel {
         }
         self.pty_waiter = None;
         self.set_phase(WebAppPhase::AllocatingPort, cx);
-        let (exec, known_port, remote, tab_id) =
-            (self.exec.clone(), self.port, self.remote.clone(), self.tab_id.clone());
+        let (exec, known_port, remote, tab_id) = (
+            self.exec.clone(),
+            self.port,
+            self.remote.clone(),
+            self.tab_id.clone(),
+        );
         let executor = cx.background_executor().clone();
         self._run = Some(cx.spawn(async move |this, cx| {
             let result: Result<(), String> = async {
@@ -268,7 +293,9 @@ impl WebAppModel {
                                 break;
                             }
                         }
-                        let port = found.ok_or_else(|| format!("No free port found after {FIND_PORT_ATTEMPTS} attempts"))?;
+                        let port = found.ok_or_else(|| {
+                            format!("No free port found after {FIND_PORT_ATTEMPTS} attempts")
+                        })?;
                         this.update(cx, |model, cx| {
                             model.port = Some(port);
                             cx.emit(WebAppEvent::PortAssigned(port));
@@ -285,8 +312,10 @@ impl WebAppModel {
                 })
                 .map_err(|_| "closed".to_owned())?;
                 settled.await.map_err(|_| "closed".to_owned())??;
-                this.update(cx, |model, cx| model.set_phase(WebAppPhase::WaitingForServer { port }, cx))
-                    .map_err(|_| "closed".to_owned())?;
+                this.update(cx, |model, cx| {
+                    model.set_phase(WebAppPhase::WaitingForServer { port }, cx)
+                })
+                .map_err(|_| "closed".to_owned())?;
                 // Any HTTP answer will do (curl exits 0 whatever the status).
                 while probe(&exec, port).await? != 0 {
                     executor.timer(POLL_INTERVAL).await;
@@ -294,12 +323,17 @@ impl WebAppModel {
                 let home = match &remote {
                     None => format!("http://localhost:{port}/"),
                     Some(remote) => {
-                        this.update(cx, |model, cx| model.set_phase(WebAppPhase::Forwarding { port }, cx))
-                            .map_err(|_| "closed".to_owned())?;
+                        this.update(cx, |model, cx| {
+                            model.set_phase(WebAppPhase::Forwarding { port }, cx)
+                        })
+                        .map_err(|_| "closed".to_owned())?;
                         // The latest one saved, perhaps by another window while the server
                         // started (`afterServer`).
-                        let preferred = this.read_with(cx, |model, _| model.local_port).map_err(|_| "closed".to_owned())?;
-                        let local = ensure_forward(remote, &tab_id, port, preferred, &executor, cx).await?;
+                        let preferred = this
+                            .read_with(cx, |model, _| model.local_port)
+                            .map_err(|_| "closed".to_owned())?;
+                        let local =
+                            ensure_forward(remote, &tab_id, port, preferred, &executor, cx).await?;
                         this.update(cx, |model, cx| {
                             model.local_port = Some(local);
                             cx.emit(WebAppEvent::LocalPortAssigned(local));
@@ -308,12 +342,16 @@ impl WebAppModel {
                         format!("http://localhost:{local}/")
                     }
                 };
-                this.update(cx, |model, cx| model.set_phase(WebAppPhase::Ready { home }, cx))
-                    .map_err(|_| "closed".to_owned())
+                this.update(cx, |model, cx| {
+                    model.set_phase(WebAppPhase::Ready { home }, cx)
+                })
+                .map_err(|_| "closed".to_owned())
             }
             .await;
             if let Err(message) = result {
-                match this.update(cx, |model, cx| model.set_phase(WebAppPhase::Error(message), cx)) {
+                match this.update(cx, |model, cx| {
+                    model.set_phase(WebAppPhase::Error(message), cx)
+                }) {
                     Ok(()) | Err(_) => {} // Err: the tab closed
                 }
             }
@@ -389,13 +427,17 @@ pub(crate) async fn ensure_forward(
             .read_with(cx, |app, _| app.manager().add_port_forward(config))
             .map_err(|_| "the session went away".to_owned())?
             .map_err(|e| e.to_string())?;
-        if let Some((_, PortForwardStatus::Active)) = settled_forward(remote, &id, executor, cx).await? {
+        if let Some((_, PortForwardStatus::Active)) =
+            settled_forward(remote, &id, executor, cx).await?
+        {
             return Ok(local);
         }
         // Most likely the local port is taken: try another.
         remove(cx)?;
     }
-    Err(format!("Port forward failed after {FORWARD_ATTEMPTS} attempts"))
+    Err(format!(
+        "Port forward failed after {FORWARD_ATTEMPTS} attempts"
+    ))
 }
 
 #[cfg(test)]
@@ -404,7 +446,10 @@ mod tests {
 
     #[test]
     fn port_placeholders_are_replaced_everywhere() {
-        assert_eq!(resolve_command("vite --port $PORT --strictPort # $PORT", 4321), "vite --port 4321 --strictPort # 4321");
+        assert_eq!(
+            resolve_command("vite --port $PORT --strictPort # $PORT", 4321),
+            "vite --port 4321 --strictPort # 4321"
+        );
         assert_eq!(resolve_command("npm start", 1), "npm start");
     }
 
@@ -419,7 +464,10 @@ mod tests {
     #[test]
     fn a_probe_is_curl_on_the_port_with_the_usual_exec_timeout() {
         let request = probe_request(4321);
-        assert_eq!(request.display(), "curl -s -o /dev/null --connect-timeout 1 --max-time 2 http://localhost:4321/");
+        assert_eq!(
+            request.display(),
+            "curl -s -o /dev/null --connect-timeout 1 --max-time 2 http://localhost:4321/"
+        );
         assert_eq!(request.cwd, "/");
         assert_eq!(request.timeout, ExecTimeout::After(Duration::from_secs(30)));
     }

@@ -75,7 +75,13 @@ fn classify(c: char) -> Class {
 
 /// `_createLink`: the link from character `begin` to before character `end` of `line`
 /// (`chars`, each with its byte), dropping the characters it cannot end in.
-fn create_link(line: &str, chars: &[(usize, char)], line_start: usize, begin: usize, end: usize) -> Link {
+fn create_link(
+    line: &str,
+    chars: &[(usize, char)],
+    line_start: usize,
+    begin: usize,
+    end: usize,
+) -> Link {
     let mut last = end - 1;
     loop {
         if classify(chars[last].1) != Class::CannotEndIn {
@@ -96,7 +102,10 @@ fn create_link(line: &str, chars: &[(usize, char)], line_start: usize, begin: us
     }
     let start = chars[begin].0;
     let end = chars.get(last + 1).map_or(line.len(), |(byte, _)| *byte);
-    Link { range: line_start + start..line_start + end, url: line[start..end].to_owned() }
+    Link {
+        range: line_start + start..line_start + end,
+        url: line[start..end].to_owned(),
+    }
 }
 
 /// The links in `line`, which starts at byte `line_start` of the text.
@@ -105,7 +114,8 @@ fn line_links(line: &str, line_start: usize, links: &mut Vec<Link>) {
     let mut state = State::Start;
     let mut begin = 0;
     let mut begin_char = '\0';
-    let (mut open_paren, mut open_square, mut in_square, mut open_curly) = (false, false, false, false);
+    let (mut open_paren, mut open_square, mut in_square, mut open_curly) =
+        (false, false, false, false);
     for (index, &(_, c)) in chars.iter().enumerate() {
         let mut reset = false;
         match state {
@@ -123,7 +133,11 @@ fn line_links(line: &str, line_start: usize, links: &mut Vec<Link>) {
                     }
                     ']' => {
                         in_square = false;
-                        if open_square { Class::None } else { Class::ForceTermination }
+                        if open_square {
+                            Class::None
+                        } else {
+                            Class::ForceTermination
+                        }
                     }
                     '{' => {
                         open_curly = true;
@@ -192,7 +206,11 @@ pub fn links(text: &str) -> Vec<Link> {
     let mut found = Vec::new();
     let mut line_start = 0;
     for line in text.split('\n') {
-        line_links(line.strip_suffix('\r').unwrap_or(line), line_start, &mut found);
+        line_links(
+            line.strip_suffix('\r').unwrap_or(line),
+            line_start,
+            &mut found,
+        );
         line_start += line.len() + 1;
     }
     found
@@ -200,12 +218,22 @@ pub fn links(text: &str) -> Vec<Link> {
 
 /// The link at byte `offset` of `text`, touching it on either side.
 pub fn link_at(text: &str, offset: usize) -> Option<Link> {
-    let line_start = text[..offset.min(text.len())].rfind('\n').map_or(0, |index| index + 1);
-    let line_end = text[line_start..].find('\n').map_or(text.len(), |index| line_start + index);
+    let line_start = text[..offset.min(text.len())]
+        .rfind('\n')
+        .map_or(0, |index| index + 1);
+    let line_end = text[line_start..]
+        .find('\n')
+        .map_or(text.len(), |index| line_start + index);
     let line = &text[line_start..line_end];
     let mut found = Vec::new();
-    line_links(line.strip_suffix('\r').unwrap_or(line), line_start, &mut found);
-    found.into_iter().find(|link| link.range.start <= offset && offset <= link.range.end)
+    line_links(
+        line.strip_suffix('\r').unwrap_or(line),
+        line_start,
+        &mut found,
+    );
+    found
+        .into_iter()
+        .find(|link| link.range.start <= offset && offset <= link.range.end)
 }
 
 /// Where Monaco's opener takes a link Cmd/Ctrl+clicked in the code editors.
@@ -231,16 +259,23 @@ pub fn opening(url: &str) -> Opening {
         return Opening::Unreadable;
     };
     let has_scheme = |scheme: &str| {
-        url.len() > scheme.len() && url.as_bytes()[scheme.len()] == b':' && url[..scheme.len()].eq_ignore_ascii_case(scheme)
+        url.len() > scheme.len()
+            && url.as_bytes()[scheme.len()] == b':'
+            && url[..scheme.len()].eq_ignore_ascii_case(scheme)
     };
     if has_scheme("http") || has_scheme("https") {
         return Opening::Browser;
     }
     let fragment = uri.fragment.strip_prefix('L').unwrap_or(&uri.fragment);
-    let digits = &fragment[..fragment.find(|c: char| !c.is_ascii_digit()).unwrap_or(fragment.len())];
+    let digits = &fragment[..fragment
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(fragment.len())];
     let line = match digits {
         "" => 1,
-        digits => digits.bytes().fold(0usize, |line, digit| line.saturating_mul(10).saturating_add(usize::from(digit - b'0'))),
+        digits => digits.bytes().fold(0usize, |line, digit| {
+            line.saturating_mul(10)
+                .saturating_add(usize::from(digit - b'0'))
+        }),
     };
     let path = match uri.scheme.as_str() {
         "file" => uri.normalize_path().path,
@@ -254,7 +289,10 @@ mod tests {
     use super::*;
 
     fn urls(text: &str) -> Vec<&str> {
-        links(text).into_iter().map(|link| &text[link.range]).collect()
+        links(text)
+            .into_iter()
+            .map(|link| &text[link.range])
+            .collect()
     }
 
     /// Monaco's own `linkComputer.test.ts` cases, and its results.
@@ -272,40 +310,82 @@ mod tests {
         assert_eq!(urls("{see http://foo.bar}"), ["http://foo.bar"]);
         assert_eq!(urls("<see http://foo.bar>"), ["http://foo.bar"]);
         assert_eq!(urls("<url>http://mylink.com</url>"), ["http://mylink.com"]);
-        assert_eq!(urls("// Click here to learn more. https://go.microsoft.com/fwlink/?LinkID=513275&clcid=0x409"), [
-            "https://go.microsoft.com/fwlink/?LinkID=513275&clcid=0x409"
-        ]);
-        assert_eq!(urls("// Click here to learn more. https://msdn.microsoft.com/en-us/library/windows/desktop/aa365247(v=vs.85).aspx"), [
-            "https://msdn.microsoft.com/en-us/library/windows/desktop/aa365247(v=vs.85).aspx"
-        ]);
-        assert_eq!(urls("// https://github.com/projectkudu/kudu/blob/master/Kudu.Core/Scripts/selectNodeVersion.js"), [
-            "https://github.com/projectkudu/kudu/blob/master/Kudu.Core/Scripts/selectNodeVersion.js"
-        ]);
-        assert_eq!(urls("<!-- !!! Do not remove !!!   WebContentRef(link:https://go.microsoft.com/fwlink/?LinkId=166007, area:Admin, updated:2015, nextUpdate:2016, tags:SqlServer)   !!! Do not remove !!! -->"), [
-            "https://go.microsoft.com/fwlink/?LinkId=166007"
-        ]);
-        assert_eq!(urls("For instructions, see https://go.microsoft.com/fwlink/?LinkId=166007.</value>"), [
-            "https://go.microsoft.com/fwlink/?LinkId=166007"
-        ]);
+        assert_eq!(
+            urls(
+                "// Click here to learn more. https://go.microsoft.com/fwlink/?LinkID=513275&clcid=0x409"
+            ),
+            ["https://go.microsoft.com/fwlink/?LinkID=513275&clcid=0x409"]
+        );
+        assert_eq!(
+            urls(
+                "// Click here to learn more. https://msdn.microsoft.com/en-us/library/windows/desktop/aa365247(v=vs.85).aspx"
+            ),
+            ["https://msdn.microsoft.com/en-us/library/windows/desktop/aa365247(v=vs.85).aspx"]
+        );
+        assert_eq!(
+            urls(
+                "// https://github.com/projectkudu/kudu/blob/master/Kudu.Core/Scripts/selectNodeVersion.js"
+            ),
+            [
+                "https://github.com/projectkudu/kudu/blob/master/Kudu.Core/Scripts/selectNodeVersion.js"
+            ]
+        );
+        assert_eq!(
+            urls(
+                "<!-- !!! Do not remove !!!   WebContentRef(link:https://go.microsoft.com/fwlink/?LinkId=166007, area:Admin, updated:2015, nextUpdate:2016, tags:SqlServer)   !!! Do not remove !!! -->"
+            ),
+            ["https://go.microsoft.com/fwlink/?LinkId=166007"]
+        );
+        assert_eq!(
+            urls("For instructions, see https://go.microsoft.com/fwlink/?LinkId=166007.</value>"),
+            ["https://go.microsoft.com/fwlink/?LinkId=166007"]
+        );
         assert_eq!(urls("x = \"file:///foo.bar\";"), ["file:///foo.bar"]);
-        assert_eq!(urls("x = \"https://en.wikipedia.org/wiki/Zürich\";"), ["https://en.wikipedia.org/wiki/Zürich"]);
-        assert_eq!(urls("請參閱 http://go.microsoft.com/fwlink/?LinkId=761051。"), ["http://go.microsoft.com/fwlink/?LinkId=761051"]);
-        assert_eq!(urls("x = \"file://shares/foo.bar\";"), ["file://shares/foo.bar"]);
-        assert_eq!(urls("Some text, then http://www.bing.com."), ["http://www.bing.com"]);
-        assert_eq!(urls("let url = `http://***/_api/web/lists/GetByTitle('Teambuildingaanvragen')/items`;"), [
-            "http://***/_api/web/lists/GetByTitle('Teambuildingaanvragen')/items"
-        ]);
-        assert_eq!(urls("x = \"https://[2001:db8::1]:8080/path\""), ["https://[2001:db8::1]:8080/path"]);
+        assert_eq!(
+            urls("x = \"https://en.wikipedia.org/wiki/Zürich\";"),
+            ["https://en.wikipedia.org/wiki/Zürich"]
+        );
+        assert_eq!(
+            urls("請參閱 http://go.microsoft.com/fwlink/?LinkId=761051。"),
+            ["http://go.microsoft.com/fwlink/?LinkId=761051"]
+        );
+        assert_eq!(
+            urls("x = \"file://shares/foo.bar\";"),
+            ["file://shares/foo.bar"]
+        );
+        assert_eq!(
+            urls("Some text, then http://www.bing.com."),
+            ["http://www.bing.com"]
+        );
+        assert_eq!(
+            urls(
+                "let url = `http://***/_api/web/lists/GetByTitle('Teambuildingaanvragen')/items`;"
+            ),
+            ["http://***/_api/web/lists/GetByTitle('Teambuildingaanvragen')/items"]
+        );
+        assert_eq!(
+            urls("x = \"https://[2001:db8::1]:8080/path\""),
+            ["https://[2001:db8::1]:8080/path"]
+        );
         assert_eq!(urls("x = **http://foo.bar**"), ["http://foo.bar"]);
-        assert_eq!(urls("[label](http://example.com/a(b))"), ["http://example.com/a(b)"]);
-        assert_eq!(urls("no scheme: www.example.com, ftp://x.y"), Vec::<&str>::new());
+        assert_eq!(
+            urls("[label](http://example.com/a(b))"),
+            ["http://example.com/a(b)"]
+        );
+        assert_eq!(
+            urls("no scheme: www.example.com, ftp://x.y"),
+            Vec::<&str>::new()
+        );
     }
 
     #[test]
     fn a_link_is_found_at_a_byte_on_its_line() {
         let text = "one\n  see https://a.b/c.\r\nthree";
         let link = link_at(text, 12).expect("a link");
-        assert_eq!((link.url.as_str(), &text[link.range.clone()]), ("https://a.b/c", "https://a.b/c"));
+        assert_eq!(
+            (link.url.as_str(), &text[link.range.clone()]),
+            ("https://a.b/c", "https://a.b/c")
+        );
         // Touching either end.
         assert!(link_at(text, link.range.start).is_some());
         assert!(link_at(text, link.range.end).is_some());
@@ -314,7 +394,10 @@ mod tests {
     }
 
     fn editor(path: &str, line: usize) -> Opening {
-        Opening::Editor { path: path.to_owned(), line }
+        Opening::Editor {
+            path: path.to_owned(),
+            line,
+        }
     }
 
     /// Where Electron opens each (checked with Monaco's `URI`, `extractSelection` and
@@ -323,28 +406,73 @@ mod tests {
     fn web_links_open_in_the_browser_and_file_links_in_an_editor_tab_at_their_line() {
         assert_eq!(opening("https://example.com/docs#L3"), Opening::Browser);
         assert_eq!(opening("HTTP://Example.com"), Opening::Browser);
-        assert_eq!(opening("file:///Users/me/src/x.ts"), editor("/Users/me/src/x.ts", 1));
+        assert_eq!(
+            opening("file:///Users/me/src/x.ts"),
+            editor("/Users/me/src/x.ts", 1)
+        );
         // The line: `#L<n>` or `#<n>`, before a column or a range.
-        assert_eq!(opening("file:///Users/me/src/x.ts#L10"), editor("/Users/me/src/x.ts", 10));
-        assert_eq!(opening("file:///Users/me/src/x.ts#10,5"), editor("/Users/me/src/x.ts", 10));
-        assert_eq!(opening("file:///Users/me/src/x.ts#L7,3-L9,1"), editor("/Users/me/src/x.ts", 7));
-        assert_eq!(opening("file:///Users/me/src/x.ts#Lx"), editor("/Users/me/src/x.ts", 1));
-        assert_eq!(opening("file:///Users/me/src/x.ts#section"), editor("/Users/me/src/x.ts", 1));
+        assert_eq!(
+            opening("file:///Users/me/src/x.ts#L10"),
+            editor("/Users/me/src/x.ts", 10)
+        );
+        assert_eq!(
+            opening("file:///Users/me/src/x.ts#10,5"),
+            editor("/Users/me/src/x.ts", 10)
+        );
+        assert_eq!(
+            opening("file:///Users/me/src/x.ts#L7,3-L9,1"),
+            editor("/Users/me/src/x.ts", 7)
+        );
+        assert_eq!(
+            opening("file:///Users/me/src/x.ts#Lx"),
+            editor("/Users/me/src/x.ts", 1)
+        );
+        assert_eq!(
+            opening("file:///Users/me/src/x.ts#section"),
+            editor("/Users/me/src/x.ts", 1)
+        );
         assert_eq!(opening("file:///x.ts?query=1#L0"), editor("/x.ts", 0));
-        assert_eq!(opening("file:///x.ts#L99999999999999999999"), editor("/x.ts", usize::MAX));
+        assert_eq!(
+            opening("file:///x.ts#L99999999999999999999"),
+            editor("/x.ts", usize::MAX)
+        );
         // The path: decoded (an escape that spells no text left as it is) and normalized.
-        assert_eq!(opening("file:///Users/me/My%20Files/a%2Bb.ts#L2"), editor("/Users/me/My Files/a+b.ts", 2));
-        assert_eq!(opening("file:///Users/me/caf%C3%A9.ts"), editor("/Users/me/café.ts", 1));
-        assert_eq!(opening("file:///Users/me/文件.ts#L3"), editor("/Users/me/文件.ts", 3));
-        assert_eq!(opening("file:///Users/me/bad%FF.ts"), editor("/Users/me/bad%FF.ts", 1));
-        assert_eq!(opening("file:///Users/me/a/../b/./c//d.ts"), editor("/Users/me/b/c/d.ts", 1));
+        assert_eq!(
+            opening("file:///Users/me/My%20Files/a%2Bb.ts#L2"),
+            editor("/Users/me/My Files/a+b.ts", 2)
+        );
+        assert_eq!(
+            opening("file:///Users/me/caf%C3%A9.ts"),
+            editor("/Users/me/café.ts", 1)
+        );
+        assert_eq!(
+            opening("file:///Users/me/文件.ts#L3"),
+            editor("/Users/me/文件.ts", 3)
+        );
+        assert_eq!(
+            opening("file:///Users/me/bad%FF.ts"),
+            editor("/Users/me/bad%FF.ts", 1)
+        );
+        assert_eq!(
+            opening("file:///Users/me/a/../b/./c//d.ts"),
+            editor("/Users/me/b/c/d.ts", 1)
+        );
         assert_eq!(opening("file:///Users/me/%2e%2e/x"), editor("/Users/x", 1));
-        assert_eq!(opening("file:///Users/me/dir/"), editor("/Users/me/dir/", 1));
+        assert_eq!(
+            opening("file:///Users/me/dir/"),
+            editor("/Users/me/dir/", 1)
+        );
         assert_eq!(opening("file:///c:/x/y.ts"), editor("/c:/x/y.ts", 1));
         // A host joins the path; a scheme not in lower case is not normalized.
-        assert_eq!(opening("file://shares/foo.bar"), editor("/shares/foo.bar", 1));
+        assert_eq!(
+            opening("file://shares/foo.bar"),
+            editor("/shares/foo.bar", 1)
+        );
         assert_eq!(opening("file://host"), editor("/", 1));
-        assert_eq!(opening("FILE:///Users/me/a/../b.ts#L4"), editor("/Users/me/a/../b.ts", 4));
+        assert_eq!(
+            opening("FILE:///Users/me/a/../b.ts#L4"),
+            editor("/Users/me/a/../b.ts", 4)
+        );
         assert_eq!(opening("File://host/x/y"), editor("/x/y", 1));
         // vscode-uri cannot read these: nothing opens.
         assert_eq!(opening("file:////x/y.ts"), Opening::Unreadable);

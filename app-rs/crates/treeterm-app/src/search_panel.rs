@@ -9,7 +9,10 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{Escape, Input, InputState};
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Entity, Focusable as _, FontWeight, ListAlignment, ListState, Window, div, list, px, relative, rgb};
+use gpui_kit::{
+    AnyElement, App, Entity, Focusable as _, FontWeight, ListAlignment, ListState, Window, div,
+    list, px, relative, rgb,
+};
 use treeterm_core::review::Side;
 use treeterm_core::search::RepoHit;
 use treeterm_model::search_panel::{RowsChange, SearchRow, expand_tabs, rows_change};
@@ -98,7 +101,8 @@ pub struct Bar {
 
 fn row(row: SearchRow, index: usize, actions: &PanelActions, cx: &App) -> AnyElement {
     let c = colors(cx);
-    let (secondary, primary, hover, active) = (c.text_secondary, c.text_primary, c.bg_hover, c.bg_active);
+    let (secondary, primary, hover, active) =
+        (c.text_secondary, c.text_primary, c.bg_hover, c.bg_active);
     let hit = |label: String, preview: String, is_active: bool| {
         h_flex()
             .id(("search-hit", index))
@@ -112,8 +116,17 @@ fn row(row: SearchRow, index: usize, actions: &PanelActions, cx: &App) -> AnyEle
             .text_color(if is_active { primary } else { secondary })
             .cursor_pointer()
             .when(is_active, |d| d.bg(active))
-            .when(!is_active, |d| d.hover(move |d| d.bg(hover).text_color(primary)))
-            .child(div().flex_shrink_0().min_w(px(32.)).flex().justify_end().child(label))
+            .when(!is_active, |d| {
+                d.hover(move |d| d.bg(hover).text_color(primary))
+            })
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .min_w(px(32.))
+                    .flex()
+                    .justify_end()
+                    .child(label),
+            )
             .child(div().min_w_0().truncate().child(expand_tabs(&preview)))
     };
     match row {
@@ -155,21 +168,40 @@ fn row(row: SearchRow, index: usize, actions: &PanelActions, cx: &App) -> AnyEle
             })
             .child(text)
             .into_any_element(),
-        SearchRow::Error(text) => {
-            div().px(px(8.)).py(px(4.)).text_size(px(ui::SMALL)).text_color(rgb(ui::FILE_ERROR)).child(text).into_any_element()
-        }
-        SearchRow::InFile { index: at, line_number, preview, active: is_active } => {
+        SearchRow::Error(text) => div()
+            .px(px(8.))
+            .py(px(4.))
+            .text_size(px(ui::SMALL))
+            .text_color(rgb(ui::FILE_ERROR))
+            .child(text)
+            .into_any_element(),
+        SearchRow::InFile {
+            index: at,
+            line_number,
+            preview,
+            active: is_active,
+        } => {
             let select = actions.select.clone();
-            hit(line_number.to_string(), preview, is_active).on_click(move |_, _, cx| select(at, cx)).into_any_element()
+            hit(line_number.to_string(), preview, is_active)
+                .on_click(move |_, _, cx| select(at, cx))
+                .into_any_element()
         }
-        SearchRow::InDiff { index: at, side, line_number, preview, active: is_active } => {
+        SearchRow::InDiff {
+            index: at,
+            side,
+            line_number,
+            preview,
+            active: is_active,
+        } => {
             let select = actions.select.clone();
             // `−` marks a line of the old side.
             let label = match side {
                 Side::Original => format!("\u{2212}{line_number}"),
                 Side::Modified => line_number.to_string(),
             };
-            hit(label, preview, is_active).on_click(move |_, _, cx| select(at, cx)).into_any_element()
+            hit(label, preview, is_active)
+                .on_click(move |_, _, cx| select(at, cx))
+                .into_any_element()
         }
         SearchRow::InRepo(found) => {
             let open = actions.open_repo.clone();
@@ -182,14 +214,30 @@ fn row(row: SearchRow, index: usize, actions: &PanelActions, cx: &App) -> AnyEle
 
 /// `.search-panel-results`: the list of `results`, each item drawn by `item`, with its own
 /// scrollbar.
-fn results_list(results: &ResultsList, item: impl FnMut(usize, &mut Window, &mut App) -> AnyElement + 'static, cx: &App) -> gpui_kit::Div {
+fn results_list(
+    results: &ResultsList,
+    item: impl FnMut(usize, &mut Window, &mut App) -> AnyElement + 'static,
+    cx: &App,
+) -> gpui_kit::Div {
     let list = list(results.list.clone(), item).flex_1().min_w_0().h_full();
-    let bar = ui::scrollbar(results.scrollbar_id(), gpui_kit::Axis::Vertical, &results.list, cx);
+    let bar = ui::scrollbar(
+        results.scrollbar_id(),
+        gpui_kit::Axis::Vertical,
+        &results.list,
+        cx,
+    );
     h_flex().flex_1().min_h_0().child(list).children(bar)
 }
 
 /// `.search-panel`: the find bar over `rows`, a third of the height it is given.
-pub fn panel(bar: Bar, rows: Vec<SearchRow>, results: &mut ResultsList, actions: &PanelActions, window: &Window, cx: &App) -> AnyElement {
+pub fn panel(
+    bar: Bar,
+    rows: Vec<SearchRow>,
+    results: &mut ResultsList,
+    actions: &PanelActions,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
     let c = colors(cx);
     let focused = bar.input.read(cx).focus_handle(cx).is_focused(window);
     results.sync(&rows);
@@ -206,14 +254,23 @@ pub fn panel(bar: Bar, rows: Vec<SearchRow>, results: &mut ResultsList, actions:
         let step = actions.step.clone();
         move |_: &gpui_kit::ClickEvent, _: &mut Window, cx: &mut App| step(forward, cx)
     };
-    let prev = ui::find_button("search-prev", IconName::ChevronUp, !bar.has_matches, cx)
-        .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Previous match (Shift+Enter)").build(window, cx));
-    let next = ui::find_button("search-next", IconName::ChevronDown, !bar.has_matches, cx)
-        .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Next match (Enter)").build(window, cx));
+    let prev = ui::find_button("search-prev", IconName::ChevronUp, !bar.has_matches, cx).tooltip(
+        |window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new("Previous match (Shift+Enter)")
+                .build(window, cx)
+        },
+    );
+    let next = ui::find_button("search-next", IconName::ChevronDown, !bar.has_matches, cx).tooltip(
+        |window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new("Next match (Enter)").build(window, cx)
+        },
+    );
     let close = {
         let close = actions.close.clone();
         ui::find_button("search-close", IconName::X, false, cx)
-            .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Close (Escape)").build(window, cx))
+            .tooltip(|window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new("Close (Escape)").build(window, cx)
+            })
             .on_click(move |_, _, cx| close(cx))
     };
     let on_escape = actions.close.clone();
@@ -234,7 +291,12 @@ pub fn panel(bar: Bar, rows: Vec<SearchRow>, results: &mut ResultsList, actions:
                 .bg(c.bg_secondary)
                 .border_b_1()
                 .border_color(c.border)
-                .child(div().flex_shrink_0().text_color(c.text_secondary).child(Icon::new(IconName::Search).size(px(12.))))
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_color(c.text_secondary)
+                        .child(Icon::new(IconName::Search).size(px(12.))),
+                )
                 .child(
                     div()
                         .flex_1()
@@ -250,7 +312,14 @@ pub fn panel(bar: Bar, rows: Vec<SearchRow>, results: &mut ResultsList, actions:
                         .bg(c.bg_primary)
                         .text_size(px(12.))
                         .text_color(c.text_primary)
-                        .child(Styled::h(Input::new(&bar.input).appearance(false).text_size(px(12.)).px_0().py_0(), px(14.))),
+                        .child(Styled::h(
+                            Input::new(&bar.input)
+                                .appearance(false)
+                                .text_size(px(12.))
+                                .px_0()
+                                .py_0(),
+                            px(14.),
+                        )),
                 )
                 .child(
                     div()
@@ -261,8 +330,16 @@ pub fn panel(bar: Bar, rows: Vec<SearchRow>, results: &mut ResultsList, actions:
                         .text_color(c.text_secondary)
                         .child(bar.count),
                 )
-                .child(if bar.has_matches { prev.on_click(step(false)) } else { prev })
-                .child(if bar.has_matches { next.on_click(step(true)) } else { next })
+                .child(if bar.has_matches {
+                    prev.on_click(step(false))
+                } else {
+                    prev
+                })
+                .child(if bar.has_matches {
+                    next.on_click(step(true))
+                } else {
+                    next
+                })
                 .child(close),
         )
         .children(listed)
@@ -284,13 +361,20 @@ mod tests {
 
     impl Render for Results {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            list(self.0.clone(), |_, _, _| div().h(px(ROW)).w_full().into_any_element()).size_full()
+            list(self.0.clone(), |_, _, _| {
+                div().h(px(ROW)).w_full().into_any_element()
+            })
+            .size_full()
         }
     }
 
     fn draw(view: &Entity<Results>, cx: &mut VisualTestContext) {
         let view = view.clone();
-        cx.draw(point(px(0.), px(0.)), size(px(200.), px(VIEWPORT)), move |_, _| view.into_any_element());
+        cx.draw(
+            point(px(0.), px(0.)),
+            size(px(200.), px(VIEWPORT)),
+            move |_, _| view.into_any_element(),
+        );
     }
 
     /// What the thumb is sized for: the rows' height (and the padding) less the viewport.
@@ -299,14 +383,29 @@ mod tests {
     }
 
     fn repo_hit(line_number: u64) -> SearchRow {
-        SearchRow::InRepo(RepoHit { file_path: "a.rs".into(), line_number, column: 1, preview: "x".into() })
+        SearchRow::InRepo(RepoHit {
+            file_path: "a.rs".into(),
+            line_number,
+            column: 1,
+            preview: "x".into(),
+        })
     }
 
     /// 30 matches in the open file (680px with the padding), then the repo search running.
     fn searching_rows() -> Vec<SearchRow> {
-        let in_file = (0..30).map(|index| SearchRow::InFile { index, line_number: index + 1, preview: "x".into(), active: index == 0 });
-        let mut rows: Vec<SearchRow> = std::iter::once(SearchRow::Section("In this file")).chain(in_file).collect();
-        rows.extend([SearchRow::Section("In repo"), SearchRow::Note("Searching repo…".into())]);
+        let in_file = (0..30).map(|index| SearchRow::InFile {
+            index,
+            line_number: index + 1,
+            preview: "x".into(),
+            active: index == 0,
+        });
+        let mut rows: Vec<SearchRow> = std::iter::once(SearchRow::Section("In this file"))
+            .chain(in_file)
+            .collect();
+        rows.extend([
+            SearchRow::Section("In repo"),
+            SearchRow::Note("Searching repo…".into()),
+        ]);
         rows
     }
 
@@ -321,9 +420,15 @@ mod tests {
         let mut rows = searching_rows();
         results.sync(&rows);
         draw(&view, cx);
-        assert_eq!(results.list.max_offset_for_scrollbar().y, max_offset(rows.len()));
+        assert_eq!(
+            results.list.max_offset_for_scrollbar().y,
+            max_offset(rows.len())
+        );
 
-        let scrolled = ListOffset { item_ix: 3, offset_in_item: px(5.) };
+        let scrolled = ListOffset {
+            item_ix: 3,
+            offset_in_item: px(5.),
+        };
         results.list.scroll_to(scrolled);
         draw(&view, cx);
 
@@ -334,7 +439,10 @@ mod tests {
         rows.push(note);
         results.sync(&rows);
         draw(&view, cx);
-        assert_eq!(results.list.max_offset_for_scrollbar().y, max_offset(rows.len()));
+        assert_eq!(
+            results.list.max_offset_for_scrollbar().y,
+            max_offset(rows.len())
+        );
         assert_eq!(results.list.logical_scroll_top(), scrolled);
 
         // The last batch and the end of the search in one frame: the note gives way to hits.
@@ -342,7 +450,10 @@ mod tests {
         rows.extend((11..=20).map(repo_hit));
         results.sync(&rows);
         draw(&view, cx);
-        assert_eq!(results.list.max_offset_for_scrollbar().y, max_offset(rows.len()));
+        assert_eq!(
+            results.list.max_offset_for_scrollbar().y,
+            max_offset(rows.len())
+        );
         assert_eq!(results.list.logical_scroll_top(), scrolled);
     }
 
@@ -354,10 +465,17 @@ mod tests {
 
     impl Render for Panes {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            h_flex().items_start().children(self.0.iter().map(|results| {
-                let item = |_: usize, _: &mut Window, _: &mut App| div().h(px(ROW)).w_full().into_any_element();
-                v_flex().w(px(PANE)).h(px(VIEWPORT)).child(results_list(results, item, cx))
-            }))
+            h_flex()
+                .items_start()
+                .children(self.0.iter().map(|results| {
+                    let item = |_: usize, _: &mut Window, _: &mut App| {
+                        div().h(px(ROW)).w_full().into_any_element()
+                    };
+                    v_flex()
+                        .w(px(PANE))
+                        .h(px(VIEWPORT))
+                        .child(results_list(results, item, cx))
+                }))
         }
     }
 
@@ -404,7 +522,12 @@ mod tests {
     }
 
     fn offsets(panes: &Entity<Panes>, cx: &mut VisualTestContext) -> [gpui_kit::Pixels; 2] {
-        panes.read_with(cx, |panes, _| panes.0.each_ref().map(|results| results.list.scroll_px_offset_for_scrollbar().y))
+        panes.read_with(cx, |panes, _| {
+            panes
+                .0
+                .each_ref()
+                .map(|results| results.list.scroll_px_offset_for_scrollbar().y)
+        })
     }
 
     /// Drags the thumb of the first pane (on the right of the pane, in its 10px track) from

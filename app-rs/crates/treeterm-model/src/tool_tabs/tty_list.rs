@@ -33,7 +33,12 @@ pub fn referenced_pty_ids(session: &SessionStore, cx: &App) -> HashSet<String> {
                 .file()
                 .app_states
                 .values()
-                .filter_map(|tab| tab.state.get("ptyId").and_then(Value::as_str).map(str::to_owned))
+                .filter_map(|tab| {
+                    tab.state
+                        .get("ptyId")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                })
                 .collect::<Vec<_>>()
         })
         .collect()
@@ -50,7 +55,12 @@ pub struct TtyList {
 }
 
 impl TtyList {
-    pub fn new(conn: DaemonConnection, workspace: WeakEntity<WorkspaceStore>, path: String, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        conn: DaemonConnection,
+        workspace: WeakEntity<WorkspaceStore>,
+        path: String,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let mut list = Self {
             conn,
             workspace,
@@ -83,7 +93,10 @@ impl TtyList {
             ProcessList::Loaded(sessions) => sessions
                 .iter()
                 .filter(|session| session.cwd == self.path)
-                .map(|session| TtyRow { info: session.clone(), orphan: !referenced.contains(&session.id) })
+                .map(|session| TtyRow {
+                    info: session.clone(),
+                    orphan: !referenced.contains(&session.id),
+                })
                 .collect(),
             ProcessList::Loading | ProcessList::Failed(_) => Vec::new(),
         }
@@ -113,7 +126,9 @@ impl TtyList {
         let Some(workspace) = self.workspace.upgrade() else {
             return;
         };
-        let opened = workspace.update(cx, |w, cx| w.add_tab_with("terminal", json!({ "ptyId": pty_id }), cx));
+        let opened = workspace.update(cx, |w, cx| {
+            w.add_tab_with("terminal", json!({ "ptyId": pty_id }), cx)
+        });
         if opened.is_none() {
             tracing::error!("the terminal application is not registered");
         }
@@ -125,7 +140,12 @@ impl TtyList {
 
     /// "Kill all orphans".
     pub fn kill_orphans(&mut self, referenced: &HashSet<String>, cx: &mut Context<Self>) {
-        let orphans: Vec<String> = self.rows(referenced).into_iter().filter(|row| row.orphan).map(|row| row.info.id).collect();
+        let orphans: Vec<String> = self
+            .rows(referenced)
+            .into_iter()
+            .filter(|row| row.orphan)
+            .map(|row| row.info.id)
+            .collect();
         if !orphans.is_empty() {
             self.kill_all(orphans, cx);
         }
@@ -133,7 +153,10 @@ impl TtyList {
 
     /// Kill `ids`, then list again.
     fn kill_all(&mut self, ids: Vec<String>, cx: &mut Context<Self>) {
-        let kills: Vec<_> = ids.iter().map(|id| (id.clone(), self.conn.kill_pty(id))).collect();
+        let kills: Vec<_> = ids
+            .iter()
+            .map(|id| (id.clone(), self.conn.kill_pty(id)))
+            .collect();
         self._kill = Some(cx.spawn(async move |this, cx| {
             let mut failures = Vec::new();
             for (id, kill) in kills {
@@ -144,7 +167,8 @@ impl TtyList {
                 }
             }
             match this.update(cx, |model, cx| {
-                model.kill_error = (!failures.is_empty()).then(|| format!("Failed to kill {}", failures.join("; ")));
+                model.kill_error = (!failures.is_empty())
+                    .then(|| format!("Failed to kill {}", failures.join("; ")));
                 model.refresh(cx);
             }) {
                 Ok(()) | Err(_) => {}

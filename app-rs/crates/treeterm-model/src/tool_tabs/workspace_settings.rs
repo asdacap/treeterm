@@ -15,9 +15,15 @@ pub struct DefaultAppChoice {
 
 /// "Use Global Default", then every application of the new-tab menu.
 pub fn default_app_choices(registry: &AppRegistry) -> Vec<DefaultAppChoice> {
-    std::iter::once(DefaultAppChoice { id: String::new(), label: "Use Global Default".to_owned() })
-        .chain(registry.new_tab_menu().map(|app| DefaultAppChoice { id: app.id.clone(), label: app.name.clone() }))
-        .collect()
+    std::iter::once(DefaultAppChoice {
+        id: String::new(),
+        label: "Use Global Default".to_owned(),
+    })
+    .chain(registry.new_tab_menu().map(|app| DefaultAppChoice {
+        id: app.id.clone(),
+        label: app.name.clone(),
+    }))
+    .collect()
 }
 
 /// What the choice shows for `id`; an application this app lacks (a variant from settings
@@ -41,7 +47,14 @@ mod tests {
         assert_eq!(choices[0].id, "");
         assert_eq!(default_app_label(&choices, ""), "Use Global Default");
         assert_eq!(default_app_label(&choices, "filesystem"), "Files");
-        assert_eq!(default_app_label(&choices, "webapp-next"), "webapp-next (not available)");
-        assert!(!choices.iter().any(|choice| choice.id == "workspace-settings"));
+        assert_eq!(
+            default_app_label(&choices, "webapp-next"),
+            "webapp-next (not available)"
+        );
+        assert!(
+            !choices
+                .iter()
+                .any(|choice| choice.id == "workspace-settings")
+        );
     }
 }

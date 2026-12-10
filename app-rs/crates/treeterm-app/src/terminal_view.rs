@@ -34,12 +34,7 @@ use crate::theme::colors;
 
 actions!(
     terminal,
-    [
-        ScrollToTop,
-        ScrollToBottom,
-        RefreshStream,
-        ToggleWidthLimit
-    ]
+    [ScrollToTop, ScrollToBottom, RefreshStream, ToggleWidthLimit]
 );
 
 pub(crate) const CONTEXT: &str = "Terminal";
@@ -60,8 +55,11 @@ pub fn bind_keys(cx: &mut App) {
 /// which Edit's menu items send to whatever has focus. Off macOS they take Shift: Ctrl+C,
 /// Ctrl+V and Ctrl+A go to the PTY.
 pub(crate) fn edit_keys(mac: bool) -> [KeyBinding; 3] {
-    let [copy, paste, select_all] =
-        if mac { ["cmd-c", "cmd-v", "cmd-a"] } else { ["ctrl-shift-c", "ctrl-shift-v", "ctrl-shift-a"] };
+    let [copy, paste, select_all] = if mac {
+        ["cmd-c", "cmd-v", "cmd-a"]
+    } else {
+        ["ctrl-shift-c", "ctrl-shift-v", "ctrl-shift-a"]
+    };
     [
         KeyBinding::new(copy, input::Copy, Some(CONTEXT)),
         KeyBinding::new(paste, input::Paste, Some(CONTEXT)),
@@ -88,7 +86,10 @@ pub fn keep_terminal_keys(accelerators: &[&'static str], options: KeyOptions, cx
 /// The app shortcuts a focused terminal keeps for its PTY: those it encodes. Ctrl+Shift+
 /// letter is not among them, as xterm.js leaves it to the app (Exit and Kill Daemon's
 /// Ctrl+Shift+Q works from a terminal).
-fn terminal_shadowed(accelerators: impl IntoIterator<Item = &'static str>, options: KeyOptions) -> Vec<&'static str> {
+fn terminal_shadowed(
+    accelerators: impl IntoIterator<Item = &'static str>,
+    options: KeyOptions,
+) -> Vec<&'static str> {
     accelerators
         .into_iter()
         .filter(|keys| {
@@ -97,7 +98,8 @@ fn terminal_shadowed(accelerators: impl IntoIterator<Item = &'static str>, optio
                 Err(error) => panic!("invalid shortcut {keys:?}: {error}"),
             };
             let m = keystroke.modifiers;
-            let ctrl_shift_letter = m.control && m.shift && keystroke.key.chars().all(|c| c.is_ascii_alphabetic());
+            let ctrl_shift_letter =
+                m.control && m.shift && keystroke.key.chars().all(|c| c.is_ascii_alphabetic());
             let input = KeyInput {
                 key: &keystroke.key,
                 modifiers: term_modifiers(m),
@@ -149,8 +151,12 @@ impl TerminalView {
                 | TerminalEvent::Input(_)
                 | TerminalEvent::Exited(_) => {}
             }),
-            cx.on_focus(&focus, window, |view, window, cx| view.sync_focus(window, cx)),
-            cx.on_blur(&focus, window, |view, window, cx| view.sync_focus(window, cx)),
+            cx.on_focus(&focus, window, |view, window, cx| {
+                view.sync_focus(window, cx)
+            }),
+            cx.on_blur(&focus, window, |view, window, cx| {
+                view.sync_focus(window, cx)
+            }),
             cx.observe_window_activation(window, |view, window, cx| view.sync_focus(window, cx)),
         ];
         let blink = cx.spawn(async move |this, cx| {
@@ -208,7 +214,8 @@ impl TerminalView {
     /// Keyboard focus in the focused window, which is what lets this terminal write.
     fn sync_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let focused = self.focus.is_focused(window) && crate::window_counts_as_active(window);
-        self.model.update(cx, |model, cx| model.set_focused(focused, cx));
+        self.model
+            .update(cx, |model, cx| model.set_focused(focused, cx));
         self.cursor_on = true;
     }
 
@@ -291,14 +298,25 @@ impl TerminalView {
         self.cell_at(position)
     }
 
-    fn pointer_at(&self, position: Point<Pixels>, modifiers: gpui_kit::Modifiers, cx: &App) -> Option<Pointer> {
+    fn pointer_at(
+        &self,
+        position: Point<Pixels>,
+        modifiers: gpui_kit::Modifiers,
+        cx: &App,
+    ) -> Option<Pointer> {
         Some(Pointer {
             at: self.grid_cell_at(position)?,
             secondary: modifiers.secondary(cx),
         })
     }
 
-    fn report_mouse(&mut self, action: MouseAction, position: Point<Pixels>, m: gpui_kit::Modifiers, cx: &mut Context<Self>) -> bool {
+    fn report_mouse(
+        &mut self,
+        action: MouseAction,
+        position: Point<Pixels>,
+        m: gpui_kit::Modifiers,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let mode = *self.model.read(cx).term().lock().mode();
         // Shift bypasses mouse reporting so text can still be selected, as in xterm.js.
         if !mouse::mouse_mode_active(mode) || m.shift {
@@ -314,7 +332,8 @@ impl TerminalView {
             modifiers: term_modifiers(m),
         };
         if let Some(bytes) = mouse::encode_mouse(input, mode) {
-            self.model.update(cx, |model, cx| model.write_input(&bytes, cx));
+            self.model
+                .update(cx, |model, cx| model.write_input(&bytes, cx));
         }
         true
     }
@@ -326,7 +345,12 @@ impl TerminalView {
         self.model.read(cx).claim_input();
     }
 
-    fn on_mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn on_mouse_down(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         window.focus(&self.focus, cx);
         if event.button == MouseButton::Left
             && let Some(scrollbar) = self.geometry.get().and_then(|g| g.scrollbar)
@@ -340,7 +364,8 @@ impl TerminalView {
             };
             self.scrollbar_grab = Some(grab);
             let ratio = scrollbar.ratio_at(event.position.y, grab);
-            self.model.update(cx, |model, cx| model.scroll_to_ratio(ratio, cx));
+            self.model
+                .update(cx, |model, cx| model.scroll_to_ratio(ratio, cx));
             return;
         }
         let button = match event.button {
@@ -355,7 +380,12 @@ impl TerminalView {
                 LinkPress::Shared => {}
             }
         }
-        if self.report_mouse(MouseAction::Press(button), event.position, event.modifiers, cx) {
+        if self.report_mouse(
+            MouseAction::Press(button),
+            event.position,
+            event.modifiers,
+            cx,
+        ) {
             self.reported_button = Some(button);
             return;
         }
@@ -366,20 +396,27 @@ impl TerminalView {
             return;
         };
         let modifiers = term_modifiers(event.modifiers);
-        self.model
-            .update(cx, |model, cx| model.press_selection(at, event.click_count, modifiers, cx));
+        self.model.update(cx, |model, cx| {
+            model.press_selection(at, event.click_count, modifiers, cx)
+        });
     }
 
     /// A right press, before the context menu opens: on macOS it selects the word under the
     /// pointer, as xterm.js's `rightClickSelectsWord` does there, so the menu's Copy copies it.
-    fn on_right_mouse_down(&mut self, event: &MouseDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+    fn on_right_mouse_down(
+        &mut self,
+        event: &MouseDownEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !cfg!(target_os = "macos") {
             return;
         }
         let Some(at) = self.cell_at(event.position) else {
             return;
         };
-        self.model.update(cx, |model, cx| model.select_word_unless_selected(at, cx));
+        self.model
+            .update(cx, |model, cx| model.select_word_unless_selected(at, cx));
     }
 
     /// The pointer moved anywhere in the window (the terminal element listens on the whole
@@ -401,7 +438,8 @@ impl TerminalView {
             return;
         };
         let overshoot = geometry.overshoot(event.position.y);
-        self.model.update(cx, |model, cx| model.drag_selection(at, overshoot, cx));
+        self.model
+            .update(cx, |model, cx| model.drag_selection(at, overshoot, cx));
     }
 
     /// The left button came up anywhere in the window: a selection ends there.
@@ -411,21 +449,33 @@ impl TerminalView {
         }
     }
 
-    fn release_selection(&mut self, position: Point<Pixels>, modifiers: gpui_kit::Modifiers, cx: &mut Context<Self>) {
+    fn release_selection(
+        &mut self,
+        position: Point<Pixels>,
+        modifiers: gpui_kit::Modifiers,
+        cx: &mut Context<Self>,
+    ) {
         let Some(at) = self.cell_at(position) else {
             return;
         };
         let modifiers = term_modifiers(modifiers);
-        self.model.update(cx, |model, cx| model.release_selection(at, modifiers, cx));
+        self.model
+            .update(cx, |model, cx| model.release_selection(at, modifiers, cx));
     }
 
-    fn on_mouse_move(&mut self, event: &MouseMoveEvent, _window: &mut Window, cx: &mut Context<Self>) {
+    fn on_mouse_move(
+        &mut self,
+        event: &MouseMoveEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let pointer = self.pointer_at(event.position, event.modifiers, cx);
         self.model.update(cx, |model, cx| model.hover(pointer, cx));
         if let Some(grab) = self.scrollbar_grab {
             if let Some(scrollbar) = self.geometry.get().and_then(|g| g.scrollbar) {
                 let ratio = scrollbar.ratio_at(event.position.y, grab);
-                self.model.update(cx, |model, cx| model.scroll_to_ratio(ratio, cx));
+                self.model
+                    .update(cx, |model, cx| model.scroll_to_ratio(ratio, cx));
             }
             return;
         }
@@ -447,17 +497,24 @@ impl TerminalView {
         }
         if event.button == MouseButton::Left {
             let at = self.grid_cell_at(event.position);
-            self.model.update(cx, |model, cx| model.release_link(at, cx));
+            self.model
+                .update(cx, |model, cx| model.release_link(at, cx));
         }
         // A selection ends in the window's listener (`on_window_mouse_up`).
         if let Some(button) = self.reported_button.take() {
-            self.report_mouse(MouseAction::Release(button), event.position, event.modifiers, cx);
+            self.report_mouse(
+                MouseAction::Release(button),
+                event.position,
+                event.modifiers,
+                cx,
+            );
         }
     }
 
     /// A left release off the terminal opens no link.
     fn on_mouse_up_out(&mut self, _: &MouseUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        self.model.update(cx, |model, cx| model.release_link(None, cx));
+        self.model
+            .update(cx, |model, cx| model.release_link(None, cx));
     }
 
     fn on_hover(&mut self, hovered: &bool, _window: &mut Window, cx: &mut Context<Self>) {
@@ -467,9 +524,15 @@ impl TerminalView {
     }
 
     /// Cmd/Ctrl going down over a URL in the text makes it a link, and going up, text again.
-    fn on_modifiers_changed(&mut self, event: &ModifiersChangedEvent, _window: &mut Window, cx: &mut Context<Self>) {
+    fn on_modifiers_changed(
+        &mut self,
+        event: &ModifiersChangedEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let secondary = event.modifiers.secondary(cx);
-        self.model.update(cx, |model, cx| model.hover_secondary(secondary, cx));
+        self.model
+            .update(cx, |model, cx| model.hover_secondary(secondary, cx));
     }
 
     fn on_scroll(&mut self, event: &ScrollEvent, _window: &mut Window, cx: &mut Context<Self>) {
@@ -496,7 +559,11 @@ impl TerminalView {
         }
         match target {
             WheelTarget::Report => {
-                let action = if whole > 0 { MouseAction::WheelUp } else { MouseAction::WheelDown };
+                let action = if whole > 0 {
+                    MouseAction::WheelUp
+                } else {
+                    MouseAction::WheelDown
+                };
                 for _ in 0..whole.unsigned_abs().min(10) {
                     if !self.report_mouse(action, event.position, event.modifiers, cx) {
                         break;
@@ -505,10 +572,13 @@ impl TerminalView {
             }
             WheelTarget::Arrows => {
                 if let Some(bytes) = mouse::alternate_scroll(whole, mode) {
-                    self.model.update(cx, |model, cx| model.write_input(&bytes, cx));
+                    self.model
+                        .update(cx, |model, cx| model.write_input(&bytes, cx));
                 }
             }
-            WheelTarget::Scrollback => self.model.update(cx, |model, cx| model.scroll_lines(whole, cx)),
+            WheelTarget::Scrollback => self
+                .model
+                .update(cx, |model, cx| model.scroll_lines(whole, cx)),
         }
     }
 
@@ -529,11 +599,15 @@ impl TerminalView {
         }
         let image = item.into_entries().find_map(|entry| match entry {
             gpui_kit::ClipboardEntry::Image(image) => Some(image),
-            gpui_kit::ClipboardEntry::String(_) | gpui_kit::ClipboardEntry::ExternalPaths(_) => None,
+            gpui_kit::ClipboardEntry::String(_) | gpui_kit::ClipboardEntry::ExternalPaths(_) => {
+                None
+            }
         });
         if let Some(image) = image {
             let extension = image.format.extension();
-            self.model.update(cx, |model, cx| model.paste_image(image.bytes, extension, cx));
+            self.model.update(cx, |model, cx| {
+                model.paste_image(image.bytes, extension, cx)
+            });
         }
     }
 
@@ -545,15 +619,26 @@ impl TerminalView {
         self.model.update(cx, |model, cx| model.scroll_to_top(cx));
     }
 
-    fn scroll_to_bottom(&mut self, _: &ScrollToBottom, _window: &mut Window, cx: &mut Context<Self>) {
-        self.model.update(cx, |model, cx| model.scroll_to_bottom(cx));
+    fn scroll_to_bottom(
+        &mut self,
+        _: &ScrollToBottom,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.model
+            .update(cx, |model, cx| model.scroll_to_bottom(cx));
     }
 
     fn refresh_stream(&mut self, _: &RefreshStream, _window: &mut Window, cx: &mut Context<Self>) {
         self.model.update(cx, |model, cx| model.refresh(cx));
     }
 
-    fn toggle_width_limit(&mut self, _: &ToggleWidthLimit, _window: &mut Window, cx: &mut Context<Self>) {
+    fn toggle_width_limit(
+        &mut self,
+        _: &ToggleWidthLimit,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.model.update(cx, |model, cx| {
             let limit = match model.width_limit() {
                 WidthLimit::Capped(_) => WidthLimit::Off,
@@ -591,7 +676,8 @@ impl TerminalView {
             .tooltip_text(title)
             // Each click of a double-click arrives here; the model tells them apart by time.
             .on_click(cx.listener(|view, _, _, cx| {
-                view.model.update(cx, |model, cx| model.click_scroll_badge(cx));
+                view.model
+                    .update(cx, |model, cx| model.click_scroll_badge(cx));
             }))
     }
 }
@@ -602,7 +688,9 @@ trait TooltipText {
 
 impl TooltipText for gpui_kit::Stateful<gpui_kit::Div> {
     fn tooltip_text(self, text: &'static str) -> Self {
-        self.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(text).build(window, cx))
+        self.tooltip(move |window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new(text).build(window, cx)
+        })
     }
 }
 
@@ -631,7 +719,12 @@ fn badge(
 }
 
 /// `.terminal-circle-btn` in `.terminal-floating-buttons`: 70% opaque until hovered.
-fn circle_button(id: &'static str, label: &'static str, size: f32, cx: &App) -> gpui_kit::Stateful<gpui_kit::Div> {
+fn circle_button(
+    id: &'static str,
+    label: &'static str,
+    size: f32,
+    cx: &App,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
     let c = colors(cx);
     let (accent, hover) = (c.accent, c.bg_hover);
     div()
@@ -662,17 +755,26 @@ fn term_modifiers(m: gpui_kit::Modifiers) -> Modifiers {
 }
 
 fn default_mono_family() -> &'static str {
-    if cfg!(target_os = "macos") { "Menlo" } else { "DejaVu Sans Mono" }
+    if cfg!(target_os = "macos") {
+        "Menlo"
+    } else {
+        "DejaVu Sans Mono"
+    }
 }
 
 /// `.terminal-overlay`'s `'Monaco', 'Menlo', 'Ubuntu Mono', monospace`: Monaco ships with
 /// macOS; elsewhere the monospace default.
 fn overlay_font_family() -> &'static str {
-    if cfg!(target_os = "macos") { "Monaco" } else { default_mono_family() }
+    if cfg!(target_os = "macos") {
+        "Monaco"
+    } else {
+        default_mono_family()
+    }
 }
 
 fn rgb_hsla(color: Rgb) -> gpui_kit::Hsla {
-    gpui_kit::rgb((u32::from(color.r) << 16) | (u32::from(color.g) << 8) | u32::from(color.b)).into()
+    gpui_kit::rgb((u32::from(color.r) << 16) | (u32::from(color.g) << 8) | u32::from(color.b))
+        .into()
 }
 
 impl Render for TerminalView {
@@ -737,7 +839,11 @@ impl Render for TerminalView {
             .on_modifiers_changed(cx.listener(Self::on_modifiers_changed))
             .on_scroll(cx.listener(Self::on_scroll))
             .child(element);
-        root = if pointer_cursor { root.cursor_pointer() } else { root.cursor_text() };
+        root = if pointer_cursor {
+            root.cursor_pointer()
+        } else {
+            root.cursor_text()
+        };
 
         if let Some(message) = overlay.message() {
             // `.terminal-overlay-info` and `.terminal-overlay-error`.
@@ -747,7 +853,9 @@ impl Render for TerminalView {
                 | Overlay::Error(_)
                 | Overlay::AttachFailed(_)
                 | Overlay::ExitedImmediately(_)
-                | Overlay::Disconnected => (rgba(0xcd313126).into(), gpui_kit::rgb(0xf48771).into()),
+                | Overlay::Disconnected => {
+                    (rgba(0xcd313126).into(), gpui_kit::rgb(0xf48771).into())
+                }
             };
             // Every banner shows `.terminal-overlay`'s pointer; the model keeps "Loading
             // terminal..." on a click, as Electron gives it no click handler.
@@ -818,7 +926,10 @@ impl Render for TerminalView {
         if let Some(mismatch) = mismatch {
             let title: SharedString = format!(
                 "Requested: {}x{}, Stream: {}x{}",
-                mismatch.requested.cols, mismatch.requested.rows, mismatch.actual.cols, mismatch.actual.rows
+                mismatch.requested.cols,
+                mismatch.requested.rows,
+                mismatch.actual.cols,
+                mismatch.actual.rows
             )
             .into();
             root = root.child(
@@ -868,11 +979,13 @@ impl Render for TerminalView {
                     Ok(()) | Err(_) => {}
                 }
             }))
-            .item(crate::ui::menu_item("Paste").on_click(move |_, window, cx| {
-                match paste.update(cx, |view, cx| view.paste(&input::Paste, window, cx)) {
-                    Ok(()) | Err(_) => {}
-                }
-            }))
+            .item(
+                crate::ui::menu_item("Paste").on_click(move |_, window, cx| {
+                    match paste.update(cx, |view, cx| view.paste(&input::Paste, window, cx)) {
+                        Ok(()) | Err(_) => {}
+                    }
+                }),
+            )
         })
     }
 }
@@ -900,7 +1013,11 @@ impl gpui_kit::EntityInputHandler for TerminalView {
         })
     }
 
-    fn marked_text_range(&self, _window: &mut Window, _cx: &mut Context<Self>) -> Option<Range<usize>> {
+    fn marked_text_range(
+        &self,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<Range<usize>> {
         self.marked_text
             .as_ref()
             .map(|text| 0..text.encode_utf16().count())
@@ -978,7 +1095,11 @@ mod tests {
             alt_sends_escape: true,
             mac_word_motion: false,
         };
-        let accelerators = crate::menus::ACCELERATORS.iter().copied().chain(["ctrl-c", "cmd-w", "ctrl-cmd-f"]);
+        let accelerators =
+            crate::menus::ACCELERATORS
+                .iter()
+                .copied()
+                .chain(["ctrl-c", "cmd-w", "ctrl-cmd-f"]);
         assert_eq!(
             super::terminal_shadowed(accelerators, linux),
             ["ctrl-q", "ctrl-m", "ctrl-w", "f11", "ctrl-c"],

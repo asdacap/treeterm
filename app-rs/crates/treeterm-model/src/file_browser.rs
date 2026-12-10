@@ -35,11 +35,12 @@ use serde_json::{Value, json};
 use treeterm_core::daemon::ApiError;
 use treeterm_core::exec::{ExecApi, ExecError};
 use treeterm_core::files::{
-    FavouriteFile, HiddenEntries, detect_monaco_language, normalize_favourite_path, resolve_favourite_files,
+    FavouriteFile, HiddenEntries, detect_monaco_language, normalize_favourite_path,
+    resolve_favourite_files,
 };
 use treeterm_core::fs::{FsClient, FsError, ReadOutcome};
-use treeterm_core::rt::TaskLost;
 use treeterm_core::git::GitApi;
+use treeterm_core::rt::TaskLost;
 use treeterm_core::search::{self, DefinitionLocation, RepoHit, RepoSearchEvent};
 use treeterm_proto::treeterm::FileEntry;
 
@@ -75,11 +76,21 @@ pub enum Listing {
 pub enum FileView {
     Nothing,
     Loading(String),
-    Text { path: String, text: String },
+    Text {
+        path: String,
+        text: String,
+    },
     /// Shown as an image (by extension).
-    Image { path: String, bytes: std::sync::Arc<Vec<u8>>, format: treeterm_core::files::ImageFormat },
+    Image {
+        path: String,
+        bytes: std::sync::Arc<Vec<u8>>,
+        format: treeterm_core::files::ImageFormat,
+    },
     /// Shown in a PDF viewer.
-    Pdf { path: String, bytes: std::sync::Arc<Vec<u8>> },
+    Pdf {
+        path: String,
+        bytes: std::sync::Arc<Vec<u8>>,
+    },
     /// Shown in the 3D model viewer.
     Model {
         path: String,
@@ -87,9 +98,18 @@ pub enum FileView {
         format: treeterm_core::files::content_kind::ModelFormat,
     },
     /// Not valid UTF-8 (images, archives, ...).
-    Binary { path: String, size: u64 },
-    TooLarge { path: String, size: u64 },
-    Failed { path: String, error: String },
+    Binary {
+        path: String,
+        size: u64,
+    },
+    TooLarge {
+        path: String,
+        size: u64,
+    },
+    Failed {
+        path: String,
+        error: String,
+    },
 }
 
 /// How a file is shown, by extension (`readLanguage` in Electron).
@@ -236,9 +256,13 @@ pub enum Star {
 /// `isFavouritePath`: `path` is a favourite or inside a favourite directory.
 pub fn is_favourite_path(path: &str, favourites: &[String]) -> bool {
     let path = normalize_favourite_path(path);
-    favourites.iter().map(|favourite| normalize_favourite_path(favourite)).any(|favourite| {
-        !favourite.is_empty() && (path == favourite || path.starts_with(&format!("{favourite}/")))
-    })
+    favourites
+        .iter()
+        .map(|favourite| normalize_favourite_path(favourite))
+        .any(|favourite| {
+            !favourite.is_empty()
+                && (path == favourite || path.starts_with(&format!("{favourite}/")))
+        })
 }
 
 /// Where the browser is shown, which decides where a repo search hit opens.
@@ -349,7 +373,10 @@ pub enum DownloadState {
 enum ShownDownload {
     None,
     /// Download `id`, the latest started from read `read` ([`FileBrowser::reads`]).
-    Latest { read: u64, id: u64 },
+    Latest {
+        read: u64,
+        id: u64,
+    },
 }
 
 /// A filesystem call's outcome, a lost background task counting as the call failing.
@@ -371,7 +398,11 @@ pub(crate) fn fs_error_text(error: &FsError, fallback: &str, prefix: &str) -> St
 /// Directories first, then names byte by byte (capitals before lowercase): the daemon's
 /// order, which the Electron tree shows as it comes.
 fn sort_entries(entries: &mut [FileEntry]) {
-    entries.sort_by(|a, b| b.is_directory.cmp(&a.is_directory).then_with(|| a.name.cmp(&b.name)));
+    entries.sort_by(|a, b| {
+        b.is_directory
+            .cmp(&a.is_directory)
+            .then_with(|| a.name.cmp(&b.name))
+    });
 }
 
 /// A read file shown as text, decoded as UTF-8 (invalid bytes replaced, as a browser
@@ -403,7 +434,12 @@ fn lines_with_offsets(text: &str) -> Vec<(usize, &str)> {
 
 /// The bytes `len` long from 1-based `column` of 1-based `line_number`, kept within the
 /// line; `None` past the last line.
-pub fn line_range(text: &str, line_number: usize, column: usize, len: usize) -> Option<Range<usize>> {
+pub fn line_range(
+    text: &str,
+    line_number: usize,
+    column: usize,
+    len: usize,
+) -> Option<Range<usize>> {
     let (start, line) = *lines_with_offsets(text).get(line_number.checked_sub(1)?)?;
     let from = column.saturating_sub(1).min(line.len());
     let to = (from + len).min(line.len());
@@ -415,7 +451,12 @@ fn expanded_dirs_of(state: &Value) -> Vec<String> {
     state
         .get("expandedDirs")
         .and_then(Value::as_array)
-        .map(|dirs| dirs.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+        .map(|dirs| {
+            dirs.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -429,13 +470,20 @@ fn hidden_of(state: &Value) -> HiddenEntries {
 
 /// A `FilesystemState`'s `scrollToLine` (1-based).
 fn scroll_to_line_of(state: &Value) -> Option<usize> {
-    state.get("scrollToLine").and_then(Value::as_u64).map(|line| line as usize)
+    state
+        .get("scrollToLine")
+        .and_then(Value::as_u64)
+        .map(|line| line as usize)
 }
 
 /// A tab state's `scrollTop` (Monaco's, in pixels) when there is somewhere to scroll to: 0
 /// or none leaves the viewer at the top (`initialScrollTop` is falsy).
 pub(crate) fn scroll_top_of(state: &Value) -> Option<f32> {
-    state.get("scrollTop").and_then(Value::as_f64).filter(|top| *top > 0.).map(|top| top as f32)
+    state
+        .get("scrollTop")
+        .and_then(Value::as_f64)
+        .filter(|top| *top > 0.)
+        .map(|top| top as f32)
 }
 
 /// A scroll offset as Monaco reports `scrollTop`: whole pixels.
@@ -461,7 +509,10 @@ impl FileBrowser {
         let observe = cx.observe(workspace, |browser, workspace, cx| {
             let (paths, in_repo) = {
                 let workspace = workspace.read(cx);
-                (workspace.all_favourite_paths(), workspace.file().is_git_repo)
+                (
+                    workspace.all_favourite_paths(),
+                    workspace.file().is_git_repo,
+                )
             };
             browser.sync_favourites(paths, cx);
             browser.follow_repo(in_repo, cx);
@@ -472,7 +523,11 @@ impl FileBrowser {
             git,
             host: Host::FilesTab,
             // `FilesystemBrowser` checks only that there is a state (`!state`).
-            validity: if state.is_object() { Validity::Valid } else { Validity::Invalid },
+            validity: if state.is_object() {
+                Validity::Valid
+            } else {
+                Validity::Invalid
+            },
             root: root.clone(),
             hidden: hidden_of(state),
             listings: HashMap::new(),
@@ -500,7 +555,10 @@ impl FileBrowser {
             _definition: None,
             _favourites: None,
             _workspace: observe,
-            name_search: NameSearch { query: String::new(), results: NameResults::Idle },
+            name_search: NameSearch {
+                query: String::new(),
+                results: NameResults::Idle,
+            },
             _name_search: None,
             comments: comments::Comments::new(),
         };
@@ -533,12 +591,18 @@ impl FileBrowser {
     fn restore_scroll_top(&mut self, path: &str, state: &Value) {
         self.scroll_restore = scroll_top_of(state)
             .filter(|_| scroll_to_line_of(state).is_none())
-            .map(|top| ScrollRestore { path: path.to_owned(), top });
+            .map(|top| ScrollRestore {
+                path: path.to_owned(),
+                top,
+            });
     }
 
     /// The saved offset still to be shown in `path`, whose text is shown.
     pub fn scroll_restore(&self, path: &str) -> Option<f32> {
-        self.scroll_restore.as_ref().filter(|restore| restore.path == path).map(|restore| restore.top)
+        self.scroll_restore
+            .as_ref()
+            .filter(|restore| restore.path == path)
+            .map(|restore| restore.top)
     }
 
     /// [`Self::scroll_restore`], taken once: the viewer scrolls there now.
@@ -556,7 +620,9 @@ impl FileBrowser {
         if self.scroll_restore.is_some() {
             return;
         }
-        cx.emit(FileBrowserEvent::StateChanged(json!({ "scrollTop": scroll_top_value(top) })));
+        cx.emit(FileBrowserEvent::StateChanged(
+            json!({ "scrollTop": scroll_top_value(top) }),
+        ));
     }
 
     /// The viewer moved to reveal `seq`: if that was the tab state's `scrollToLine`, it is
@@ -616,7 +682,10 @@ impl FileBrowser {
     /// expanded directory).
     fn expand(&mut self, dirs: Vec<String>, cx: &mut Context<Self>) {
         for dir in &dirs {
-            if !matches!(self.listings.get(dir), Some(Listing::Loaded(_) | Listing::Loading)) {
+            if !matches!(
+                self.listings.get(dir),
+                Some(Listing::Loaded(_) | Listing::Loading)
+            ) {
                 self.load(dir.clone(), cx);
             }
         }
@@ -642,7 +711,13 @@ impl FileBrowser {
     /// ([`Self::reads`]) whose Download button was clicked. The save panel does not block the
     /// tab, so another file may be shown by now: the download then runs unseen, leaving that
     /// file's button alone.
-    pub fn download(&mut self, path: &str, destination: std::path::PathBuf, read: u64, cx: &mut Context<Self>) {
+    pub fn download(
+        &mut self,
+        path: &str,
+        destination: std::path::PathBuf,
+        read: u64,
+        cx: &mut Context<Self>,
+    ) {
         self.downloads_started += 1;
         let id = self.downloads_started;
         if read == self.reads {
@@ -657,16 +732,25 @@ impl FileBrowser {
                 Ok(Ok(ReadOutcome::Read(file))) => {
                     let content = file.content;
                     executor
-                        .spawn(async move { std::fs::write(&destination, content).map_err(|e| format!("{}: {e}", destination.display())) })
+                        .spawn(async move {
+                            std::fs::write(&destination, content)
+                                .map_err(|e| format!("{}: {e}", destination.display()))
+                        })
                         .await
                 }
-                Ok(Ok(ReadOutcome::TooLarge { size })) => Err(format!("File too large ({size} bytes)")),
+                Ok(Ok(ReadOutcome::TooLarge { size })) => {
+                    Err(format!("File too large ({size} bytes)"))
+                }
                 Ok(Err(error)) => Err(error.to_string()),
                 Err(lost) => Err(lost.to_string()),
             };
             match this.update(cx, |browser, cx| {
                 browser.downloads.remove(&id);
-                let shown = browser.shown_download == ShownDownload::Latest { read: browser.reads, id };
+                let shown = browser.shown_download
+                    == ShownDownload::Latest {
+                        read: browser.reads,
+                        id,
+                    };
                 match (shown, result) {
                     (true, result) => {
                         browser.download = match result {
@@ -739,7 +823,9 @@ impl FileBrowser {
             return;
         }
         self.hidden = hidden;
-        cx.emit(FileBrowserEvent::StateChanged(json!({ "showHidden": hidden == HiddenEntries::Include })));
+        cx.emit(FileBrowserEvent::StateChanged(
+            json!({ "showHidden": hidden == HiddenEntries::Include }),
+        ));
         cx.notify();
     }
 
@@ -864,7 +950,11 @@ impl FileBrowser {
     /// [`Self::open`] without saving the selection in the tab state.
     fn show(&mut self, path: &str, allow_large: bool, cx: &mut Context<Self>) {
         self.drop_draft_unless(path);
-        if self.scroll_restore.as_ref().is_some_and(|restore| restore.path != path) {
+        if self
+            .scroll_restore
+            .as_ref()
+            .is_some_and(|restore| restore.path != path)
+        {
             self.scroll_restore = None;
         }
         self.selected = Some(path.to_owned());
@@ -881,7 +971,11 @@ impl FileBrowser {
         }
         let presentation = presentation_of(path);
         // PDFs and models are routinely tens of megabytes (`fileLimits.ts`).
-        let budget = if allow_large { u64::MAX } else { treeterm_core::files::max_read_bytes_for(path) };
+        let budget = if allow_large {
+            u64::MAX
+        } else {
+            treeterm_core::files::max_read_bytes_for(path)
+        };
         let read = self.fs.read_file(&self.root, path, budget);
         let owned = path.to_owned();
         self._read = Some(cx.spawn(async move |this, cx| {
@@ -903,7 +997,10 @@ impl FileBrowser {
                     },
                     Presentation::Text => text_view(owned.clone(), file.content),
                 },
-                Ok(ReadOutcome::TooLarge { size }) => FileView::TooLarge { path: owned.clone(), size },
+                Ok(ReadOutcome::TooLarge { size }) => FileView::TooLarge {
+                    path: owned.clone(),
+                    size,
+                },
                 Err(error) => FileView::Failed {
                     path: owned.clone(),
                     error: fs_error_text(&error, "Failed to load file", "Error loading file: "),
@@ -923,7 +1020,14 @@ impl FileBrowser {
     }
 
     /// Open a workspace-relative location (a search hit or a definition) and move to it.
-    pub fn open_location(&mut self, relative_path: &str, line_number: usize, column: usize, len: usize, cx: &mut Context<Self>) {
+    pub fn open_location(
+        &mut self,
+        relative_path: &str,
+        line_number: usize,
+        column: usize,
+        len: usize,
+        cx: &mut Context<Self>,
+    ) {
         let path = search::to_workspace_absolute(&self.root, relative_path);
         self.select_file(&path, cx);
         self.reveal_at(&path, line_number, column, len);
@@ -935,7 +1039,13 @@ impl FileBrowser {
     fn reveal_at(&mut self, path: &str, line_number: usize, column: usize, len: usize) {
         self.scroll_restore = None;
         self.reveals += 1;
-        self.reveal = Some(Reveal { path: path.to_owned(), line_number, column, len, seq: self.reveals });
+        self.reveal = Some(Reveal {
+            path: path.to_owned(),
+            line_number,
+            column,
+            len,
+            seq: self.reveals,
+        });
     }
 
     fn persist(&self, cx: &mut Context<Self>) {
@@ -969,7 +1079,11 @@ impl FileBrowser {
             return;
         }
         self.favourites = Favourites::Loading;
-        let (fs, root, paths) = (self.fs.clone(), self.root.clone(), self.favourite_paths.clone());
+        let (fs, root, paths) = (
+            self.fs.clone(),
+            self.root.clone(),
+            self.favourite_paths.clone(),
+        );
         self._favourites = Some(cx.spawn(async move |this, cx| {
             let favourites = match resolve_favourite_files(&root, &paths, &fs).await {
                 Ok(files) => Favourites::Ready(files),
@@ -1019,7 +1133,9 @@ impl FileBrowser {
 
     /// The open file relative to the workspace, as search hits name files.
     fn selected_relative(&self) -> Option<&str> {
-        self.selected.as_deref().map(|path| search::to_workspace_relative(&self.root, path))
+        self.selected
+            .as_deref()
+            .map(|path| search::to_workspace_relative(&self.root, path))
     }
 
     /// Open the panel (`openSearch` in Electron's `FileViewer`) on a single-line `selection`,
@@ -1030,7 +1146,9 @@ impl FileBrowser {
     /// and the context menu does nothing.
     pub fn open_search(&mut self, open: SearchOpen<'_>, cx: &mut Context<Self>) -> SearchOpened {
         let selection = match open {
-            SearchOpen::Shortcut { selection } | SearchOpen::ContextMenu { selection, .. } => selection,
+            SearchOpen::Shortcut { selection } | SearchOpen::ContextMenu { selection, .. } => {
+                selection
+            }
         };
         let seed = if !selection.is_empty() && !selection.contains('\n') {
             Some(selection.to_owned())
@@ -1041,12 +1159,20 @@ impl FileBrowser {
             }
         };
         match (&mut self.search, seed, open) {
-            (SearchPanel::Open(search), Some(query), _) if search.query == query => search.active = None,
+            (SearchPanel::Open(search), Some(query), _) if search.query == query => {
+                search.active = None
+            }
             (SearchPanel::Open(_) | SearchPanel::Closed, Some(query), _) => {
-                self.search = SearchPanel::Open(SearchState { query, active: None, repo: RepoResults::Idle });
+                self.search = SearchPanel::Open(SearchState {
+                    query,
+                    active: None,
+                    repo: RepoResults::Idle,
+                });
                 self.start_repo_search(cx);
             }
-            (SearchPanel::Open(_), None, SearchOpen::Shortcut { .. }) => return SearchOpened::Focus,
+            (SearchPanel::Open(_), None, SearchOpen::Shortcut { .. }) => {
+                return SearchOpened::Focus;
+            }
             (SearchPanel::Closed, None, SearchOpen::Shortcut { .. }) => {
                 self.search = SearchPanel::Open(SearchState {
                     query: String::new(),
@@ -1069,7 +1195,9 @@ impl FileBrowser {
         match &self.view {
             FileView::Text { path, text } => {
                 let word = words::word_at(text, cursor, detect_monaco_language(path));
-                Some(word).filter(|word| !word.is_empty()).map(str::to_owned)
+                Some(word)
+                    .filter(|word| !word.is_empty())
+                    .map(str::to_owned)
             }
             FileView::Nothing
             | FileView::Loading(_)
@@ -1114,7 +1242,13 @@ impl FileBrowser {
         }
         search.repo = RepoResults::Searching { hits: Vec::new() };
         let query = search.query.clone();
-        self._search = Some(spawn_repo_search(self.exec.clone(), &self.root, &query, cx, Self::apply_repo_event));
+        self._search = Some(spawn_repo_search(
+            self.exec.clone(),
+            &self.root,
+            &query,
+            cx,
+            Self::apply_repo_event,
+        ));
     }
 
     fn apply_repo_event(&mut self, event: RepoSearchEvent, cx: &mut Context<Self>) {
@@ -1127,7 +1261,8 @@ impl FileBrowser {
     /// Every occurrence of the query in the open file; none while the panel is closed or the
     /// file is not text.
     pub fn file_matches(&self) -> Vec<FileMatch> {
-        let (SearchPanel::Open(search), FileView::Text { text, .. }) = (&self.search, &self.view) else {
+        let (SearchPanel::Open(search), FileView::Text { text, .. }) = (&self.search, &self.view)
+        else {
             return Vec::new();
         };
         let hits = search::find_in_text(text, &search.query);
@@ -1170,7 +1305,12 @@ impl FileBrowser {
         let SearchPanel::Open(search) = &self.search else {
             return String::new();
         };
-        count_label(&search.query, search.active, self.file_matches().len(), self.file_pending())
+        count_label(
+            &search.query,
+            search.active,
+            self.file_matches().len(),
+            self.file_pending(),
+        )
     }
 
     /// The panel's results: matches in the open file, then in the rest of the repo.
@@ -1202,7 +1342,9 @@ impl FileBrowser {
             }
         }
         // The open file's matches are listed above.
-        push_repo_section(&mut rows, &search.repo, |hit| Some(hit.file_path.as_str()) != current);
+        push_repo_section(&mut rows, &search.repo, |hit| {
+            Some(hit.file_path.as_str()) != current
+        });
         rows
     }
 
@@ -1247,7 +1389,13 @@ impl FileBrowser {
             SearchPanel::Closed => 0,
         };
         match self.host {
-            Host::FilesTab => self.open_location(&hit.file_path, hit.line_number as usize, hit.column as usize, len, cx),
+            Host::FilesTab => self.open_location(
+                &hit.file_path,
+                hit.line_number as usize,
+                hit.column as usize,
+                len,
+                cx,
+            ),
             Host::Embedded => {
                 let Some(workspace) = self.workspace.upgrade() else {
                     return;
@@ -1256,7 +1404,10 @@ impl FileBrowser {
                     "selectedPath": search::to_workspace_absolute(&self.root, &hit.file_path),
                     "scrollToLine": hit.line_number,
                 });
-                if workspace.update(cx, |w, cx| w.add_tab_with("filesystem", state, cx)).is_none() {
+                if workspace
+                    .update(cx, |w, cx| w.add_tab_with("filesystem", state, cx))
+                    .is_none()
+                {
                     tracing::error!("the file browser is not registered");
                 }
             }
@@ -1294,7 +1445,9 @@ impl FileBrowser {
             };
             let results = match fs_outcome(search.await) {
                 Ok(entries) => NameResults::Found(entries),
-                Err(error) => NameResults::Failed(fs_error_text(&error, "Search failed", "Search error: ")),
+                Err(error) => {
+                    NameResults::Failed(fs_error_text(&error, "Search failed", "Search error: "))
+                }
             };
             match this.update(cx, |browser, cx| {
                 browser.name_search.results = results;
@@ -1308,7 +1461,10 @@ impl FileBrowser {
 
     /// The search box's clear button.
     pub fn clear_name_search(&mut self, cx: &mut Context<Self>) {
-        self.name_search = NameSearch { query: String::new(), results: NameResults::Idle };
+        self.name_search = NameSearch {
+            query: String::new(),
+            results: NameResults::Idle,
+        };
         self._name_search = None;
         cx.notify();
     }
@@ -1350,7 +1506,9 @@ impl FileBrowser {
                 let searched = symbol.clone();
                 self._definition = Some(cx.spawn(async move |this, cx| {
                     let result = search.await;
-                    match this.update(cx, |browser, cx| browser.on_definitions(searched, result, navigate, cx)) {
+                    match this.update(cx, |browser, cx| {
+                        browser.on_definitions(searched, result, navigate, cx)
+                    }) {
                         Ok(()) | Err(_) => {} // Err: tab closed
                     }
                 }));
@@ -1382,7 +1540,11 @@ impl FileBrowser {
         let FileView::Text { path, .. } = &self.view else {
             return None;
         };
-        Some(DefinitionProbe::new(self.exec.clone(), self.root.clone(), path.clone()))
+        Some(DefinitionProbe::new(
+            self.exec.clone(),
+            self.root.clone(),
+            path.clone(),
+        ))
     }
 
     /// Open one of several candidates.
@@ -1446,10 +1608,22 @@ mod tests {
     #[test]
     fn files_are_presented_by_extension() {
         use treeterm_core::files::ImageFormat;
-        assert_eq!(presentation_of("/w/a.PNG"), Presentation::Image(ImageFormat::Png));
-        assert_eq!(presentation_of("/w/a.svg"), Presentation::Image(ImageFormat::Svg));
-        assert_eq!(presentation_of("/w/favicon.ICO"), Presentation::Image(ImageFormat::Ico));
-        assert_eq!(presentation_of("/w/photo.avif"), Presentation::Image(ImageFormat::Avif));
+        assert_eq!(
+            presentation_of("/w/a.PNG"),
+            Presentation::Image(ImageFormat::Png)
+        );
+        assert_eq!(
+            presentation_of("/w/a.svg"),
+            Presentation::Image(ImageFormat::Svg)
+        );
+        assert_eq!(
+            presentation_of("/w/favicon.ICO"),
+            Presentation::Image(ImageFormat::Ico)
+        );
+        assert_eq!(
+            presentation_of("/w/photo.avif"),
+            Presentation::Image(ImageFormat::Avif)
+        );
         assert_eq!(presentation_of("/w/doc.pdf"), Presentation::Pdf);
         assert_eq!(
             presentation_of("/w/parts/Bracket.STL"),
@@ -1461,8 +1635,13 @@ mod tests {
 
     #[test]
     fn directories_sort_first_then_names_as_the_daemon_orders_them() {
-        let mut entries =
-            vec![entry("b.txt", false), entry("Src", true), entry("a.txt", false), entry("docs", true), entry("README.md", false)];
+        let mut entries = vec![
+            entry("b.txt", false),
+            entry("Src", true),
+            entry("a.txt", false),
+            entry("docs", true),
+            entry("README.md", false),
+        ];
         sort_entries(&mut entries);
         let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, vec!["Src", "docs", "README.md", "a.txt", "b.txt"]);
@@ -1492,7 +1671,10 @@ mod tests {
 
     #[test]
     fn text_with_a_nul_is_binary_and_invalid_utf8_is_replaced() {
-        assert!(matches!(text_view("/w/a".into(), b"ab\0c".to_vec()), FileView::Binary { size: 4, .. }));
+        assert!(matches!(
+            text_view("/w/a".into(), b"ab\0c".to_vec()),
+            FileView::Binary { size: 4, .. }
+        ));
         match text_view("/w/b".into(), vec![b'o', b'k', 0xff]) {
             FileView::Text { text, .. } => assert_eq!(text, "ok\u{fffd}"),
             other => panic!("{other:?}"),
@@ -1501,7 +1683,10 @@ mod tests {
 
     #[test]
     fn a_blank_name_query_is_not_a_search() {
-        let search = |query: &str| NameSearch { query: query.into(), results: NameResults::Idle };
+        let search = |query: &str| NameSearch {
+            query: query.into(),
+            results: NameResults::Idle,
+        };
         assert!(!search("").is_active());
         assert!(!search("  ").is_active());
         assert!(search(" a").is_active());
@@ -1510,10 +1695,15 @@ mod tests {
     #[test]
     fn failures_read_as_electron_words_them() {
         let text = |error: FsError| fs_error_text(&error, "Failed to load", "Error: ");
-        assert_eq!(text(FsError::Daemon("Permission denied".into())), "Permission denied");
+        assert_eq!(
+            text(FsError::Daemon("Permission denied".into())),
+            "Permission denied"
+        );
         assert_eq!(text(FsError::Daemon(String::new())), "Failed to load");
         assert_eq!(
-            text(FsError::Api(ApiError::Protocol("ReadDirectory succeeded without contents"))),
+            text(FsError::Api(ApiError::Protocol(
+                "ReadDirectory succeeded without contents"
+            ))),
             "Error: daemon protocol violation: ReadDirectory succeeded without contents"
         );
         assert_eq!(
@@ -1521,11 +1711,16 @@ mod tests {
             "Error: background task ended without a result (panicked or runtime shut down)"
         );
         assert!(matches!(fs_outcome(Ok(Ok(7))), Ok(7)));
-        assert!(matches!(fs_outcome::<()>(Ok(Err(FsError::Daemon("no".into())))), Err(FsError::Daemon(reason)) if reason == "no"));
+        assert!(
+            matches!(fs_outcome::<()>(Ok(Err(FsError::Daemon("no".into())))), Err(FsError::Daemon(reason)) if reason == "no")
+        );
     }
 
     #[test]
     fn lines_know_where_they_start() {
-        assert_eq!(lines_with_offsets("ab\n\ncd"), vec![(0, "ab"), (3, ""), (4, "cd")]);
+        assert_eq!(
+            lines_with_offsets("ab\n\ncd"),
+            vec![(0, "ab"), (3, ""), (4, "cd")]
+        );
     }
 }
